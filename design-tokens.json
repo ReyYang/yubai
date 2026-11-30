@@ -977,13 +977,13 @@
         "mass": 1,
         "stiffness": 300,
         "damping": 22,
-        "usage": "按压、切换、勾选、箭头旋转。"
+        "usage": "按压、切换、分段滑块、勾选、菜单、箭头旋转。"
       },
       "smooth": {
         "mass": 1,
         "stiffness": 200,
         "damping": 28,
-        "usage": "面板、位移、分段滑块、列表入场（零回弹）。"
+        "usage": "面板、位移、列表入场（零回弹）。"
       },
       "standard": {
         "mass": 1,

@@ -210,7 +210,9 @@ struct CategorySettingsView: View {
                         .init(title: "改名") { self.menu = nil; store.navigation.settingsSheet = .renameSubcategory(category: menu.category, sub: menu.sub, income: income) },
                         .init(title: "删除", warning: true) {
                             self.menu = nil
-                            store.update("删除小类") { try CategoryModel.removeSubcategory(menu.sub, from: menu.category, income: income, in: &$0) }
+                            withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
+                                store.update("删除小类") { try CategoryModel.removeSubcategory(menu.sub, from: menu.category, income: income, in: &$0) }
+                            }
                         },
                     ])
                     .transition((reduced ? AnyTransition.opacity : .scale(scale: DSInteraction.floatScale).combined(with: .opacity))
@@ -218,7 +220,6 @@ struct CategorySettingsView: View {
                 }
             }
         }
-        .animation(DSMotion.animation(.menu, reduceMotion: reduced), value: menu?.sub)
         .onChange(of: segment) { open = nil }
         .onAppear { if open == nil, let fixture = store.settingsFixture?.openCategory { open = fixture } }
         .dsEdgeSwipeBack()

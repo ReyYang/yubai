@@ -358,6 +358,7 @@ struct EntrySheetView: View {
         .accessibilityAddTraits(.isModal)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.tab)
         .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.drawer == .purpose)
+        .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.drawer == .split)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.exception == .split)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.expression.isExpression)
     }

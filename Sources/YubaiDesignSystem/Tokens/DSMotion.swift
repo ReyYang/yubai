@@ -8,11 +8,11 @@ public enum DSMotion {
         public let damping: Double
         public var spring: Spring { Spring(mass: mass, stiffness: stiffness, damping: damping) }
     }
-    /// 按压、切换、勾选、箭头旋转。
+    /// 按压、切换、分段滑块、勾选、菜单、箭头旋转。
     public static let snappy = Spring(mass: 1, stiffness: 300, damping: 22)
     public static let snappyToken = SpringToken(mass: 1, stiffness: 300, damping: 22)
     public static let snappyAnimation: Animation = .spring(snappy)
-    /// 面板、位移、分段滑块、列表入场（零回弹）。
+    /// 面板、位移、列表入场（零回弹）。
     public static let smooth = Spring(mass: 1, stiffness: 200, damping: 28)
     public static let smoothToken = SpringToken(mass: 1, stiffness: 200, damping: 28)
     public static let smoothAnimation: Animation = .spring(smooth)
