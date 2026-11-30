@@ -13,7 +13,9 @@ public struct DSSearchField: View {
                 .textFieldStyle(.plain).dsText(DS.Font.tLabel).tint(DS.Color.accent).foregroundStyle(DS.Color.ink)
                 .accessibilityLabel(title).accessibilityIdentifier(identifier ?? "")
         }
-        .padding(.horizontal, DS.Space.s12).frame(height: SettingsSpec.searchHeight)
+        // Never below the 44 pt target; grows with Dynamic Type.
+        .padding(.horizontal, DS.Space.s12).padding(.vertical, DS.Space.s8)
+        .frame(minHeight: max(SettingsSpec.searchHeight, DS.Size.tapMin))
         .background(DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
     }
 
