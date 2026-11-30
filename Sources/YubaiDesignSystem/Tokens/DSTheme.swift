@@ -40,7 +40,7 @@ public enum DS {
         public static let warn: SwiftUI.Color = DS.adaptive(0xB88443, 0xD2A867, lightAlpha: 1, darkAlpha: 1)
         /// 要你看一眼的字：快花完、比上期多、待报销、待 AA。
         public static let warnInk: SwiftUI.Color = DS.adaptive(0x7A5320, 0xE9CF9F, lightAlpha: 1, darkAlpha: 1)
-        /// 最重的琥珀字：只给「先别买」。
+        /// 最重的琥珀字：先别买、删除、去整理这类最要紧的字。
         public static let warnStrong: SwiftUI.Color = DS.adaptive(0x5E3F17, 0xF3DDB3, lightAlpha: 1, darkAlpha: 1)
         /// 琥珀卡和标签的底。
         public static let warnSoft: SwiftUI.Color = DS.adaptive(0xEFE1C4, 0x4A3C24, lightAlpha: 1, darkAlpha: 1)
@@ -241,7 +241,7 @@ public enum DS {
     public enum Stroke {
         /// 列表行分隔线（与网页 1px 同为 1pt）。
         public static let hairline: CGFloat = 1
-        /// 设计稿 SVG 图标线宽；iOS 端换成 SF Symbols 的 symbolWeight，见 icon。
+        /// 旧设计稿线性图标的线宽。Remix 图标只填充轮廓；个别自绘图标另有描线，线宽写在各自的 glyph 里，见 icon。
         public static let icon: CGFloat = 1.6
         /// 选中的输入框描边（accent），用 strokeBorder，不用 inset 阴影。
         public static let focus: CGFloat = 1.5
@@ -330,7 +330,7 @@ public enum DS {
             public let fallbackName: String
             public var fallback: SwiftUI.Material { .regular }
         }
-        /// 底栏和问余白条所在的浮层（iOS 26 Liquid Glass）。
+        /// 旧浮层的系统材质；底栏和问余白条已改为自绘，不再用它。
         public static let bar = Descriptor(swift: "glassEffect", fallbackName: "regularMaterial")
     }
 
