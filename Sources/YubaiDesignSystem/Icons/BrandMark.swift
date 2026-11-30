@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Monochrome paper and cloth; the small tag is separated with its host surface color.
 public struct BrandMark: View {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     public var size: CGFloat = 43
     public var background = YubaiColor.canvas
     var jumpTrigger = 0
@@ -26,8 +26,8 @@ public struct BrandMark: View {
                     tag.keyframeAnimator(initialValue: CGFloat.zero, trigger: jumpTrigger) { content, y in
                         content.offset(y: y)
                     } keyframes: { _ in
-                        SpringKeyframe(CGFloat(-1.5), duration: YubaiMotion.durationTagHopHalf, spring: YubaiMotion.snappySpring)
-                        SpringKeyframe(CGFloat.zero, duration: YubaiMotion.durationTagHopHalf, spring: YubaiMotion.snappySpring)
+                        SpringKeyframe(CGFloat(-1.5), duration: YubaiMotion.durationTagHopHalf, spring: DSMotion.snappy)
+                        SpringKeyframe(CGFloat.zero, duration: YubaiMotion.durationTagHopHalf, spring: DSMotion.snappy)
                     }
                 }
             }.offset(x: size * 13.4 / 24, y: size * 6.4 / 24)

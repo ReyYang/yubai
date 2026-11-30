@@ -1,12 +1,12 @@
 import SwiftUI
 
 private struct NumberChange: ViewModifier {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     let value: Double
     var enabled: Bool
     func body(content: Content) -> some View {
         content.contentTransition(reduceMotion || !enabled ? .opacity : .numericText(value: value))
-            .animation(enabled ? YubaiMotion.number(reduceMotion: reduceMotion) : nil, value: value)
+            .animation(enabled ? DSMotion.animation(.number, reduceMotion: reduceMotion, property: .opacity) : nil, value: value)
     }
 }
 

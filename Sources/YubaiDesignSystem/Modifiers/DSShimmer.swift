@@ -3,11 +3,10 @@ import SwiftUI
 private struct DSShimmerValue { var offset: Double }
 
 private struct DSShimmer: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var enabled
     func body(content: Content) -> some View {
-        if enabled && !(reduceMotionOverride ?? systemReduceMotion) {
+        if enabled && !dsReduceMotion {
             let loop = DSMotion.Loop.shimmer
             content.overlay {
                 GeometryReader { geometry in

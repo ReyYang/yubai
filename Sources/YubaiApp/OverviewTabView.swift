@@ -9,7 +9,7 @@ enum OverviewSegment: String, CaseIterable {
 struct OverviewTabView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.yubaiRootNavigationHeight) private var tabHeight
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("overviewBody")
@@ -35,7 +35,7 @@ struct OverviewTabView: View {
                 .accessibilityIdentifier("overviewScroll")
                 .onChange(of: store.overview.segment) { proxy.scrollTo("overviewTop", anchor: .top) }
                 .onChange(of: store.navigation.rootScrollRequest[.insights, default: 0]) {
-                    withAnimation(reduceMotion ? nil : DSMotion.smoothAnimation) { proxy.scrollTo("overviewTop", anchor: .top) }
+                    withAnimation(DSMotion.animation(.scroll, reduceMotion: reduceMotion)) { proxy.scrollTo("overviewTop", anchor: .top) }
                 }
             }
         }
@@ -136,11 +136,10 @@ struct OverviewSheet<Content: View>: View {
     let motion: EntrySheetMotion
     let close: () -> Void
     @ViewBuilder var content: () -> Content
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var animationsEnabled
 
-    private var reduced: Bool { !animationsEnabled || (reduceMotionOverride ?? systemReduceMotion) }
+    private var reduced: Bool { !animationsEnabled || dsReduceMotion }
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("overviewSheetBody")

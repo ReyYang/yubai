@@ -13,7 +13,7 @@ public struct SecondaryButtonStyle: ButtonStyle {
             // The fill alone matches card/paperSheet in Dark Mode; the rim keeps the capsule.
             .overlay { if isEnabled { Capsule().strokeBorder(YubaiColor.separator, lineWidth: YubaiSize.separator) } }
             .yubaiHitTarget().contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1).animation(YubaiMotion.instant, value: configuration.isPressed)
+            .modifier(DSPressDim(pressed: configuration.isPressed))
     }
     public init(background: Color = YubaiColor.card, compact: Bool = false) {
         self.background = background

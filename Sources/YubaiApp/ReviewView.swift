@@ -128,8 +128,7 @@ struct ReviewPeriodSheetOverlay: View {
     @State private var selectedBox = ReviewDateBox.start
     @State private var displayedMonth: Date
     @State private var motion: EntrySheetMotion
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var animationsEnabled
 
     init(ledger: Ledger, now: Date, selection: OverviewPeriodSelection, rememberedRange: ClosedRange<Date>?,
@@ -154,7 +153,7 @@ struct ReviewPeriodSheetOverlay: View {
         _motion = State(initialValue: EntrySheetMotion(settled: settled))
     }
 
-    private var reduced: Bool { !animationsEnabled || (reduceMotionOverride ?? systemReduceMotion) }
+    private var reduced: Bool { !animationsEnabled || dsReduceMotion }
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("periodSheetBody")
@@ -199,7 +198,7 @@ struct ReviewPeriodSheetOverlay: View {
         case .current: commit(.current)
         case .previous: commit(.previous)
         case .custom:
-            withAnimation(reduced ? nil : DSMotion.smoothAnimation) { choice = .custom }
+            withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { choice = .custom }
         case nil: break
         }
     }

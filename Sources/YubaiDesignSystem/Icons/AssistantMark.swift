@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct AssistantMark: View {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     public var size: CGFloat = 26
     public var color = YubaiColor.brandGlyph
     public var thinking = false

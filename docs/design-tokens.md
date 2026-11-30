@@ -61,13 +61,19 @@ TEST_RUNNER_DS_SNAPSHOT_RECORD=1 TEST_RUNNER_DS_SNAPSHOT_EXPORT_DIR=/tmp/ds-png 
 | amberTint / amberInk / amberDot | warnSoft / warnInk / warn |
 | seriesSoft / neutralStrong / neutralSoft / chartRule | chart3 / chart4 / track / chevron |
 
-| YubaiMotion | DSMotion |
-|---|---|
-| settle / layout / entrance / dismiss / chartGrowth / chart / progressFill / progress / stagger / toastOut / easeOut / easeIn | smooth |
-| snappy / snappySpring / control | snappy |
-| lively / livelySpring / ring / toastIn | bouncy |
-| instant / quick / number / wash / easeInOut | standard |
-| thinkCycle / think | Loop.breathe 的 smooth + hold |
-| 减弱动态的非可选过渡 | smooth，仅 opacity；layout/ring/chart/progress/think 返回 nil |
+旧的 `YubaiMotion` 动画别名已删除（2026-11-30），调用点都改成 `DSMotion.animation(.角色, reduceMotion:, property:)`：
 
-公开兼容函数名保留；`easeOut/easeIn/easeInOut(duration:)` 的参数不再参与缓动计算。生命周期、停留、延迟常量保留。窗口摇影换成 PhaseAnimator + smooth spring；第一屏光线切换换成 smooth opacity；思考循环换成 token 的相位弹簧。所有旧 RoundedRectangle 补 continuous。
+| 旧写法 | 现在的角色 |
+|---|---|
+| layout / settle | `.layout`；替用户滚动用 `.scroll` |
+| control / snappy | `.control` |
+| instant / quick（按压变暗） | `.pressDim` |
+| quick（分类展开） | `.accordion` |
+| quick / wash（原地换状态） | `.stateChange` |
+| number | `.number` |
+| progress / chart | `.progress` |
+| toastIn / lively | `.popIn` |
+| toastOut / dismiss | `.dismiss` |
+| livelySpring / snappySpring（关键帧） | `DSMotion.bouncy` / `DSMotion.snappy` |
+
+减弱动态效果的规则只在 `DSMotion.animation` 一处，读的是合并后的 `\.dsReduceMotion`：改状态处写 `.movement`（位移类直接跳），要淡化的视图把 `.opacity` 动画挂在自己的 transition 上。`YubaiMotion` 只剩会话记录、`saveToastDelay` 和关键帧半程时长。竹影由事件触发，两段 bouncy `SpringKeyframe`，减弱动态效果时不摆；Gallery 的弹簧演示直接用四种弹簧，是唯一例外；第一屏光线切换换成 smooth opacity；思考循环换成 token 的相位弹簧。所有旧 RoundedRectangle 补 continuous。

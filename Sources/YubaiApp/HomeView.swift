@@ -103,7 +103,7 @@ private struct HomePage: View {
     let menuAction: (Entry, BillMenuAction) -> Void
     let recordSalary: () -> Void
     let cover: (Int64) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.yubaiRootNavigationHeight) private var navigationHeight
     @Environment(\.yubaiToastClearance) private var toastClearance
     @Environment(\.displayScale) private var displayScale
@@ -117,8 +117,11 @@ private struct HomePage: View {
     var body: some View {
         let _ = HomeRenderCounts.increment("homeBody")
         VStack(spacing: .zero) {
-            if searching { searchBar.padding(.horizontal, DS.Space.s20) }
-            else { HomeTopBar(openSettings: openSettings) }
+            // Reduce Motion: the search bar and the top bar swap with a fade only.
+            Group {
+                if searching { searchBar.padding(.horizontal, DS.Space.s20) }
+                else { HomeTopBar(openSettings: openSettings) }
+            }.transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)))
             ScrollViewReader { scroll in
                 // A List, so rows get the system swipe (iOS 26 only offers it here).
                 List {
@@ -146,7 +149,7 @@ private struct HomePage: View {
                     cancelSearch()
                     Task { @MainActor in
                         await Task.yield()
-                        withAnimation(reduceMotion ? nil : DSMotion.smoothAnimation) { scroll.scrollTo("homeTop", anchor: .top) }
+                        withAnimation(DSMotion.animation(.scroll, reduceMotion: reduceMotion)) { scroll.scrollTo("homeTop", anchor: .top) }
                     }
                 }
             }
@@ -323,7 +326,7 @@ private struct HomePage: View {
     }
 
     private func beginSearch() {
-        withAnimation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.smoothAnimation) { searching = true }
+        withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) { searching = true }
         Task { @MainActor in
             await Task.yield()
             if searching { focused = true }
@@ -332,7 +335,7 @@ private struct HomePage: View {
 
     private func cancelSearch() {
         focused = false
-        withAnimation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.smoothAnimation) {
+        withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) {
             searching = false
             query = ""
             preset = nil
@@ -451,12 +454,11 @@ struct HomeRunningPill: View {
 
 /// Three dots at 1 / .6 / .3 that hand the bright one along; still under Reduce Motion.
 private struct HomeRunningDots: View {
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var animationsEnabled
 
     var body: some View {
-        let still = !animationsEnabled || (reduceMotionOverride ?? systemReduceMotion)
+        let still = !animationsEnabled || dsReduceMotion
         PhaseAnimator(still ? [0] : [0, 1, 2]) { phase in
             HStack(spacing: HomeSpec.statusDotGap) {
                 ForEach(HomeSpec.statusDotOpacities.indices, id: \.self) { index in
@@ -465,7 +467,7 @@ private struct HomeRunningDots: View {
                         .opacity(HomeSpec.statusDotOpacities[(index - phase + count) % count])
                 }
             }
-        } animation: { _ in DSMotion.standardAnimation }
+        } animation: { _ in DSMotion.animation(.stateChange, reduceMotion: still) }
             .accessibilityHidden(true)
     }
 }

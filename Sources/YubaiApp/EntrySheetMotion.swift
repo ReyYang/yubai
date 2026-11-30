@@ -42,7 +42,7 @@ struct SpringFlight {
         guard !started, height > 0 else { return }
         started = true
         if reduced {
-            withAnimation(DSMotion.reduceMotionAnimation.speed(EntrySpec.fadeSpeed)) { opacity = 1 }
+            withAnimation(DSMotion.animation(.entrySheet, reduceMotion: reduced, property: .opacity)?.speed(EntrySpec.fadeSpeed)) { opacity = 1 }
         } else {
             offset = height
             opacity = 1
@@ -51,6 +51,8 @@ struct SpringFlight {
     }
 
     func position(at date: Date) -> CGFloat { flight?.position(at: date) ?? offset }
+    /// A finger is on the sheet: everything follows it with no animation.
+    var dragging: Bool { dragOrigin != nil }
 
     /// Spec-Gestures: 遮罩透明度 = 1 − y / 520. One denominator while pulled and after release,
     /// so letting go never makes the scrim jump; a sheet shorter than 520 fades out by its own height.
@@ -91,8 +93,8 @@ struct SpringFlight {
         if dismiss {
             close(reduced: reduced, velocity: speed, onClose: onClose)
         } else if reduced {
-            // No travel, but the scrim fades back instead of jumping.
-            withAnimation(DSMotion.reduceMotionAnimation) { offset = 0 }
+            // Reduced motion: the sheet lands back at rest at once; the scrim fades back (EntryScrimView).
+            withAnimation(DSMotion.animation(.entrySheet, reduceMotion: reduced)) { offset = 0 }
             EntryRenderDiagnostics.mark("settled")
         } else {
             spring(to: 0, velocity: offset < 0 ? 0 : speed)
@@ -103,7 +105,7 @@ struct SpringFlight {
     func settleIfDragging(reduced: Bool) {
         guard dragOrigin != nil else { return }
         dragOrigin = nil
-        if reduced { withAnimation(DSMotion.reduceMotionAnimation) { offset = 0 } } else { spring(to: 0, velocity: 0) }
+        if reduced { withAnimation(DSMotion.animation(.entrySheet, reduceMotion: reduced)) { offset = 0 } } else { spring(to: 0, velocity: 0) }
     }
 
     func close(reduced: Bool, velocity: CGFloat = 0, sealed: Bool = false, onClose: @escaping () -> Void) {
@@ -114,7 +116,7 @@ struct SpringFlight {
         pendingCompletion = onClose
         if reduced {
             flight = nil
-            withAnimation(DSMotion.reduceMotionAnimation.speed(EntrySpec.fadeSpeed)) { opacity = 0 }
+            withAnimation(DSMotion.animation(.entrySheet, reduceMotion: reduced, property: .opacity)?.speed(EntrySpec.fadeSpeed)) { opacity = 0 }
             fadeTask = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(EntrySpec.reduceMotionDuration)) }
                 catch { return }
@@ -150,6 +152,7 @@ struct SpringFlight {
 }
 
 struct EntryScrimView: View {
+    @Environment(\.dsReduceMotion) private var reduceMotion
     let motion: EntrySheetMotion
     let color: Color
     let close: () -> Void
@@ -157,7 +160,10 @@ struct EntryScrimView: View {
     var body: some View {
         TimelineView(.animation(paused: motion.flight == nil)) { tick in
             let _ = EntryRenderDiagnostics.hit(.scrim)
-            color.opacity(motion.scrimProgress(at: tick.date) * motion.opacity)
+            let progress = motion.scrimProgress(at: tick.date)
+            color.opacity(progress * motion.opacity)
+                // Reduce Motion: the sheet jumps back on release, so only the scrim fades back.
+                .animation(reduceMotion && !motion.dragging ? DSMotion.animation(.entrySheet, reduceMotion: reduceMotion, property: .opacity) : nil, value: progress)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: close)
                 .accessibilityHidden(true)

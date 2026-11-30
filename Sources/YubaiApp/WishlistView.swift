@@ -196,6 +196,6 @@ private struct WishActionButtonStyle: ButtonStyle {
             .background(isEnabled ? YubaiColor.paperInset : Color.clear, in: Capsule())
             .overlay { if isEnabled { Capsule().strokeBorder(YubaiColor.separator, lineWidth: YubaiSize.separator) } }
             .yubaiHitTarget().contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1).animation(YubaiMotion.instant, value: configuration.isPressed)
+            .modifier(DSPressDim(pressed: configuration.isPressed))
     }
 }

@@ -19,7 +19,7 @@ public struct Card<Content: View>: View {
 
 /// A single list surface with lazy rows, including large ledgers and matching candidates.
 public struct CardRows<Data: RandomAccessCollection, Row: View>: View where Data.Element: Identifiable {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     public let rows: Data
     private let rowSequence: Int
     public var hasLeadingIcon: Bool
@@ -44,9 +44,9 @@ public struct CardRows<Data: RandomAccessCollection, Row: View>: View where Data
                             Rectangle().fill(YubaiColor.separator).frame(height: 1)
                                 .padding(.leading, hasLeadingIcon ? YubaiSize.rowTextInset : YubaiSpace.none).accessibilityHidden(true)
                         }
-                    }.transition(YubaiMotion.rowTransition(reduceMotion: reduceMotion))
+                    }.transition(DSMotion.rowTransition(reduceMotion: reduceMotion))
                 }
-            }.animation(YubaiMotion.layout(reduceMotion: reduceMotion), value: rowSequence)
+            }.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: rowSequence)
         }
     }
 }

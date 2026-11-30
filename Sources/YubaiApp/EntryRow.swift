@@ -5,7 +5,7 @@ import YubaiDesignSystem
 struct EntryRow: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @State private var highlighted = true
     var entry: Entry
     var hideAmount = false
@@ -34,7 +34,7 @@ struct EntryRow: View {
             .background(store.entry.freshEntryIDs.contains(entry.id) && highlighted ? YubaiColor.brandTint : .clear)
             .task(id: store.entry.freshEntryIDs.contains(entry.id)) {
                 guard store.entry.freshEntryIDs.contains(entry.id), YubaiMotion.claim("new-row-" + entry.id.uuidString) else { highlighted = false; return }
-                withAnimation(YubaiMotion.wash(reduceMotion: reduceMotion)) { highlighted = false }
+                withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion, property: .opacity)) { highlighted = false }
             }
     }
     private var dateText: String {

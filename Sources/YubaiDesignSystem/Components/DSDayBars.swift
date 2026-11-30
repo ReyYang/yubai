@@ -3,22 +3,20 @@ import SwiftUI
 public struct DSDayBars: View {
     public let days: [DSHero.Day]
     public var guide: CGFloat? = HomeSpec.barGuide
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.dsAnimationsEnabled) private var enabled
     @State private var appeared = false
 
     public var body: some View {
-        let reduceMotion = reduceMotionOverride ?? systemReduceMotion
         HStack(alignment: .bottom, spacing: DS.Size.dayBarGap) {
             ForEach(days) { day in
                 RoundedRectangle(cornerRadius: HomeSpec.barRadius, style: .continuous)
                     .fill(day.color).frame(height: day.height)
-                    .animation(enabled && !reduceMotion ? DSMotion.standardAnimation : nil, value: day.height)
+                    .animation(enabled ? DSMotion.animation(.barGrow, reduceMotion: reduceMotion) : nil, value: day.height)
                     .opacity(reduceMotion && enabled && !appeared ? 0 : 1)
-                    .animation(enabled && reduceMotion ? DSMotion.reduceMotionAnimation : nil, value: appeared)
+                    .animation(enabled && reduceMotion ? DSMotion.animation(.barGrow, reduceMotion: reduceMotion, property: .opacity) : nil, value: appeared)
                     .scaleEffect(x: 1, y: reduceMotion || !enabled || appeared ? 1 : 0, anchor: .bottom)
-                    .animation(enabled && !reduceMotion ? DSMotion.standardAnimation.delay(Double(day.id) * DSMotion.Role.barGrow.staggerDelay) : nil, value: appeared)
+                    .animation(enabled ? DSMotion.animation(.barGrow, reduceMotion: reduceMotion)?.delay(Double(day.id) * DSMotion.Role.barGrow.staggerDelay) : nil, value: appeared)
             }
         }.frame(height: DS.Size.dayBarsH, alignment: .bottom)
             .overlay(alignment: .bottom) {

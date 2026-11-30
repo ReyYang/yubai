@@ -7,8 +7,7 @@ public struct TextLinkStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label.fixedSize(horizontal: false, vertical: true)
             .yubaiHitTarget(alignment: alignment)
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .animation(YubaiMotion.instant, value: configuration.isPressed)
+            .modifier(DSPressDim(pressed: configuration.isPressed))
     }
     public init(alignment: Alignment = .center) {
         self.alignment = alignment

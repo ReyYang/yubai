@@ -11,7 +11,7 @@ public struct PrimaryButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: compact ? YubaiSize.rowIcon : YubaiSize.buttonHeight)
             .foregroundStyle(isEnabled ? YubaiColor.onBrand : YubaiColor.labelSecondary)
             .background(isEnabled ? YubaiColor.brand : disabledBackground, in: Capsule()).yubaiHitTarget().contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1).animation(YubaiMotion.instant, value: configuration.isPressed)
+            .modifier(DSPressDim(pressed: configuration.isPressed))
     }
     public init(compact: Bool = false, disabledBackground: Color = YubaiColor.neutralSoft) {
         self.compact = compact

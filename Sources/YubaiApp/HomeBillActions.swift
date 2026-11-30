@@ -130,7 +130,7 @@ struct HomeBillMenuOverlay: View {
     let entry: Entry
     let close: () -> Void
     @Environment(AppStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
     @State private var shown = false
     /// The menu as laid out: rows grow with large type, so its place is measured, not counted.
     @State private var measuredMenu: CGFloat?
@@ -169,7 +169,7 @@ struct HomeBillMenuOverlay: View {
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { dismiss() }
         .sensoryFeedback(.impact(weight: .light), trigger: shown) { _, new in new }
-        .onAppear { withAnimation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation) { shown = true } }
+        .onAppear { withAnimation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)) { shown = true } }
     }
 
     private var lifted: some View {
@@ -219,7 +219,7 @@ struct HomeBillMenuOverlay: View {
     }
 
     private func dismiss() {
-        withAnimation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation,
+        withAnimation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity),
                       completionCriteria: .logicallyComplete) { shown = false } completion: { close() }
     }
 }
@@ -231,7 +231,7 @@ struct BillRowPressStyle: ButtonStyle {
     var onPress: (Bool) -> Void = { _ in }
 
     func makeBody(configuration: Configuration) -> some View {
-        DSPressStyle().makeBody(configuration: configuration)
+        configuration.label.modifier(DSPressEffect(pressed: configuration.isPressed))
             .onChange(of: configuration.isPressed) { _, pressed in onPress(pressed) }
             .task(id: configuration.isPressed) {
                 guard configuration.isPressed else { return }

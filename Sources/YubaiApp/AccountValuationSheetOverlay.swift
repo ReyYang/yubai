@@ -24,8 +24,7 @@ struct AccountValuationSheetOverlay: View {
     @State private var book: Int64
     let close: () -> Void
     @Environment(AppStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var animationsEnabled
     @State private var motion: EntrySheetMotion
     @State private var keypad: EntryKeypad
@@ -48,7 +47,7 @@ struct AccountValuationSheetOverlay: View {
         _replace = State(initialValue: initial == nil)
     }
 
-    private var reduced: Bool { !animationsEnabled || (reduceMotionOverride ?? systemReduceMotion) }
+    private var reduced: Bool { !animationsEnabled || dsReduceMotion }
     private var owes: Bool { !target.isInvestment && account.kind == .credit }
     private var amount: Int64 { (keypad.amount ?? 0) * (owes ? -1 : 1) }
     private var difference: Int64 { amount - book }
@@ -125,7 +124,7 @@ struct AccountValuationSheetOverlay: View {
             Text(SettingsDisplay.cnySigned(difference, hidden: hidden))
                 .dsText(OverviewSpec.difference).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 .contentTransition(reduced ? .identity : .numericText(value: Double(difference)))
-                .animation(reduced ? nil : DSMotion.standardAnimation, value: difference)
+                .animation(DSMotion.animation(.number, reduceMotion: reduced), value: difference)
                 .accessibilityLabel(hidden ? "金额已隐藏" : SettingsDisplay.cnySigned(difference, hidden: false))
                 .accessibilityIdentifier("overviewValuationDifference")
         }.foregroundStyle(!target.isInvestment && difference != 0 ? DS.Color.warnInk : DS.Color.ink)

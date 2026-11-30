@@ -77,10 +77,8 @@ struct DesignSystemGalleryView: View {
     @State private var allPlays = 0
     @State private var number = 42
     @State private var reviewPeriod = "custom"
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.dsAnimationsEnabled) private var enabled
-    private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
 
     var body: some View {
         Group {
@@ -644,8 +642,7 @@ private struct DSGallerySpringRow: View {
     let animation: Animation
     let playAll: Int
     @State private var atEnd = false
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var enabled
     var body: some View {
         HStack(spacing: DS.Space.s12) {
@@ -657,7 +654,7 @@ private struct DSGallerySpringRow: View {
                 Circle().fill(DS.Color.accent).frame(width: DS.Size.icon, height: DS.Size.icon)
                     .offset(x: atEnd ? max(0, geometry.size.width - DS.Size.icon) : 0)
                     .frame(maxHeight: .infinity)
-                    .animation(enabled && !(reduceMotionOverride ?? systemReduceMotion) ? animation : nil, value: atEnd)
+                    .animation(enabled && !dsReduceMotion ? animation : nil, value: atEnd)
             }.frame(height: DS.Size.tapMin).accessibilityHidden(true)
         }.onChange(of: playAll) { _, _ in atEnd.toggle() }
     }

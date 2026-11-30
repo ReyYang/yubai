@@ -14,14 +14,14 @@ public struct EntryTactileButtonStyle: ButtonStyle {
 public struct EntryPressEffect: ViewModifier {
     public let pressed: Bool
     public let haptic: SensoryFeedback
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
 
     public func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
             .scaleEffect(!reduced && pressed ? DSMotion.Press.scale : 1)
             .opacity(reduced && pressed ? DSInteraction.reducedPressOpacity : 1)
-            .animation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.Press.animation, value: pressed)
+            .animation(DSMotion.animation(.press, reduceMotion: reduced, property: .opacity), value: pressed)
             .sensoryFeedback(haptic, trigger: pressed) { _, pressed in pressed }
     }
     public init(pressed: Bool, haptic: SensoryFeedback) {

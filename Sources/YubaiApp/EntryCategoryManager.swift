@@ -7,7 +7,7 @@ import YubaiDesignSystem
 struct EntryCategoryManagerView: View {
     let model: EntrySheetViewModel
     let close: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
     @Environment(\.displayScale) private var displayScale
     @State private var direction: String
     @State private var editing: EditTarget?
@@ -33,11 +33,11 @@ struct EntryCategoryManagerView: View {
             list
             if let editing {
                 EntryCategoryEditView(model: model, target: editing, back: { self.editing = nil })
-                    .transition(reduced ? .opacity : .move(edge: .trailing))
+                    .transition((reduced ? AnyTransition.opacity : .move(edge: .trailing)).animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                     .zIndex(1)
             }
         }
-        .animation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.smoothAnimation, value: editing)
+        .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: editing)
     }
 
     private var list: some View {

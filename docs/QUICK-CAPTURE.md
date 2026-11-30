@@ -59,6 +59,6 @@ Mac／iPhone 待执行：
 - 当前截屏文件、剪贴板、已授权／受限相册、无权限、无可读截图；逐笔勾选、原图附件和导入核对；模糊图返回记一笔后仍能在导入入口找到原图。
 - 深链中文编码、预填字段、锁定期间保留目的地；账目标签和 Apple Pay 改账首屏；通知权限、拒绝权限后的保存。
 - 默认开启时确认还能花、今日统计、最多三项常记预填、保存／编辑／撤销／同步刷新、跨日、锁账本／隐藏金额清理；读取不到共享容器或改回 NO 后只显示按钮，圆形组件和控制按钮保持可打开 App。
-- 390×844、小屏、深色、大字号、VoiceOver、减少动态效果；沿用现有 YubaiMotion，没有新增动画。
+- 390×844、小屏、深色、大字号、VoiceOver、减少动态效果；沿用现有 DSMotion 角色，没有新增动画。
 
 免费 Personal Team 的 provisioning profile 有效 7 天，过期需要重新构建安装；最多 10 个 App ID、3 台设备、每台设备 3 个 App。新增 Widget 另用一个 bundle id，实际签名安装与 App Group 自动注册仍需 Xcode 核对。本地通知不使用 APNs entitlement，本次钱包交易是用户的系统自动化输入，不需要商户 Apple Pay entitlement。来源：[Apple 账户说明](https://developer.apple.com/help/account/basics/about-your-developer-account)、[App Groups 配置](https://developer.apple.com/documentation/xcode/configuring-app-groups)、[交互式 snippet](https://developer.apple.com/documentation/appintents/displaying-static-and-interactive-snippets)、[OpenIntent](https://developer.apple.com/documentation/appintents/openintent)、[ControlWidget](https://developer.apple.com/documentation/widgetkit/creating-controls-to-perform-actions-across-the-system)。

@@ -29,8 +29,7 @@ public struct DSFloatingCard: View {
     public var route: (Route, Route)?
     public var recovery: AnyView?
     public var recategorizationEnabled = true
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -93,10 +92,9 @@ public struct DSFloatingCard: View {
                         .padding(.top, HomeSpec.menuTop).padding(.trailing, DS.Space.s12)
                         .transition(reduceMotion ? .opacity : .scale(scale: DSInteraction.floatScale, anchor: .topTrailing).combined(with: .opacity))
                 }
-            }.animation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation, value: showsMenu)
+            }.animation(DSMotion.animation(.menu, reduceMotion: reduceMotion, property: .opacity), value: showsMenu)
     }
 
-    private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
 
     private func routePill(_ route: Route, positive: Bool) -> some View {
         HStack(spacing: HomeSpec.gap6) {

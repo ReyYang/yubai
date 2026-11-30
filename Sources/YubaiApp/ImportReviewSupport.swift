@@ -5,7 +5,7 @@ import YubaiDesignSystem
 
 /// Shared with the import queue, including its three local reading stages.
 struct ImportReadingProgress: View {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     let value: Double
     private var fraction: Double { value.isFinite ? min(1, max(0, value / 3)) : 0 }
     var body: some View {
@@ -17,7 +17,7 @@ struct ImportReadingProgress: View {
                     .overlay(alignment: .leading) {
                         Capsule().fill(YubaiColor.brand).frame(width: geometry.size.width * CGFloat(fraction))
                     }
-            }.frame(width: YubaiSize.fieldMinimum, height: YubaiSize.unknownDot).animation(YubaiMotion.progress(reduceMotion: reduceMotion), value: fraction)
+            }.frame(width: YubaiSize.fieldMinimum, height: YubaiSize.unknownDot).animation(DSMotion.animation(.progress, reduceMotion: reduceMotion), value: fraction)
         }.fixedSize(horizontal: true, vertical: false).accessibilityElement(children: .ignore).accessibilityLabel("读取进度")
             .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
     }

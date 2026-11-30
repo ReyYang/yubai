@@ -114,7 +114,7 @@ def motion(data):
     lines = [HEADER.rstrip(), 'import SwiftUI', '', 'public enum DSMotion {', '    public struct SpringToken {', '        public let mass: Double', '        public let stiffness: Double', '        public let damping: Double', '        public var spring: Spring { Spring(mass: mass, stiffness: stiffness, damping: damping) }', '    }']
     for name, token in items(tokens['springs']):
         lines += [f"    /// {token['usage']}", f'    public static let {name} = Spring(mass: {token["mass"]}, stiffness: {token["stiffness"]}, damping: {token["damping"]})', f'    public static let {name}Token = SpringToken(mass: {token["mass"]}, stiffness: {token["stiffness"]}, damping: {token["damping"]})', f'    public static let {name}Animation: Animation = .spring({name})']
-    lines += ['', '    public static func interpolating(_ s: SpringToken) -> Animation {', '        .interpolatingSpring(mass: s.mass, stiffness: s.stiffness, damping: s.damping, initialVelocity: 0)', '    }', '', '    public enum Press {', f'        public static let scale: CGFloat = {tokens["press"]["scale"]}', f'        public static let animation = {tokens["press"]["spring"]}Animation', f'        public static let haptic: SensoryFeedback = .impact(weight: .{tokens["press"]["haptic"].removeprefix("impact-")})', '    }', '', '    public enum Role: CaseIterable {']
+    lines += ['', '    public static func interpolating(_ s: SpringToken) -> Animation {', '        .interpolatingSpring(mass: s.mass, stiffness: s.stiffness, damping: s.damping, initialVelocity: 0)', '    }', '', '    public enum Press {', f'        public static let scale: CGFloat = {tokens["press"]["scale"]}', f'        public static let haptic: SensoryFeedback = .impact(weight: .{tokens["press"]["haptic"].removeprefix("impact-")})', '    }', '', '    public enum Role: CaseIterable {']
     for name, token in items(tokens['roles']):
         lines += [f"        /// {token['usage']}", f'        case {camel(name)}']
     lines += ['', '        public var animation: Animation? {', '            switch self {']
@@ -134,10 +134,16 @@ def motion(data):
     if not float_scale:
         raise ValueError('motion.roles.float-card.usage must specify its appearance scale')
     lines += ['        public var initialScale: CGFloat {', '            switch self {', f'            case .floatCard: {float_scale[1]}', '            default: 1', '            }', '        }']
-    lines += ['    }', '', '    public enum Property { case movement, opacity }', f'    public static let reduceMotionAnimation: Animation = .spring({tokens["reduceMotion"]["spring"]})', f'    public static let reduceMotionAllowed = {literal(tokens["reduceMotion"]["allow"])}',
-              '    /// Reduced motion: callers MUST apply the opacity animation to opacity only.',
-              '    /// Movement, scale, rotation and numeric replacement must jump immediately.',
-              '    /// Sheet returns nil because the native presenter owns its spring.',
+    lines += ['    }', '', '    public enum Property { case movement, opacity }', f'    public static let reduceMotionAnimation: Animation = .spring({tokens["reduceMotion"]["spring"]})', 
+              '    /// The one entry for every animation: name the change by its role where the state changes.',
+              '    /// Normal motion: the role\'s spring (sheet is nil: the native presenter owns its spring).',
+              '    /// Reduced motion is decided here and nowhere else. `property` says what the change still does then:',
+              '    /// `.movement` (offset, scale, rotation, size, scroll, numeric replacement) jumps to its end state;',
+              '    /// `.opacity` (opacity, color, a crossfade between contents) crossfades with `reduceMotionAnimation`.',
+              '    /// Where the state changes, pass `.movement`: a crossfading transaction would drag layout along.',
+              '    /// A view that should still fade carries it on its own transition:',
+              '    /// `.transition(t.animation(DSMotion.animation(role, reduceMotion:, property: .opacity)))`.',
+              '    /// `.opacity` on `.animation(_:value:)` is only for a single view whose change is colour or opacity alone.',
               '    public static func animation(_ role: Role, reduceMotion: Bool) -> Animation? {', '        animation(role, reduceMotion: reduceMotion, property: .movement)', '    }', '    public static func animation(_ role: Role, reduceMotion: Bool, property: Property) -> Animation? {',
               '        if reduceMotion { return property == .opacity ? reduceMotionAnimation : nil }', '        return role.animation', '    }', '', '    public enum Haptic {']
     for name, value in items(tokens['haptics']):

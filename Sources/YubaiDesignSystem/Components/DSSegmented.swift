@@ -9,11 +9,9 @@ public struct DSSegmented: View {
     public var compact = false
     @Namespace private var thumb
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.dsAnimationsEnabled) private var enabled
     public var body: some View {
-        let reduceMotion = reduceMotionOverride ?? systemReduceMotion
         let inset = compact ? SettingsSpec.toneInset : DS.Size.segmentedInset
         let height = compact ? SettingsSpec.toneHeight : DS.Size.pillH
         HStack(spacing: 0) {
@@ -41,7 +39,7 @@ public struct DSSegmented: View {
                 RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).fill(DS.Color.surface).frame(height: height)
             }
             .frame(width: typeSize.isAccessibilitySize ? nil : width)
-            .animation(enabled ? (reduceMotion ? nil : DSMotion.snappyAnimation) : nil, value: selection)
+            .animation(enabled ? DSMotion.animation(.control, reduceMotion: reduceMotion) : nil, value: selection)
             .sensoryFeedback(DSMotion.Haptic.toggle, trigger: selection)
     }
     public init(options: [String], selection: Binding<String>, width: CGFloat? = HomeSpec.segmentedWidth, identifierPrefix: String? = nil, compact: Bool = false) {

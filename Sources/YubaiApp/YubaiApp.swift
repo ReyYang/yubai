@@ -180,7 +180,7 @@ private struct RootCoveredByOverlay: ViewModifier {
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var phase
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Namespace private var motionNamespace
     @State private var tabPaths: [Destination: [TabRoute]] = [:]
     @State private var toastHeight = CGFloat.zero
@@ -255,7 +255,7 @@ struct RootView: View {
                     #else
                     .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
                     #endif
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(YubaiMotion.toastOut(reduceMotion: reduceMotion))))
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
                 Toast(text: HomeButler.privacyText(toast, hidden: store.ledger.preferences.hideAmounts), onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } })
                     .id(store.navigation.toastRevision)
@@ -265,7 +265,7 @@ struct RootView: View {
                     #else
                     .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
                     #endif
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(YubaiMotion.toastOut(reduceMotion: reduceMotion))))
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             }
         }
         #if DEBUG && targetEnvironment(simulator)

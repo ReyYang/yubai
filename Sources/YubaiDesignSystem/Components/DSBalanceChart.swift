@@ -77,19 +77,18 @@ public struct DSBalanceChart: View {
 private struct BalanceChartStroke: View {
     let line: Path
     @State private var trimProgress = CGFloat.zero
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var animationsEnabled
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("balanceChartStroke")
-        let animate = animationsEnabled && !(reduceMotionOverride ?? systemReduceMotion)
+        let animate = animationsEnabled && !dsReduceMotion
         line.trim(from: .zero, to: animate ? trimProgress : 1)
             .stroke(DS.Color.accent, style: StrokeStyle(lineWidth: OverviewSpec.chartStroke, lineCap: .round, lineJoin: .round))
             .allowsHitTesting(false)
             .onAppear {
                 guard trimProgress == 0 else { return }
-                withAnimation(animate ? DSMotion.smoothAnimation : nil) { trimProgress = 1 }
+                withAnimation(animationsEnabled ? DSMotion.animation(.progress, reduceMotion: dsReduceMotion) : nil) { trimProgress = 1 }
             }
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct Toast: View {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var textSize
@@ -27,7 +27,7 @@ public struct Toast: View {
             .task(id: text) {
                 expanded = false
                 if let deadline, deadline <= Date(), !voiceOver { onDismiss?(); return }
-                withAnimation(YubaiMotion.toastIn(reduceMotion: reduceMotion)) { visible = true }
+                withAnimation(DSMotion.animation(.popIn, reduceMotion: reduceMotion)) { visible = true }
                 #if os(iOS)
                 AccessibilityNotification.Announcement(text + (onUndo == nil ? "" : "，可撤销")).post()
                 #endif
@@ -90,7 +90,7 @@ public struct Toast: View {
             }
             .frame(minHeight: YubaiSize.buttonHeight).background(YubaiColor.raised, in: RoundedRectangle(cornerRadius: YubaiRadius.row, style: .continuous)).yubaiShadow(YubaiShadow.card)
             .padding(.horizontal, YubaiSpace.insetPage).padding(.bottom, YubaiSpace.gapGroup)
-            .transition(YubaiMotion.toastTransition(reduceMotion: reduceMotion))
+            .transition(DSMotion.toastTransition(reduceMotion: reduceMotion))
             .simultaneousGesture(DragGesture(minimumDistance: YubaiSpace.gapGroup).onEnded { value in
                 if value.translation.height > YubaiSpace.gapSection { dismiss() }
             })
@@ -112,10 +112,10 @@ public struct Toast: View {
     }
     private func toggle() {
         if expanded || !truncated { dismiss() }
-        else { withAnimation(YubaiMotion.layout(reduceMotion: reduceMotion)) { expanded = true } }
+        else { withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) { expanded = true } }
     }
     private func dismiss() {
-        withAnimation(YubaiMotion.toastOut(reduceMotion: reduceMotion)) { visible = false; onDismiss?() }
+        withAnimation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion)) { visible = false; onDismiss?() }
     }
     public init(text: String, undoTitle: String = "撤销", onUndo: (() -> Void)? = nil, onDismiss: (() -> Void)? = nil, messageIdentifier: String = "toastMessage", undoIdentifier: String = "undoLastChange", deadline: Date? = nil) {
         self.text = text

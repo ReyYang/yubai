@@ -5,7 +5,7 @@ import YubaiDesignSystem
 /// The ledger is the home. Presets only select entries; insights has its own tab.
 struct LedgerTabView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @State private var request: LedgerPreset?
     @State private var mountedRevision: UInt64
 

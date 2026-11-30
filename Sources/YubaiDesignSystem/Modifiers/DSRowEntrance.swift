@@ -1,12 +1,10 @@
 import SwiftUI
 
 private struct DSRowEntrance: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.dsAnimationsEnabled) private var enabled
     @State private var appeared = false
     let index: Int
-    private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
     private var visible: Bool { appeared || !enabled }
 
     func body(content: Content) -> some View {

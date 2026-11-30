@@ -100,7 +100,7 @@ struct OftenMenuCard: View {
 /// Scrim under the bottom bar and the menu above 记一笔, scaling from the button.
 struct QuickRepeatOverlay: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -114,7 +114,7 @@ struct QuickRepeatOverlay: View {
                     .transition(reduceMotion ? .opacity : .scale(scale: DSInteraction.floatScale, anchor: .bottom).combined(with: .opacity))
             }
         }.ignoresSafeArea(.container, edges: .bottom)
-            .animation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation, value: store.navigation.oftenMenu)
+            .animation(DSMotion.animation(.menu, reduceMotion: reduceMotion, property: .opacity), value: store.navigation.oftenMenu)
             .sensoryFeedback(.impact(weight: .medium), trigger: store.navigation.oftenMenu) { _, open in open }
     }
 

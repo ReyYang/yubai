@@ -7,7 +7,7 @@ import YubaiDesignSystem
 struct RecurringView: View {
     @Environment(AppStore.self) private var store
     @State private var month: Date?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("recurringBody")
@@ -30,7 +30,7 @@ struct RecurringView: View {
                     }
                     .padding(.horizontal, DS.Space.s20).padding(.top, SettingsSpec.headerTop)
                     SubscriptionCalendar(month: shown, now: now, ledger: ledger) { offset in
-                        withAnimation(reduceMotion ? nil : DSMotion.snappyAnimation) { month = Dates.addMonths(offset, to: shown) }
+                        withAnimation(DSMotion.animation(.control, reduceMotion: reduceMotion)) { month = Dates.addMonths(offset, to: shown) }
                     }
                     .padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.cardTop)
                     if !subscriptions.isEmpty {
@@ -180,11 +180,9 @@ struct CategorySettingsView: View {
     @State private var segment = "支出"
     @State private var open: String?
     @State private var menu: (category: String, sub: String)?
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduced
 
     private var income: Bool { segment == "收入" }
-    private var reduced: Bool { reduceMotionOverride ?? systemReduceMotion }
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("categoriesBody")
@@ -215,11 +213,12 @@ struct CategorySettingsView: View {
                             store.update("删除小类") { try CategoryModel.removeSubcategory(menu.sub, from: menu.category, income: income, in: &$0) }
                         },
                     ])
-                    .transition(.scale(scale: DSInteraction.floatScale).combined(with: .opacity))
+                    .transition((reduced ? AnyTransition.opacity : .scale(scale: DSInteraction.floatScale).combined(with: .opacity))
+                        .animation(DSMotion.animation(.popIn, reduceMotion: reduced, property: .opacity)))
                 }
             }
         }
-        .animation(reduced ? nil : DSMotion.bouncyAnimation, value: menu?.sub)
+        .animation(DSMotion.animation(.popIn, reduceMotion: reduced), value: menu?.sub)
         .onChange(of: segment) { open = nil }
         .onAppear { if open == nil, let fixture = store.settingsFixture?.openCategory { open = fixture } }
         .dsEdgeSwipeBack()
@@ -231,7 +230,7 @@ struct CategorySettingsView: View {
     private func categoryRow(_ category: YubaiCore.Category, open isOpen: Bool, separator: Bool) -> some View {
         VStack(spacing: .zero) {
             Button {
-                withAnimation(reduced ? nil : DSMotion.smoothAnimation) { open = isOpen ? nil : category.name }
+                withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { open = isOpen ? nil : category.name }
             } label: {
                 HStack(spacing: DS.Space.s12) {
                     DSIconView(icon: category.entryIcon, size: DS.Size.icon, color: isOpen ? DS.Color.accentInk : DS.Color.ink2)
@@ -499,7 +498,7 @@ struct SettingsConfirm: View {
     let cancel: () -> Void
     let confirm: () -> Void
     @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -524,7 +523,7 @@ struct SettingsConfirm: View {
             .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape, cancel)
         }
-        .onAppear { withAnimation(DSMotion.bouncyAnimation) { shown = true } }
+        .onAppear { withAnimation(DSMotion.animation(.popIn, reduceMotion: reduceMotion, property: .opacity)) { shown = true } }
     }
 }
 
