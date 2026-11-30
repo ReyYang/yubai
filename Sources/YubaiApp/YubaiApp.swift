@@ -177,20 +177,10 @@ private struct RootCoveredByOverlay: ViewModifier {
     }
 }
 
-/// Loading the ledger: nothing for the first 300 ms, then the page background alone. No spinner, no text.
+/// Loading the ledger: the page background from the first frame. No spinner, no text.
 private struct LedgerLoadingPlaceholder: View {
-    @Environment(AppStore.self) private var store
-    @State private var shows = false
-
     var body: some View {
-        ZStack { if shows { DS.Color.bg.ignoresSafeArea() } }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityHidden(true)
-            .task {
-                guard (try? await Task.sleep(for: HomeSpec.loadingPlaceholderDelay)) != nil,
-                      store.ledger.loadingLedger else { return }
-                shows = true
-            }
+        DS.Color.bg.ignoresSafeArea().accessibilityHidden(true)
     }
 }
 

@@ -5,7 +5,6 @@ import SwiftUI
 extension HomeSpec {
     // design-v2 canvas Main.dc.html 撤销提示条 / 长按菜单, Spec-Gestures, Spec-Motion
     static let undoBarSeconds: TimeInterval = 4 // Spec-Gestures 删除后 4 秒撤销条
-    static let loadingPlaceholderDelay: Duration = .milliseconds(300) // spec v2: loading shows nothing, then a static page after 300 ms
     static let holdRelease: TimeInterval = 0.3 // after a held press ends, how long its release may still arrive as a tap
     static let menuCardHeight: CGFloat = 64 // Main.dc.html 长按菜单 lifted row
     static let menuGap: CGFloat = 10 // Main.dc.html 长按菜单 row-to-menu gap
