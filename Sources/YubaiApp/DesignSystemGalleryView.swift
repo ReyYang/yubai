@@ -65,9 +65,9 @@ struct DesignSystemGalleryView: View {
     @State private var calendarPreviewMonth = DSCalendarPopover.initialMonth(
         for: EntrySpec.fixtureCalendarSelection, now: EntrySpec.fixtureToday)
     @State private var calendarPreviewRepeats = false
-    @State private var calendarPreviewException = DSEntryPills.Exception.none
     @State private var repeats = false
-    @State private var exception = DSEntryPills.Exception.none
+    @State private var flag: String?
+    @AccessibilityFocusState private var galleryPillFocus: EntryDrawer?
     @State private var category = "food"
     @State private var subcategory: String? = "午餐"
     @State private var switchOn = true
@@ -209,14 +209,27 @@ struct DesignSystemGalleryView: View {
 
     private var entryPillSpecimens: some View {
         VStack(spacing: DS.Space.s16) {
-            DSEntryPills(account: "招行储蓄", repeats: $repeats, exception: $exception,
-                         repeatDay: EntrySpec.galleryRepeatDay)
+            entryPillRow(day: "今天", repeats: repeats, flag: flag,
+                         onCalendar: { repeats.toggle() }, onMore: { flag = flag == nil ? EntryException.reserve.title : nil })
             interactiveCalendarSpecimen
-            DSEntryPills(account: "招行储蓄", repeats: .constant(true),
-                         exception: .constant(.none), repeatDay: EntrySpec.galleryRepeatDay)
-            DSEntryPills(account: "招行储蓄", repeats: .constant(false),
-                         exception: .constant(.reserve), repeatDay: EntrySpec.galleryRepeatDay)
+            entryPillRow(day: "今天", repeats: true)
+            entryPillRow(day: "今天", repeats: false, flag: EntryException.reserve.title)
         }.frame(maxWidth: .infinity)
+    }
+
+    /// The entry sheet's own pills: account, day (· 每月 when repeating), and more or the flag.
+    private func entryPillRow(day: String, repeats: Bool, calendarOpen: Bool = false, flag: String? = nil,
+                              onCalendar: @escaping () -> Void = {}, onMore: @escaping () -> Void = {}) -> some View {
+        FlowLayout {
+            EntryPill(title: "招行储蓄", icon: AccountKind.bank.icon, chevron: true, hint: "选择这笔账的账户") {}
+            EntryPill(title: day, icon: .time, suffix: repeats ? " · 每月" : nil, selected: calendarOpen, chevron: true,
+                      hint: calendarOpen ? "收起日历" : "选择日期和重复选项", action: onCalendar)
+            if let flag {
+                EntryFlagPill(title: flag, pillFocus: $galleryPillFocus, open: onMore, clear: onMore)
+            } else {
+                EntryPill(title: nil, icon: .more, label: "更多选项", hint: "列出全部选项", action: onMore)
+            }
+        }
     }
 
     private var interactiveCalendarSpecimen: some View {
@@ -224,7 +237,7 @@ struct DesignSystemGalleryView: View {
             if calendarPreviewOpen {
                 DSCalendarPopover(date: calendarPreviewDate, now: EntrySpec.fixtureToday,
                                   displayedMonth: $calendarPreviewMonth, repeats: calendarPreviewRepeats,
-                                  canRepeat: calendarPreviewException == .none, onSelect: { date in
+                                  canRepeat: true, onSelect: { date in
                     calendarPreviewDate = date
                     calendarPreviewOpen = false
                 }, onRepeat: {
@@ -232,11 +245,8 @@ struct DesignSystemGalleryView: View {
                     calendarPreviewOpen = false
                 })
             }
-            DSEntryPills(account: "招行储蓄", day: EntrySheetDraft.dayLabel(for: calendarPreviewDate, now: EntrySpec.fixtureToday),
-                         calendarOpen: calendarPreviewOpen, repeats: $calendarPreviewRepeats,
-                         exception: $calendarPreviewException,
-                         repeatDay: Dates.calendar.component(.day, from: calendarPreviewDate),
-                         onCalendar: {
+            entryPillRow(day: EntrySheetDraft.dayLabel(for: calendarPreviewDate, now: EntrySpec.fixtureToday),
+                         repeats: calendarPreviewRepeats, calendarOpen: calendarPreviewOpen, onCalendar: {
                 if !calendarPreviewOpen {
                     calendarPreviewMonth = DSCalendarPopover.initialMonth(for: calendarPreviewDate, now: EntrySpec.fixtureToday)
                 }
