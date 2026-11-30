@@ -5,9 +5,9 @@ import Foundation
 public enum BillSpeech {
     public enum Direction: Equatable, Sendable { case expense, income, transfer }
 
-    /// Same split as the row's sign: no sign (a move or a saving) reads 转账, + reads 收入, − reads 支出.
+    /// A paired move reads 转账; otherwise money in reads 收入 (also when saved straight away: the 存入 tag says where), out reads 支出.
     public static func direction(of entry: Entry) -> Direction {
-        if entry.nature.paired || entry.intoFixedSavings { return .transfer }
+        if entry.nature.paired { return .transfer }
         return entry.nature.inflow ? .income : .expense
     }
 

@@ -20,7 +20,7 @@ final class BillSpeechTests: XCTestCase {
         XCTAssertEqual(BillSpeech.amount(9_999_999_999, .income), "收入 99999999.99 元")
     }
 
-    func testDirectionFollowsTheRowSign() {
+    func testDirectionIsTransferOnlyForPairedMoves() {
         let expense = Entry(date: Date(), amount: 3_200, accountID: UUID(), title: "午饭", category: "餐饮")
         var income = expense
         income.nature = .income
@@ -29,6 +29,10 @@ final class BillSpeechTests: XCTestCase {
         XCTAssertEqual(BillSpeech.direction(of: expense), .expense)
         XCTAssertEqual(BillSpeech.direction(of: income), .income)
         XCTAssertEqual(BillSpeech.direction(of: move), .transfer)
+        var saved = income
+        saved.intoFixedSavings = true
+        XCTAssertTrue(saved.intoFixedSavings)
+        XCTAssertEqual(BillSpeech.direction(of: saved), .income)
     }
 
     func testLabelReadsInOrderWithoutGapsOrRepeats() {
