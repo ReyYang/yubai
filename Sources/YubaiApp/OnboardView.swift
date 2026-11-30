@@ -52,11 +52,9 @@ struct OnboardingAccount: Identifiable, Equatable {
 /// 首次打开: payday, 先攒, accounts. One save at the end, then home.
 struct OnboardView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduced
     @State private var forward = true
 
-    private var reduced: Bool { reduceMotionOverride ?? systemReduceMotion }
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("onboardBody")
@@ -77,8 +75,9 @@ struct OnboardView: View {
                     }
                 }
                 .id(draft.step)
-                .transition(reduced ? .opacity : .asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
+                .transition((reduced ? AnyTransition.opacity : .asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
                                                               removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
+                    .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                 Spacer(minLength: .zero)
             }
             VStack(spacing: .zero) {

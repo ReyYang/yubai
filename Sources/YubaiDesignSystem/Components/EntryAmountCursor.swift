@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct EntryAmountCursor: View {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @State private var visible = true
     public var body: some View {
         Rectangle().fill(YubaiColor.brand).frame(width: 2, height: 34)

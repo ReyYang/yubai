@@ -100,7 +100,7 @@ struct OftenMenuCard: View {
 /// Scrim under the bottom bar and the menu above 记一笔, scaling from the button.
 struct QuickRepeatOverlay: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .bottom) {

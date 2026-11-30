@@ -50,11 +50,9 @@ struct AskVerdictCard: View {
     var remind: String? = nil
     var onRemind: () -> Void = {}
     @State private var open: Set<String> = []
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
-        let reduced = reduceMotionOverride ?? systemReduceMotion
         VStack(alignment: .leading, spacing: .zero) {
             Text(word).dsText(AskSpec.verdict).foregroundStyle(color).accessibilityIdentifier("askVerdict")
             AskChangeLine(label: change.label, from: change.from, to: change.to, toColor: change.warning ? DS.Color.warnInk : DS.Color.ink)
@@ -86,7 +84,7 @@ struct AskVerdictCard: View {
                             VStack(spacing: .zero) {
                                 ForEach(expander.rows) { AskFactRow(key: $0.key, value: $0.value) }
                             }.padding(.bottom, DS.Space.s8)
-                                .transition(reduced ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                                .transition((reduced ? AnyTransition.opacity : .opacity.combined(with: .move(edge: .top))).animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                         }
                     }
                 }.padding(.top, DS.Space.s12).clipped()
@@ -243,7 +241,7 @@ struct AskBatchRow: View {
 
 struct AskCheckbox: View {
     let checked: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
         RoundedRectangle(cornerRadius: AskSpec.checkboxRadius, style: .continuous)
@@ -257,7 +255,7 @@ struct AskCheckbox: View {
                 }
             }
             .frame(width: AskSpec.checkbox, height: AskSpec.checkbox)
-            .animation(DSMotion.animation(.control, reduceMotion: reduced), value: checked)
+            .animation(DSMotion.animation(.control, reduceMotion: reduced, property: .opacity), value: checked)
             .sensoryFeedback(DSMotion.Haptic.toggle, trigger: checked)
     }
 }

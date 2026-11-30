@@ -10,7 +10,7 @@ struct BudgetDetailView: View {
     var startsEditing = false
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @State private var editOverride: Bool?
     private var editing: Bool { editOverride ?? (startsEditing || initialCategory != nil) }
     @State private var target: BudgetAmountTarget?
@@ -23,7 +23,7 @@ struct BudgetDetailView: View {
                    leftover: store.ledger.current.savingHistory.last(where: { $0.cycleEnd < store.ledger.financialNow })?.leftover ?? 0,
                    hidden: store.ledger.preferences.hideAmounts, editing: editing, back: { dismiss() },
                    toggleEdit: {
-                       withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion, property: .opacity)) { editOverride = !editing }
+                       withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion)) { editOverride = !editing }
                    }, edit: { target = $0 }, move: move, openFormulaSource: openFormulaSource)
                 .accessibilityHidden(target != nil)
                 .allowsHitTesting(target == nil)
@@ -96,6 +96,7 @@ private struct BudgetAmountTarget: Hashable {
 }
 
 private struct BudgetPage: View {
+    @Environment(\.dsReduceMotion) private var reduceMotion
     let period: SpendableBreakdown
     let budgets: HomeBudgets
     let leftover: Int64
@@ -112,8 +113,11 @@ private struct BudgetPage: View {
         VStack(spacing: .zero) {
             navigation
             ScrollView {
-                if editing { editor }
-                else { summary }
+                // Reduce Motion: the two pages crossfade; nothing slides or resizes.
+                Group {
+                    if editing { editor }
+                    else { summary }
+                }.transition(.opacity.animation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion, property: .opacity)))
             }
             .contentMargins(.horizontal, DS.Space.s20)
             .contentMargins(.bottom, DS.Space.s20)
@@ -324,7 +328,7 @@ private struct BudgetKeypadOverlay: View {
     let target: BudgetAmountTarget
     let close: () -> Void
     let commit: (Int64?) -> Bool
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
     @State private var motion = EntrySheetMotion(settled: false)
     @State private var expression: EntryAmountExpression
     @State private var replaceAmount = true

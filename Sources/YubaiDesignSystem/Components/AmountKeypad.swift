@@ -123,7 +123,7 @@ private struct AmountKeypadKey: View {
 }
 
 private struct AmountKeyButtonStyle: ButtonStyle {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     var primary = false
     var secondary = false
     var function = false

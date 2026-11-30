@@ -10,7 +10,7 @@ struct EntrySheetOverlay: View {
     let model: EntrySheetViewModel
     let onClose: () -> Void
     let onReceipt: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var motion: EntrySheetMotion
     @State private var displayedMonth: Date
@@ -70,27 +70,29 @@ struct EntrySheetOverlay: View {
                         .gesture(closeDrag { model.dismissCategoryPanel() })
                         .accessibilityHidden(true)
                         .ignoresSafeArea()
-                        .transition(.opacity)
+                        .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                     EntryCategoryPanelView(model: model, safeBottom: bottom, maxHeight: maxHeight)
-                        .transition(reduced ? .opacity : .move(edge: .bottom))
+                        .transition((reduced ? AnyTransition.opacity : .move(edge: .bottom)).animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                 }
                 if model.managingCategories {
                     EntryCategoryManagerView(model: model, close: { model.managingCategories = false })
-                        .transition(reduced ? .opacity : .move(edge: .trailing))
+                        .transition((reduced ? AnyTransition.opacity : .move(edge: .trailing)).animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                         .zIndex(1)
                 }
             }
             .overlayPreferenceValue(EntryPillAnchors.self) { frames in
                 if let drawer = model.drawer, drawer.isPopover, let anchor = frames.drawn[drawer] {
                     popover(drawer, anchor: anchor, pills: frames.hit, drawn: frames.drawn)
-                        .transition(.opacity)
+                        // Reduce Motion: switching lists replaces the content with a fade; position and width land at once.
+                        .id(reduced ? drawer : nil)
+                        .transition(.opacity.animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)
             .accessibilityElement(children: .contain)
-            .animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity), value: model.drawer?.isPopover == true ? model.drawer : nil)
-            .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: model.categoryPanel)
-            .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: model.managingCategories)
+            .animation(DSMotion.animation(.menu, reduceMotion: reduced), value: model.drawer?.isPopover == true ? model.drawer : nil)
+            .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: model.categoryPanel)
+            .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: model.managingCategories)
         }
         .accessibilityAction(.escape) { closeTopLayer() }
         .onChange(of: dragging) { _, active in
@@ -191,7 +193,8 @@ struct EntrySheetOverlay: View {
                 }
                 .frame(width: width, height: available, alignment: .bottom)
                 .offset(x: leading)
-                .transition(reduced ? .opacity : .scale(scale: EntrySpec.popoverScale, anchor: .bottom).combined(with: .opacity))
+                .transition((reduced ? AnyTransition.opacity : .scale(scale: EntrySpec.popoverScale, anchor: .bottom).combined(with: .opacity))
+                    .animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
                 .focusable()
                 .focusEffectDisabled()
                 .focused($calendarFocus, equals: .calendar)
@@ -301,7 +304,7 @@ private extension View {
 /// Spec-Motion 没分类按记下 / 金额 0 按记下: the row says where the problem is.
 private struct EntryShake: ViewModifier {
     let trigger: Int
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
 
     func body(content: Content) -> some View {
         content
@@ -328,7 +331,7 @@ struct EntrySheetView: View {
     @Binding var formScroll: EntryFormScroll
     let save: () -> Void
     let receipt: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
         let _ = EntryRenderDiagnostics.hit(.sheetBody)
@@ -424,7 +427,7 @@ struct EntryGrabber: View {
 struct EntryTopHeaderView: View {
     static let tabs: [EntryType] = [.expense, .income, .transfer]
     let model: EntrySheetViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
         VStack(spacing: .zero) {
@@ -476,7 +479,7 @@ struct EntryTopHeaderView: View {
 /// Spec-Redlines 金额行 + 用途.
 private struct EntryAmountBlockView: View {
     @Bindable var model: EntrySheetViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
         let _ = EntryRenderDiagnostics.hit(.amountBlock)
@@ -550,7 +553,7 @@ private struct EntryAmountBlockView: View {
 
 private struct EntryAmountCaretView: View {
     let steady: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
         let _ = EntryRenderDiagnostics.hit(.caret)
@@ -576,7 +579,7 @@ private struct EntryAmountCaretView: View {
 /// Spec-Redlines 分类行: five equal columns — four recent categories and 全部.
 private struct EntryCategoryRowView: View {
     let model: EntrySheetViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
         let _ = EntryRenderDiagnostics.hit(.categoryRow)
@@ -604,6 +607,7 @@ private struct EntryCategoryRowView: View {
 }
 
 private struct EntryCategoryCircle: View {
+    @Environment(\.dsReduceMotion) private var reduced
     let name: String
     let icon: DS.Icon
     var selected = false
@@ -619,7 +623,10 @@ private struct EntryCategoryCircle: View {
                     .frame(width: DS.Size.catCircle, height: DS.Size.catCircle)
                     .dsPill(selected ? DS.Color.accentSoft : DS.Color.surface)
                     .overlay {
-                        if ring { Circle().strokeBorder(DS.Color.warn, lineWidth: DS.Stroke.focus) }
+                        if ring {
+                            Circle().strokeBorder(DS.Color.warn, lineWidth: DS.Stroke.focus)
+                                .transition(.opacity.animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)))
+                        }
                     }
                     .overlay(alignment: .topTrailing) {
                         if suggested && !selected {
@@ -998,7 +1005,7 @@ private struct EntryExpandedPanelView: View {
 /// Spec-Redlines 副作用行: 30 high when there is one, otherwise nothing.
 private struct EntryEffectLineView: View {
     let model: EntrySheetViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
         let _ = EntryRenderDiagnostics.hit(.effectLine)
@@ -1143,7 +1150,7 @@ private struct EntryBackspacePress: View {
 }
 
 private struct EntryKeyLabel: View {
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
     let key: String
     var ready = true
     private var isSave: Bool { key == "记下" }
@@ -1176,7 +1183,7 @@ struct EntryCategoryPanelView: View {
     let safeBottom: CGFloat
     let maxHeight: CGFloat
     var confirm: (() -> Void)? = nil
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
     /// The circles are scrolled to the top: a pull down there closes the panel rather than scrolling.
     @State private var scroll = EntryFormScroll()
 

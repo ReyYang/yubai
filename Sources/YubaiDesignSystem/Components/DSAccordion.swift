@@ -17,10 +17,8 @@ public struct DSAccordion: View {
     @Binding public var expandedID: String?
     public var onSelect: (String, String) -> Void = { _, _ in }
     var onAdd: (String) -> Void = { _ in }
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.dsAnimationsEnabled) private var enabled
-    private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
 
     public var body: some View {
         VStack(spacing: DS.Space.s4) {

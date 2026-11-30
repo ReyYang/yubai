@@ -31,12 +31,11 @@ public enum DSMotion {
 
     public enum Press {
         public static let scale: CGFloat = 0.97
-        public static let animation = snappyAnimation
         public static let haptic: SensoryFeedback = .impact(weight: .light)
     }
 
     public enum Role: CaseIterable {
-        /// 分段 / 类型标签的滑块。
+        /// 记一笔类型标签下的滑块（DSSegmented 的选中块用 control）。
         case segmentedThumb
         /// 抽屉展开收起。
         case accordion
@@ -72,6 +71,8 @@ public enum DSMotion {
         case popIn
         /// 离开：提示条、浮动卡、卡片消失。
         case dismiss
+        /// 自绘的记一笔 / 全景半屏：正常模式跟手、松手按 smooth 弹簧回弹；减弱动态效果时只淡入淡出，松手位置直接回到原位，遮罩淡回。
+        case entrySheet
 
         public var animation: Animation? {
             switch self {
@@ -93,6 +94,7 @@ public enum DSMotion {
             case .stateChange: standardAnimation
             case .popIn: bouncyAnimation
             case .dismiss: smoothAnimation
+            case .entrySheet: smoothAnimation
             }
         }
         public var staggerDelay: Double {
@@ -118,13 +120,15 @@ public enum DSMotion {
 
     public enum Property { case movement, opacity }
     public static let reduceMotionAnimation: Animation = .spring(smooth)
-    public static let reduceMotionAllowed = ["opacity"]
     /// The one entry for every animation: name the change by its role where the state changes.
     /// Normal motion: the role's spring (sheet is nil: the native presenter owns its spring).
     /// Reduced motion is decided here and nowhere else. `property` says what the change still does then:
     /// `.movement` (offset, scale, rotation, size, scroll, numeric replacement) jumps to its end state;
     /// `.opacity` (opacity, color, a crossfade between contents) crossfades with `reduceMotionAnimation`.
-    /// A view that moves normally but only fades when motion is reduced (its transition becomes `.opacity`) passes `.opacity`.
+    /// Where the state changes, pass `.movement`: a crossfading transaction would drag layout along.
+    /// A view that should still fade carries it on its own transition:
+    /// `.transition(t.animation(DSMotion.animation(role, reduceMotion:, property: .opacity)))`.
+    /// `.opacity` on `.animation(_:value:)` is only for a single view whose change is colour or opacity alone.
     public static func animation(_ role: Role, reduceMotion: Bool) -> Animation? {
         animation(role, reduceMotion: reduceMotion, property: .movement)
     }

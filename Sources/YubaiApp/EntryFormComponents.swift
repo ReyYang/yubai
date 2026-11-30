@@ -115,7 +115,7 @@ extension View {
 
 private struct RootTabScroll: ViewModifier {
     @Environment(AppStore.self) private var store
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     let tab: Destination
     #if os(iOS)
     @State private var position = ScrollPosition(edge: .top)

@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct Toast: View {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var textSize
@@ -27,7 +27,7 @@ public struct Toast: View {
             .task(id: text) {
                 expanded = false
                 if let deadline, deadline <= Date(), !voiceOver { onDismiss?(); return }
-                withAnimation(DSMotion.animation(.popIn, reduceMotion: reduceMotion, property: .opacity)) { visible = true }
+                withAnimation(DSMotion.animation(.popIn, reduceMotion: reduceMotion)) { visible = true }
                 #if os(iOS)
                 AccessibilityNotification.Announcement(text + (onUndo == nil ? "" : "，可撤销")).post()
                 #endif
@@ -115,7 +115,7 @@ public struct Toast: View {
         else { withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) { expanded = true } }
     }
     private func dismiss() {
-        withAnimation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity)) { visible = false; onDismiss?() }
+        withAnimation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion)) { visible = false; onDismiss?() }
     }
     public init(text: String, undoTitle: String = "撤销", onUndo: (() -> Void)? = nil, onDismiss: (() -> Void)? = nil, messageIdentifier: String = "toastMessage", undoIdentifier: String = "undoLastChange", deadline: Date? = nil) {
         self.text = text

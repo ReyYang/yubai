@@ -1000,14 +1000,13 @@
     },
     "press": {
       "scale": 0.97,
-      "spring": "snappy",
       "haptic": "impact-light",
-      "usage": "所有可点的块：统一 DSPressStyle（ButtonStyle）。"
+      "usage": "所有可点的块：统一 DSPressStyle / DSPressEffect，缩放和触感在这里，弹簧由 motion.roles.press 给出。"
     },
     "roles": {
       "segmented-thumb": {
         "spring": "smooth",
-        "usage": "分段 / 类型标签的滑块。"
+        "usage": "记一笔类型标签下的滑块（DSSegmented 的选中块用 control）。"
       },
       "accordion": {
         "spring": "standard",
@@ -1080,6 +1079,10 @@
       "dismiss": {
         "spring": "smooth",
         "usage": "离开：提示条、浮动卡、卡片消失。"
+      },
+      "entry-sheet": {
+        "spring": "smooth",
+        "usage": "自绘的记一笔 / 全景半屏：正常模式跟手、松手按 smooth 弹簧回弹；减弱动态效果时只淡入淡出，松手位置直接回到原位，遮罩淡回。"
       }
     },
     "haptics": {
@@ -1112,9 +1115,6 @@
     },
     "reduceMotion": {
       "spring": "smooth",
-      "allow": [
-        "opacity"
-      ],
       "usage": "减弱动态效果：每处动效在 DSMotion.animation(角色, reduceMotion:, property:) 一处决定。property 写这处变化在减弱动态效果下还剩什么：.movement（位移、缩放、旋转、尺寸、滚动、数字换位）直接跳到终态；.opacity（透明度、颜色、内容淡入淡出）用 smooth 弹簧交叉淡化。"
     }
   }

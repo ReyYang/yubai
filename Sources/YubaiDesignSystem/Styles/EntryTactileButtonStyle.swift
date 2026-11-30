@@ -14,7 +14,7 @@ public struct EntryTactileButtonStyle: ButtonStyle {
 public struct EntryPressEffect: ViewModifier {
     public let pressed: Bool
     public let haptic: SensoryFeedback
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
 
     public func body(content: Content) -> some View {
         content

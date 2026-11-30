@@ -6,8 +6,7 @@ public struct DSSwitch: View {
     @Binding public var isOn: Bool
     public var showsTitle = true
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var animationsEnabled
     public var body: some View {
         HStack(spacing: DS.Space.s12) {
@@ -26,7 +25,7 @@ public struct DSSwitch: View {
             }
             .dsPressStyle()
             .opacity(enabled ? 1 : SettingsSpec.disabledOpacity)
-            .animation(animationsEnabled ? DSMotion.animation(.control, reduceMotion: reduceMotionOverride ?? systemReduceMotion) : nil, value: isOn)
+            .animation(animationsEnabled ? DSMotion.animation(.control, reduceMotion: dsReduceMotion) : nil, value: isOn)
         }
         .frame(minHeight: DS.Size.tapMin)
         .sensoryFeedback(DSMotion.Haptic.toggle, trigger: isOn)

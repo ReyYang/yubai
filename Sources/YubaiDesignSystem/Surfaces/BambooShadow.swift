@@ -44,7 +44,7 @@ enum BambooSilhouette {
 
 struct BambooShadow: View {
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     public let trigger: Int
     private let cache = BambooRasterCache.shared

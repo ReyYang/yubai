@@ -5,7 +5,7 @@ import YubaiDesignSystem
 struct EntryRow: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @State private var highlighted = true
     var entry: Entry
     var hideAmount = false

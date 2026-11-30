@@ -122,12 +122,11 @@ struct SettingsSheetFrame<Content: View>: View {
     var after: SettingsSheet? = nil
     @ViewBuilder var content: (_ close: @escaping () -> Void) -> Content
     @Environment(AppStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var animationsEnabled
     @State private var motion = EntrySheetMotion(settled: SettingsFixture.current != nil)
 
-    private var reduced: Bool { !animationsEnabled || (reduceMotionOverride ?? systemReduceMotion) }
+    private var reduced: Bool { !animationsEnabled || dsReduceMotion }
 
     var body: some View {
         OverviewSheet(title: title, motion: motion, close: finish) {
@@ -266,8 +265,7 @@ struct CyclePreview: View {
     let day: Int
     let shift: Bool
     let now: Date
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var animationsEnabled
 
     var body: some View {
@@ -298,8 +296,8 @@ struct CyclePreview: View {
             .dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
             .accessibilityElement(children: .combine).accessibilityIdentifier("cyclePreviewRange")
         }
-        .animation(animationsEnabled ? DSMotion.animation(.control, reduceMotion: reduceMotionOverride ?? systemReduceMotion) : nil, value: day)
-        .animation(animationsEnabled ? DSMotion.animation(.control, reduceMotion: reduceMotionOverride ?? systemReduceMotion) : nil, value: shift)
+        .animation(animationsEnabled ? DSMotion.animation(.control, reduceMotion: dsReduceMotion) : nil, value: day)
+        .animation(animationsEnabled ? DSMotion.animation(.control, reduceMotion: dsReduceMotion) : nil, value: shift)
     }
 
     private func days(_ from: Date, _ to: Date) -> Int {

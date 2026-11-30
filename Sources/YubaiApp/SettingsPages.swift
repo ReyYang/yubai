@@ -7,7 +7,7 @@ import YubaiDesignSystem
 struct RecurringView: View {
     @Environment(AppStore.self) private var store
     @State private var month: Date?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("recurringBody")
@@ -180,11 +180,9 @@ struct CategorySettingsView: View {
     @State private var segment = "支出"
     @State private var open: String?
     @State private var menu: (category: String, sub: String)?
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduced
 
     private var income: Bool { segment == "收入" }
-    private var reduced: Bool { reduceMotionOverride ?? systemReduceMotion }
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("categoriesBody")
@@ -215,7 +213,8 @@ struct CategorySettingsView: View {
                             store.update("删除小类") { try CategoryModel.removeSubcategory(menu.sub, from: menu.category, income: income, in: &$0) }
                         },
                     ])
-                    .transition(.scale(scale: DSInteraction.floatScale).combined(with: .opacity))
+                    .transition((reduced ? AnyTransition.opacity : .scale(scale: DSInteraction.floatScale).combined(with: .opacity))
+                        .animation(DSMotion.animation(.popIn, reduceMotion: reduced, property: .opacity)))
                 }
             }
         }
@@ -499,7 +498,7 @@ struct SettingsConfirm: View {
     let cancel: () -> Void
     let confirm: () -> Void
     @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {

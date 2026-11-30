@@ -3,7 +3,7 @@ import SwiftUI
 /// Short choices share a row only when their intrinsic labels fit. Longer
 /// choices stack and wrap, preserving both the font and the full hit target.
 public struct Segmented<Value: Hashable>: View {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.yubaiMinimumTarget) private var minimum
     @Namespace private var selectionNamespace

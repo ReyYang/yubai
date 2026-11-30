@@ -5,7 +5,7 @@ import YubaiDesignSystem
 
 /// Shared with the import queue, including its three local reading stages.
 struct ImportReadingProgress: View {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     let value: Double
     private var fraction: Double { value.isFinite ? min(1, max(0, value / 3)) : 0 }
     var body: some View {

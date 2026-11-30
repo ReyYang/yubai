@@ -32,8 +32,7 @@ public struct DSHero: View {
     public var guide: CGFloat? = HomeSpec.barGuide
     public var onBudget: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -71,7 +70,6 @@ public struct DSHero: View {
         }.dsFillWidth()
     }
 
-    private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
     public init(amount: String, daily: String, remainingDays: Int, days: [Day], budgets: [DSBudget], onAmount: @escaping () -> Void = {}, title: String = "还能花", tint: Color = DS.Color.ink, titleTint: Color = DS.Color.ink3, guide: CGFloat? = HomeSpec.barGuide, onBudget: (() -> Void)? = nil) {
         self.amount = amount
         self.daily = daily

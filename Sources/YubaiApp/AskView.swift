@@ -28,11 +28,10 @@ struct AskSheetOverlay: View {
     let request: AskRequest
     let close: () -> Void
     @State private var motion = EntrySheetMotion(settled: AskFixture.current != nil)
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var animationsEnabled
 
-    private var reduced: Bool { !animationsEnabled || (reduceMotionOverride ?? systemReduceMotion) }
+    private var reduced: Bool { !animationsEnabled || dsReduceMotion }
 
     var body: some View {
         let _ = AskRenderCounts.hit("askOverlay")
@@ -61,7 +60,7 @@ private struct AskSheetContent: View {
     let drag: (DragGesture.Value) -> Void
     let release: (DragGesture.Value) -> Void
     @Environment(AppStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @State private var bottomInset: CGFloat = 0
     @FocusState private var focused: Bool
 
@@ -118,7 +117,7 @@ private struct AskThread: View {
     let onSend: (String) -> Void
     let openSettings: () -> Void
     @Environment(AppStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     var body: some View {
         let _ = AskRenderCounts.hit("askThread")
@@ -259,7 +258,7 @@ private struct AskFollowUp: View {
     let active: Bool
     let onSend: (String) -> Void
     @State private var picks: [String: String]
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     init(questions: [PurchaseQuestion], active: Bool, onSend: @escaping (String) -> Void, picks: [String: String] = [:]) {
         self.questions = questions; self.active = active; self.onSend = onSend

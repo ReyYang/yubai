@@ -76,4 +76,4 @@ TEST_RUNNER_DS_SNAPSHOT_RECORD=1 TEST_RUNNER_DS_SNAPSHOT_EXPORT_DIR=/tmp/ds-png 
 | toastOut / dismiss | `.dismiss` |
 | livelySpring / snappySpring（关键帧） | `DSMotion.bouncy` / `DSMotion.snappy` |
 
-减弱动态效果的规则只在 `DSMotion.animation` 一处：位移类直接跳，透明度类 smooth 交叉淡化。`YubaiMotion` 只剩会话记录、`saveToastDelay` 和关键帧半程时长。窗口摇影换成 PhaseAnimator + smooth spring；第一屏光线切换换成 smooth opacity；思考循环换成 token 的相位弹簧。所有旧 RoundedRectangle 补 continuous。
+减弱动态效果的规则只在 `DSMotion.animation` 一处，读的是合并后的 `\.dsReduceMotion`：改状态处写 `.movement`（位移类直接跳），要淡化的视图把 `.opacity` 动画挂在自己的 transition 上。`YubaiMotion` 只剩会话记录、`saveToastDelay` 和关键帧半程时长。竹影由事件触发，两段 bouncy `SpringKeyframe`，减弱动态效果时不摆；Gallery 的弹簧演示直接用四种弹簧，是唯一例外；第一屏光线切换换成 smooth opacity；思考循环换成 token 的相位弹簧。所有旧 RoundedRectangle 补 continuous。

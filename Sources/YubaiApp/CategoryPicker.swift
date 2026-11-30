@@ -7,7 +7,7 @@ import YubaiDesignSystem
 struct CategoryPicker: View {
     enum Style { case grid, sections, entry }
     @Environment(AppStore.self) private var store
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.surfacePresentations) private var presentations
     let income: Bool
     var selected: CategoryAssignment? = nil

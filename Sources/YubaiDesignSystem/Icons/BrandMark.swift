@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Monochrome paper and cloth; the small tag is separated with its host surface color.
 public struct BrandMark: View {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     public var size: CGFloat = 43
     public var background = YubaiColor.canvas
     var jumpTrigger = 0

@@ -4,7 +4,8 @@ import SwiftUI
 extension DSMotion {
     /// A row inserted into or removed from a card list (animated by `.layout`).
     static func rowTransition(reduceMotion: Bool) -> AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .top))
+        (reduceMotion ? AnyTransition.opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            .animation(animation(.layout, reduceMotion: reduceMotion, property: .opacity))
     }
 
     /// A toast rises in with `.popIn` and fades out with `.dismiss`.

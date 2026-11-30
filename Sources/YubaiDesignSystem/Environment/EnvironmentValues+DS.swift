@@ -14,4 +14,13 @@ extension EnvironmentValues {
         get { self[DSReduceMotionOverrideKey.self] }
         set { self[DSReduceMotionOverrideKey.self] = newValue }
     }
+    /// The one Reduce Motion every view reads: an explicit override (snapshots, scripted UI tests),
+    /// then the simulator UI-test switch, then the system setting.
+    public var dsReduceMotion: Bool {
+        if let dsReduceMotionOverride { return dsReduceMotionOverride }
+        #if DEBUG && targetEnvironment(simulator)
+        if DSUITestHooks.reduceMotion { return true }
+        #endif
+        return accessibilityReduceMotion
+    }
 }

@@ -1,6 +1,10 @@
 import SwiftUI
 
 public struct PressButtonStyle: ButtonStyle {
-    public func makeBody(configuration: Configuration) -> some View { TextLinkStyle().makeBody(configuration: configuration) }
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label.fixedSize(horizontal: false, vertical: true)
+            .yubaiHitTarget(alignment: .center)
+            .modifier(DSPressDim(pressed: configuration.isPressed))
+    }
     public init() {}
 }

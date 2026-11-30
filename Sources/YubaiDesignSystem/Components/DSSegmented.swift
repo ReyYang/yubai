@@ -9,11 +9,9 @@ public struct DSSegmented: View {
     public var compact = false
     @Namespace private var thumb
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.dsReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.dsAnimationsEnabled) private var enabled
     public var body: some View {
-        let reduceMotion = reduceMotionOverride ?? systemReduceMotion
         let inset = compact ? SettingsSpec.toneInset : DS.Size.segmentedInset
         let height = compact ? SettingsSpec.toneHeight : DS.Size.pillH
         HStack(spacing: 0) {

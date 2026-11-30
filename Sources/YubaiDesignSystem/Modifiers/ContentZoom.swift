@@ -2,7 +2,7 @@ import SwiftUI
 
 private struct ContentZoom: ViewModifier {
     @Environment(\.yubaiZoomNamespace) private var namespace
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     let id: String?
     var source = false
     @ViewBuilder func body(content: Content) -> some View {

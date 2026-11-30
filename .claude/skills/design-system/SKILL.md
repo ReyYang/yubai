@@ -134,7 +134,7 @@ DSSwitch(title: String, isOn: Binding<Bool>)
 | `.press` | snappy | 可点的块按下缩 0.97、松手回弹（`DSPressStyle`、`EntryPressEffect`、键盘键松手） |
 | `.pressDim` | standard | 旧按钮样式按下变暗 0.75 |
 | `.control` | snappy | 开关、分段、勾选框、日历翻月、周期预览标记 |
-| `.segmentedThumb` | smooth | 记一笔类型标签下的滑块 |
+| `.segmentedThumb` | smooth | 记一笔类型标签下的滑块（DSSegmented 的选中块用 `.control`） |
 | `.chevronRotate` | snappy | 箭头旋转 |
 | `.accordion` | standard | 抽屉、分类展开收起 |
 | `.menu` | snappy | 长按菜单、常用菜单、抽屉气泡、浮动卡菜单 |
@@ -148,7 +148,8 @@ DSSwitch(title: String, isOn: Binding<Bool>)
 | `.popIn` | bouncy | 提示条、确认框、小菜单弹出，记一笔按钮松手回弹 |
 | `.floatCard` | bouncy | 浮动账单卡出现，0.96 → 1 + opacity |
 | `.dismiss` | smooth | 提示条、浮动卡、卡片离开 |
-| `.sheet` | system | 原生 sheet 为 nil；自绘的记一笔半屏只在减弱动态效果下用它淡入淡出 |
+| `.sheet` | system | 原生 sheet，自定义 animation 为 nil |
+| `.entrySheet` | smooth | 自绘的记一笔 / 全景半屏：跟手、松手按 smooth 回弹；减弱动态效果时只淡入淡出，松手直接回位、遮罩淡回 |
 
 新的状态变化先找已有角色；都不像再在 `design-tokens.json` 的 `motion.roles` 加一个，只能映射到 snappy / smooth / standard / bouncy 之一，然后跑生成脚本。需要 additive 行为时 `DSMotion.interpolating(DSMotion.snappyToken)`。不要把物理参数转换成 duration/bounce。
 
@@ -156,9 +157,14 @@ DSSwitch(title: String, isOn: Binding<Bool>)
 
 - `.movement`（默认）：位移、缩放、旋转、尺寸、滚动、数字换位，直接跳到终态（返回 nil）。
 - `.opacity`：透明度、颜色、两段内容之间的淡入淡出，用 smooth 弹簧交叉淡化。
-- 正常模式下会移动、但减弱动态效果时 transition 换成 `.opacity` 的（面板、菜单、提示条、浮动卡），写 `.opacity`。
+- 改状态处（`withAnimation`、容器上的 `.animation(_:value:)`）一律写 `.movement`：交叉淡化的事务会把版面变化一起带着动。
+- 要在减弱动态效果下淡入淡出的视图，把动画挂在自己的 transition 上：`.transition(t.animation(DSMotion.animation(.角色, reduceMotion:, property: .opacity)))`，减弱时 `t` 用 `.opacity`。
+- 只有单个视图、变化只是颜色或透明度（勾选框、按压变暗、遮罩）时，才在 `.animation(_:value:)` 上写 `.opacity`。
 - 正常模式两种写法都返回角色自己的弹簧，`property` 不影响正常模式。
-- 不要把 opacity 的 animation 加给同时包含 offset/scale 的外层。
+- 减弱动态效果只读 `@Environment(\.dsReduceMotion)`（显式 `dsReduceMotionOverride` → UI 测试开关 → 系统值）；不直接读 `accessibilityReduceMotion`。
+- ButtonStyle 里不要 new 另一个 style 再调它的 `makeBody`（里面的环境值读不到）；按压用 `DSPressEffect` / `DSPressDim` modifier。
+
+例外：设计系统 Gallery 的弹簧演示直接用 `DSMotion.snappyAnimation` 等四种弹簧，用来展示弹簧本身。竹影由事件触发（`trigger`），两段 bouncy `SpringKeyframe` 各 `durationSwayHalf`，减弱动态效果时不摆。
 
 `.animation(_:value:)` 只用于一个控件自己的外观变化（按压、开关、箭头、数字、勾选）；用户操作引起的跨视图变化在改状态处 `withAnimation(DSMotion.animation(...))`。循环使用 PhaseAnimator / KeyframeAnimator + SpringKeyframe（`DSMotion.Loop`），减弱动态效果时停住；hold 是停留，staggerDelay 是启动间隔，都不是缓动时长。
 

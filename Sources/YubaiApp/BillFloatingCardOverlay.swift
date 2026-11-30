@@ -25,7 +25,7 @@ struct BillFloatingCardOverlay: View {
     let entry: Entry
     let onClose: () -> Void
     @Environment(AppStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dsReduceMotion) private var reduced
     @State private var shown = false
     @State private var closing = false
 

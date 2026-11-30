@@ -34,13 +34,6 @@ extension EnvironmentValues {
         get { self[ButlerCardDismissKey.self] }
         set { self[ButlerCardDismissKey.self] = newValue }
     }
-    /// SwiftUI's system value is read-only; scripted tests opt in at the readers.
-    public var yubaiReduceMotion: Bool {
-        #if DEBUG && targetEnvironment(simulator)
-        if DSUITestHooks.reduceMotion { return true }
-        #endif
-        return accessibilityReduceMotion
-    }
     public var yubaiSheetSurface: Bool { get { self[SheetSurfaceKey.self] } set { self[SheetSurfaceKey.self] = newValue } }
     public var yubaiRootSurface: Bool { get { self[RootSurfaceKey.self] } set { self[RootSurfaceKey.self] = newValue } }
     public var yubaiFormSurface: Bool { get { self[FormSurfaceKey.self] } set { self[FormSurfaceKey.self] = newValue } }

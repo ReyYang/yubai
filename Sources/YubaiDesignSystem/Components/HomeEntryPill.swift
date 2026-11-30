@@ -4,7 +4,7 @@ import UIKit
 #endif
 
 public struct HomeEntryPill: View {
-    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.dsReduceMotion) private var reduceMotion
     @State private var pressed = false
     public let title: String
     public let action: () -> Void
