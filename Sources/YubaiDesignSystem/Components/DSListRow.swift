@@ -39,37 +39,10 @@ public struct DSListRow: View {
         }
     }
 
-    /// From AX1 up: name and amount on line one, the amount at full size and never cut;
-    /// the name and the detail wrap, and the row grows with them.
     private var standardContent: some View {
-        let large = typeSize >= .accessibility1
-        return VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
-            HStack(alignment: large ? .firstTextBaseline : .center, spacing: DS.Space.s12) {
-                if let icon { DSIconView(icon: icon, size: DS.Size.icon, color: DS.Color.iconQuiet) }
-                HStack(alignment: large ? .firstTextBaseline : .center, spacing: HomeSpec.gap6) {
-                    Text(name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(large ? nil : 1)
-                    if let tag {
-                        Text(tag.title).dsText(DS.Font.tTag)
-                            .foregroundStyle(tag.tone == .warning ? DS.Color.warnInk : tag.tone == .positive ? DS.Color.accentInk : DS.Color.ink3)
-                            .padding(.horizontal, HomeSpec.gap6)
-                            .dsPill(tag.tone == .warning ? DS.Color.warnSoft : tag.tone == .positive ? DS.Color.accentSoft : DS.Color.surface)
-                            .fixedSize()
-                    }
-                }.dsFillWidth()
-                if large {
-                    Text(amount).dsText(DS.Font.nSpine).foregroundStyle(amountColor).fixedSize()
-                } else {
-                    Text(amount).dsText(DS.Font.nSpine).foregroundStyle(amountColor)
-                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
-                }
-            }
-            if let detail {
-                Text(detail).lineLimit(large ? nil : 1)
-                    .dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
-                    .padding(.leading, DS.Size.icon + DS.Space.s12)
-            }
+        Group {
+            if typeSize >= .accessibility1 { largeContent } else { regularContent }
         }
-        .padding(.vertical, large ? DS.Space.s8 : .zero)
         .frame(minHeight: detail == nil ? DS.Size.rowBill : DS.Size.rowBill2)
         .dsFillWidth()
         .overlay(alignment: .top) {
@@ -79,6 +52,71 @@ public struct DSListRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var regularContent: some View {
+        VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
+            HStack(spacing: DS.Space.s12) {
+                if let icon { DSIconView(icon: icon, size: DS.Size.icon, color: DS.Color.iconQuiet) }
+                nameAndTag(wraps: false, large: false).dsFillWidth()
+                Text(amount).dsText(DS.Font.nSpine).foregroundStyle(amountColor)
+                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
+            }
+            if let detail {
+                Text(detail).lineLimit(1)
+                    .dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
+                    .padding(.leading, DS.Size.icon + DS.Space.s12)
+            }
+        }
+    }
+
+    /// From AX1 up: the amount sits beside the name when both fit on one line; otherwise it drops
+    /// to its own line under the name, still on the right. It is never cut, and shrinks only when
+    /// it alone is wider than the row. The name and the detail wrap; the row grows with them.
+    private var largeContent: some View {
+        HStack(alignment: .firstTextBaseline, spacing: DS.Space.s12) {
+            if let icon { DSIconView(icon: icon, size: DS.Size.icon, color: DS.Color.iconQuiet) }
+            VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: DS.Space.s12) {
+                        nameAndTag(wraps: false).dsFillWidth()
+                        largeAmount
+                    }
+                    VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
+                        nameAndTag(wraps: true)
+                        largeAmount.frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
+                if let detail {
+                    Text(detail).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.vertical, DS.Space.s8)
+    }
+
+    private var largeAmount: some View {
+        Text(amount).dsText(DS.Font.nSpine).foregroundStyle(amountColor)
+            .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+    }
+
+    /// Regular size centres the tag on the name, as before; large sizes sit it on the first baseline.
+    @ViewBuilder private func nameAndTag(wraps: Bool, large: Bool = true) -> some View {
+        HStack(alignment: large ? .firstTextBaseline : .center, spacing: HomeSpec.gap6) {
+            if wraps {
+                Text(name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(1)
+            }
+            if let tag {
+                Text(tag.title).dsText(DS.Font.tTag)
+                    .foregroundStyle(tag.tone == .warning ? DS.Color.warnInk : tag.tone == .positive ? DS.Color.accentInk : DS.Color.ink3)
+                    .padding(.horizontal, HomeSpec.gap6)
+                    .dsPill(tag.tone == .warning ? DS.Color.warnSoft : tag.tone == .positive ? DS.Color.accentSoft : DS.Color.surface)
+                    .fixedSize()
+            }
+        }
     }
 
     private func inlineContent(_ presentation: Inline) -> some View {
