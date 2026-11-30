@@ -20,7 +20,9 @@
 - **余白 · 全套高保真**（画布）：页面级依据，也是 owner 提意见的地方。
 - **余白 · 设计规格 v2**（画布）：设计稿交付的样板，含可点原型、状态板和规格页（问题对照、手势、动效、标注、状态清单、大字号与无障碍、算法）。
 
-三者的关系：`design-tokens.json` 生成 SwiftUI 的 `DSTheme.swift` / `DSMotion.swift`，网页设计系统读同一份 JSON；画布只引用设计系统里已有的 token 和组件；SwiftUI 照画布写。任何一处对不上，默认改 SwiftUI；设计本身要改，先改设计系统和画布。
+三者的关系：`design-tokens.json` 生成 SwiftUI 的 `DSTheme.swift` / `DSMotion.swift`，网页设计系统读同一份 JSON；画布只引用设计系统里已有的 token 和组件；SwiftUI 照画布写。SwiftUI 和网页设计系统不一致时默认改 SwiftUI；画布本身不合理，先回头改画布；设计里有 SwiftUI 做不到的效果，由 owner 在两个原生替代方案里拍板。裁决的原文见 [AGENTS.md「冲突仲裁」与「每轮交付闭环」](AGENTS.md)。
+
+这一页写的是设计意图。第四、九、十节的数字来自画布规格，个别地方实现还没跟上或另有取舍，已知的出入列在第十三节。
 
 ## 二、气质与口味
 
@@ -36,7 +38,7 @@
 
 四条硬口味，全局适用：
 
-1. **不写说明文字。** 可见的字只有标题、数字和事实、控件上的字、状态四种。规则与替代顺序见 [AGENTS.md「界面文案」](AGENTS.md)。
+1. **默认不写说明文字。** 可见的字只有标题、数字和事实、控件上的字、状态四种；例外（不可撤销操作的后果、出错的原因、无障碍标签、权限说明）、替代顺序和交付时要列的清单见 [AGENTS.md「界面文案」](AGENTS.md)。
 2. **不挤压。** 芯片、胶囊、行尾信息不许被压缩变形（SwiftUI 用 `fixedSize()`）；放不下就换行，或把标签挪到上面一行。
 3. **不用衬线体、宋体。**
 4. **金额永远两位小数，只记人民币。** 支出用「−」(U+2212)，收入用「+」；没有币种、汇率、主币种这些概念（2026-11-30 取消，#124）。
@@ -53,14 +55,14 @@
 2. **每个列表一根脊柱。** 只选用户最想扫的那一列用最大最重的字并严格对齐，其余信息变小变浅贴在旁边。
 3. **绿色只给下一步。** `accent` 实心一屏只有一个：首页是「记一笔」，记一笔里是「记下」。选中状态一律中性（`selected` 或 `accent-soft`）。
 4. **琥珀 = 要你看一眼。** 快花完、比上期多、待报销、待 AA。一屏最多一张琥珀卡。不用红色，不用负数惩罚（超了写「超 12.00」）。
-5. **记一笔要快。** 胶囊在原地弹出列表，选完即收；重复是时间的一部分；分类必选。只有「全部分类 › 编辑」推进第二层。
+5. **记一笔要快。** 胶囊在原地弹出列表，选完即收；重复是时间的一部分；支出和收入必须有分类（余白猜的分类可以直接记下，转账不用选）。只有「全部分类 › 编辑」推进第二层。
 6. **看得出能点。** 能点的东西要像能点：胶囊、箭头、绿色文字按钮。
 7. **只显示 App 自己知道的数。** 银行才知道的（账单金额、最低还款、还款日）不出现；信用卡就是一个负余额的账户。系统不告诉 App 的信息（例如快捷指令加没加）不画成状态。
 8. **不挤、不留空带。** 先规划每块的大小；弹窗和浮动卡的高度跟内容走，屏幕底部不留没内容的空带。
 
 ## 四、页面骨架
 
-- 两个入口：首页、全景，中间一颗「记一笔」。设置在首页右上角。底栏用页面底色、顶部一条细线，永远挂着，弹层盖在它上面。
+- 两个入口：首页、全景，中间一颗「记一笔」。设置在首页右上角。底栏用页面底色、顶部一条细线；弹层出现时它不跟着显隐，弹层盖在它上面。
 - 首页：还能花（主数字、每天、还剩几天、日线柱、最多三个首页预算）→ 问余白条（也是搜账单）→ 按天分组的账单列表。
 - 看一笔账用居中的浮动卡；做一件事用底部弹窗；设置类的两级内容用抽屉。
 - 同一时刻只开一个弹层。点另一个胶囊直接切换；点外面、下拉都只关最上面那层。
@@ -72,7 +74,7 @@
 
 ### 颜色
 
-浅色是暖米色底、米白浮层、深咖字；深色是深咖底，同一结构各自取值，不反色。没有分类色；品牌色只出现在固定收支日历的小方块里。
+浅色是暖米色底、米白浮层、深咖字；深色是深咖底，同一结构各自取值，不反色。没有分类色；品牌色只出现在固定收支的品牌小方块里（日历和列表）。
 
 | 层 | token |
 |---|---|
@@ -83,37 +85,38 @@
 | 条和图 | `track` · `fill-calm` · `chart-1` 到 `chart-5` |
 | 键盘 | `key` · `key-fn` · `tray` |
 | 弹层与线 | `grabber` · `scrim` · `separator` · `shadow-ink` |
+| 深浅色都是白 | `knob`（开关滑块）· `on-brand`（品牌色块上的标志） |
 
-层次靠底色的明度差，不靠描边：不画外框，不画区块之间的分隔线，只有列表行之间有细线。
+层次靠底色的明度差，不靠描边：不画外框，不画区块之间的分隔线，只有列表行之间有细线。已定的例外是问余白条和问余白的卡片，各有一圈 `separator` 细边。
 
 ### 字
 
 系统字体（中文苹方）；数字用 SF Pro Rounded 加等宽数字。字重只有 regular、medium、semibold。每个样式记着对应的 Dynamic Type 档位。
 
 - 数字：`n-entry` 54 · `n-detail` 44 · `n-hero` 40（每页唯一的主数字）· `n-tile` 26 · `n-key` 22 · `n-spine-lg` 20 · `n-spine` 18
-- 文字：`t-title` 17 semibold · `t-body` 16 · `t-label` 15 · `t-pill` 14 · `t-sub` 13 · `t-caption` 12 · `t-tag` 11 semibold（正文里最小）· `t-tab` 10（只给底栏）
+- 文字：`t-title` 17 semibold · `t-body` 16 · `t-label` 15（`t-label-strong` 为 semibold）· `t-pill` 14 · `t-sub` 13（`t-sub-strong` 为 semibold）· `t-caption` 12 · `t-tag` 11 semibold（正文里最小）· `t-tab` 10（只给底栏）
 
 ### 间距、圆角、阴影、尺寸
 
 - 间距六档：4、8、12、16、20、28。
-- 圆角：`radius-xs` 4（只给 18pt 以下的小色块）、`radius-s` 12、`radius-m` 20、`radius-sheet` 28、`radius-float` 32、`radius-pill`。嵌套形状用同心规则：内圆角 = 外圆角 − 内边距。
+- 圆角：`radius-xs` 4（只给不超过 18pt 的小色块）、`radius-s` 12、`radius-m` 20、`radius-sheet` 28、`radius-float` 32、`radius-pill`。嵌套形状用同心规则：内圆角 = 外圆角 − 内边距。
 - 阴影：`shadow-float`（浮在遮罩上的卡和菜单）、`shadow-near`（分段选中格）、`shadow-key`（键盘按键底边）。只有 color、opacity、radius、x、y，没有 spread 和 inset。
 - 尺寸：行高（账单 54 / 60、分类 60、小类 44）、胶囊 34、芯片 32、按钮 50、键 48、分类圆 48、图标 20、图标方块 36、最小点按 44 等，见 JSON 的 `size`。
-- 页面独有的画布数字放在规格文件里（`Sources/YubaiDesignSystem/Specs/` 与 `Sources/YubaiApp/<名字>Spec.swift`），每个数字注明画布来源。
+- token 之外的画布数字集中在规格文件里，每个数字注明画布来源：共享组件用到的放 `Sources/YubaiDesignSystem/Specs/`，页面独有的放 `Sources/YubaiApp/<名字>Spec.swift`（同名 enum 的 extension）。
 
 ## 六、图标
 
-- 网页和 iOS 用同一份 SVG：Remix Icon 4.9.1 的 line 款（Remix Icon License v1.0，见 [ThirdPartyNotices.md](ThirdPartyNotices.md)），24 网格，只填充轮廓。路径存在 `design-tokens.json` 的 `icon.glyphs`，按语义名取用（`DS.Icon.catFood`），SwiftUI 用 `DSIconView` 画成 `Path`。
-- iOS 不用 SF Symbols。例外：控制中心按钮、App 快捷指令这类系统只收 SF Symbol 的位置；品牌标（竹叶、余白标）不走图标库。
-- 尺寸：列表 20（`icon-quiet`），分类圆 22，胶囊里 15，箭头 16。列表行里的图标不加方块，只有分类抽屉用 36 的方块。
+- 网页和 iOS 用同一份 SVG：Remix Icon 4.9.1 （以 line 款为主，Remix Icon License v1.0，见 [ThirdPartyNotices.md](ThirdPartyNotices.md)），24 网格，只填充轮廓；余白自绘的几个图标同样按 24 网格画，个别多一条描线。路径存在 `design-tokens.json` 的 `icon.glyphs`，按语义名取用（`DS.Icon.catFood`），SwiftUI 用 `DSIconView` 画成 `Path`。
+- App 界面不用 SF Symbols。例外：控制中心按钮、App 快捷指令、小组件这类系统位置；品牌标（竹叶、余白标）不走图标库。
+- 尺寸跟组件走，写在 token 和各页规格里：列表行 20（`icon-quiet`），分类圆 22，胶囊和箭头更小。只读列表行里的图标不加方块，分类的抽屉和管理列表用 36 的方块。
 - 同一个意思全 App 只用一个图标。缺图标先在 Remix 的 line 款里找，找不到再按 24 网格自己画，加进 token。
 - 许可限制：不能把 Remix 的图标当 logo 或 App 图标。
 
 ## 七、组件
 
-每种部件只有一个实现。新页面只用设计系统已有的组件拼；缺组件先在网页设计系统补上，owner 确认后再写 SwiftUI。SwiftUI 比网页多出来的东西先问 owner：补进网页，或从 SwiftUI 删掉。
+每种部件只应有一个实现。新页面只用设计系统已有的组件拼；缺组件先在网页设计系统补上，owner 确认后再写 SwiftUI。SwiftUI 比网页多出来的东西先问 owner：补进网页，或从 SwiftUI 删掉。
 
-SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 从单文件拆出，#125），只依赖 YubaiCore，不 import 任何页面或 `AppStore`。子目录：`Tokens`、`Specs`、`Components`、`Modifiers`、`Styles`、`Layouts`、`Surfaces`、`Gestures`、`Input`、`Icons`、`Motion`、`Environment`、`Testing`。一个文件一个主类型，文件名就是类型名。组件签名见 [design-system skill](.claude/skills/design-system/SKILL.md)。
+SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 从单文件拆出，#125），只依赖 YubaiCore，不 import 任何页面或 `AppStore`。子目录：`Tokens`、`Specs`、`Components`、`Modifiers`、`Styles`、`Layouts`、`Surfaces`、`Gestures`、`Input`、`Icons`、`Motion`、`Environment`、`Extensions`、`Diagnostics`、`Testing`，各自放什么见[模块说明](Sources/YubaiDesignSystem/CLAUDE.md)。`Components/` 里一个文件一个主类型，文件名就是类型名。组件签名见 [design-system skill](.claude/skills/design-system/SKILL.md)。
 
 | 部件 | 一句话规则 |
 |---|---|
@@ -121,7 +124,7 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 | 预算行与琥珀卡 BudgetRow | 脊柱是「还剩多少」。快花完的类做成琥珀卡放上面。预算是给某几类设的上限，不是把钱分完，不写「没分的」。 |
 | 首页还能花 Hero | 主数字、每天、还剩几天、日线柱、最多三个首页预算。 |
 | 抽屉 Accordion | 收起的行都安静；只有展开的那一行有底色和绿色方块；一次只展开一个。 |
-| 底栏与问余白条 TabBar | 首页、记一笔、全景三样居中成组；问余白条只有文字和发送，没有麦克风。 |
+| 底栏与问余白条 TabBar | 首页、记一笔、全景三样居中成组；首页的问余白条是进入问余白和搜账单的入口，问余白里的输入条只有文字和发送，没有麦克风。 |
 | 记一笔胶囊 EntryPills | 账户、时间、···；在胶囊正上方弹出列表，选完即收。选中一律中性，不用绿色和琥珀。 |
 | 连带影响 EffectLine | 只有这一笔会动到别的钱时出现一行事实和数字；普通支出什么都不显示。 |
 | 选分类 CategoryPicker | 一行五个圆，最后一个「全部」打开分类面板。猜的分类用一个小绿点标出，不算选中。 |
@@ -131,7 +134,7 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 | 按钮 Button | 一个区块只有一个主动作；按钮写结果；不并排放两颗意思差不多的按钮。 |
 | 提示 AlertCard | 琥珀卡写一句事实加一个数字；浅绿结果条报好消息。 |
 | 分段、开关 Segmented / Switch | 自绘，不用系统外观。 |
-| 环图、固定收支日历 Donut / SubCalendar | 环图最多五段，其余并成「其他」；日历里的品牌色是数据，不进通用色板。 |
+| 环图、固定收支日历 Donut / SubCalendar | 环图画前五类，其余并成一组「其他」；日历里的品牌色是数据，不进通用色板。 |
 | 问余白 VerdictCard / ApprovalCard / BatchRow / AskComposer | 结论词和每个数字由代码算，AI 只写一句理由；AI 想改账先出确认卡，点了确认才写进账本。 |
 
 表单的写法：输入框是卡片里的一行，左名字右内容，不用「label 在上、框在下」；选项用分段或列表行，不用一堆芯片。
@@ -149,9 +152,9 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 | `standard` | 1 · 130 · 14 | 原地换状态：颜色、展开收起、数字换位、柱子长出 |
 | `bouncy` | 1 · 180 · 12 | 完成和弹出反馈：记下成功、提示条、浮动卡出现 |
 
-**一个入口。** 所有动画都在改状态的那一处写 `DSMotion.animation(.角色, reduceMotion:, property:)`（2026-11-30，#129、#130）。角色表在 `design-tokens.json` 的 `motion.roles`，用法见 [design-system skill「动效角色」](.claude/skills/design-system/SKILL.md)。同一件事只用一个角色：分段滑块都是 `.control`，展开收起都是 `.accordion`，菜单弹出都是 `.menu`。新的状态变化先找已有角色，都不像再加一个，且只能映射到四种弹簧之一。
+**一个入口。** 状态变化引起的动画都在改状态的那一处写 `DSMotion.animation(.角色, reduceMotion:, property:)`（2026-11-30，#129、#130）。角色表在 `design-tokens.json` 的 `motion.roles`，用法见 [design-system skill「动效角色」](.claude/skills/design-system/SKILL.md)。同一件事只用一个角色：分段滑块都是 `.control`，展开收起都是 `.accordion`，菜单弹出都是 `.menu`。新的状态变化先找已有角色，都不像再加一个，且只能映射到四种弹簧之一。不走这个入口的只有几处已写明的例外（Gallery 的弹簧演示、关键帧与循环、自绘半屏跟手后的弹簧、原生 sheet），见 skill。
 
-**减弱动态效果只有一条规则**，也只在这个入口里决定：位移、缩放、旋转、尺寸、滚动、数字换位直接跳到终态；透明度、颜色、内容切换用 `smooth` 交叉淡化。只读合并后的 `\.dsReduceMotion`，不直接读系统值。
+**减弱动态效果只有一条规则**，也只在这个入口里决定：位移、缩放、旋转、尺寸、滚动、数字换位直接跳到终态；透明度、颜色、内容切换用 `smooth` 交叉淡化。改状态处一律按位移处理，要淡入淡出的视图把透明度动画挂在自己的 transition 上。只读合并后的 `\.dsReduceMotion`，不直接读系统值。
 
 其余约定：
 
@@ -161,11 +164,11 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 - 流畅度在真机上量（App 内自动演示加系统 Animation Hitches），不用模拟器录屏判断。
 - 触感：记下成功 success，超支 warning，切换 selection，按压 light impact。
 - 循环（读取中呼吸、骨架扫光）用相位或关键帧动画，相位之间也是弹簧；减弱动态效果时停住。
-- 底部弹窗用系统自带的弹簧，不自定义。
+- 原生 `.sheet` 用系统自带的弹簧，不自定义；自绘的记一笔和全景半屏用 `.entrySheet`（smooth）。
 
 ## 九、手势
 
-外观自绘，识别和触感用系统的。完整表格在「设计规格 v2」画布的手势规格画板，下面是要点。
+外观自绘，识别和触感用系统的。完整表格在「设计规格 v2」画布的手势规格画板，下面是规格的要点；实现上的出入见第十三节。
 
 | 对象 | 规则 |
 |---|---|
@@ -183,10 +186,10 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 
 每页的默认、按下、选中、禁用、空、加载、出错、极端内容、深色、最大字号都要有交代：要么画出画板，要么在状态清单里写一句规则，实现时照着做、不猜（见 [AGENTS.md「设计稿交付标准」](AGENTS.md)）。已定的通用规则：
 
-- **极端内容**：金额永不省略，名字让位（单行省略号）。主数字放不下时逐级缩小（记一笔 54 → 40 → 32），不换行。记一笔最多 9 位，最大 99,999,999.99。数字列在极端数据下也要保持基线对齐。
+- **极端内容**：金额永不省略，名字让位（单行省略号）。主数字放不下时缩小，不换行。记一笔的整数部分最多 9 位。数字列在极端数据下也要保持基线对齐。
 - **空**：不写安慰或邀请的话。空账本的账单区只剩「0 笔」和一个「导入账单」按钮。
 - **加载**：账本在本地，不画骨架屏；超过 300ms 才显示占位。AI 请求中只有三个点呼吸，不放文字。
-- **出错**：写原因并给按钮（「没记上 · 再试一次」）。AI 没连上时用本地搜索结果作答。
+- **出错**：写原因并给按钮。AI 没连上时用本地能算出的结果作答，并给「去设置」按钮。
 - **深色**：全部 token 自动切换，不单独设计结构。
 - **大字号**：所有文字跟随 Dynamic Type，不写死 pt。主数字放大上限 1.35 倍。账单行从 AX1 起改成两行，行高跟内容；列表行的值放不下时落到名字下面，不省略；键盘按键和分类圆尺寸不变。
 - **点按区域**：所有可点区域至少 44 × 44，视觉上的胶囊可以更小，透明可点区域补足。
@@ -202,16 +205,18 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 - 网页的块默认撑满，SwiftUI 默认包住内容；要撑满的地方显式写 `.frame(maxWidth: .infinity)`。
 - 网页阴影的 blur = SwiftUI 的 radius × 2；光环和内描边用 `strokeBorder`。
 - 字只用 `Font.system`，不用 `Font.custom`，不用衬线。
-- 禁止项的完整清单与 CSS 对照见 [design-system skill「CSS → SwiftUI」](.claude/skills/design-system/SKILL.md)，由 `scripts/ui_consistency.py` 检查。
+- 禁止项的完整清单与 CSS 对照见 [design-system skill「CSS → SwiftUI」](.claude/skills/design-system/SKILL.md)；`scripts/ui_consistency.py` 检查其中能自动审计的部分，布局和阴影换算仍要人工对照。
 
 ## 十二、流程
+
+下面是摘要，原文在 [AGENTS.md](AGENTS.md) 的「产品与设计协作」「设计稿交付标准」「界面框架与做法」。
 
 1. **设计驱动代码。** 涉及界面、交互、视觉、动效的改动，先改设计系统和画布，owner 确认，再按稿写代码。实现中发现画布不合理，先回头改画布。与设计无关的改动（数据、算法、性能、崩溃、测试、构建）直接改代码。
 2. **按批做**，每批是一条完整流程的几屏。画布要模拟真机（状态栏、灵动岛、Home 条），能从头点到尾。
 3. **按交付标准交稿**：可点原型、状态板、规格页；要 owner 拍板的产品决定用选择卡单独问。评审在画布上进行，owner 说「没问题」后才写代码。
 4. **数字规格**：每批先把画布的尺寸、间距、字号、圆角、颜色抄成数字规格，代码只照规格画。
-5. **边看边改**：每改一处就编译、启动、截图、对照规格。真实截图和设计放进同一个对照页面，每处差异写明改哪边。目标是 SwiftUI 和画布的偏差不超过 3%。
-6. **交付时列出本次新增或改动的可见中文字符串。**
+5. **边看边改**：每改一处就编译、启动、截图、对照规格，修到对为止。Claude 的项目说明另外要求：真实截图和设计放进同一个对照页面，每处差异写明改哪边，目标是 SwiftUI 和画布的偏差不超过 3%。
+6. **交付时列出本次新增或改动的可见中文字符串**；不属于四种的，说明为什么前五步替代都不行。
 
 验收工具：
 
@@ -227,16 +232,24 @@ python3 -m unittest discover -s scripts/tests
 
 ## 十三、已知不一致
 
-写这一页时对照各处来源发现的出入（2026-11-30）。改之前不要照着错的那边做；涉及外观的由 owner 定改哪边。
+写这一页时对照各处来源，加上合并前审查核对代码发现的出入（2026-11-30）。改之前不要照着错的那边做；涉及外观的由 owner 定改哪边。
 
 | 哪里 | 出入 | 应以谁为准 |
 |---|---|---|
-| design-system skill 的「CSS → SwiftUI」一节 | 仍写「图标只用 SF Symbols、不画 SVG / Path 图标」「毛玻璃走 `.dsBarMaterial`」 | 图标以 Remix Icon 与 `DSIconView` 为准（#114）；底栏以自绘的 `bg` 底为准。skill 这两句待改。 |
-| `design-tokens.json` 的 `material.bar` 与 `stroke.icon` 的说明 | 仍描述 Liquid Glass 底栏和「iOS 换成 SF Symbols」 | 同上。底栏代码已经用 `DS.Color.bg`；token 的描述和 `dsBarMaterial` 待清理。 |
+| design-system skill | 「CSS → SwiftUI」一节仍写「图标只用 SF Symbols、不画 SVG / Path 图标」「毛玻璃走 `.dsBarMaterial`」；命名表还引用已不存在的 `icon.symbols` 和 `DS.Icon.Weight`；`DSAskBar` 的签名还列着 `onVoice` | 图标以 Remix Icon 与 `DSIconView` 为准（#114）；底栏以自绘的 `bg` 底为准；问余白没有语音。skill 待改。 |
+| `design-tokens.json` 的 `material.bar` 与 `stroke.icon` 的说明；`docs/design-tokens.md` 的快照说明 | 仍描述 Liquid Glass 底栏、「iOS 换成 SF Symbols」和「TabBar 快照保留系统玻璃」 | 同上。底栏代码已经用 `DS.Color.bg`；这些描述和 `dsBarMaterial` 待清理。 |
 | 网页设计系统首页 | 写「圆角只有五档」「阴影只有两种」；token 里是六档圆角（多 `radius-xs`）、三种阴影（多 `shadow-key`） | token。 |
 | 网页设计系统的抽屉说明 | 箭头旋转写「240ms ease-out」 | 只用弹簧：代码是 `.chevronRotate`（snappy）。 |
 | 设计规格 v2 的动效表 | 类型标签的下划线写 `smooth` | #130 之后分段滑块统一是 `.control`（snappy）。 |
 | 琥珀阈值 | 预算行已用 ≥ 85% 变琥珀卡；规格 v2 的分类预算页写过 90% 琥珀 | 待 owner 定是否统一。 |
+| 琥珀卡的数量 | 原则写「一屏最多一张琥珀卡」；预算页的琥珀卡按设计两张并排，可以更多 | 待 owner 定：原则只管提示卡，还是预算页也收敛。 |
+| `warn-strong` | token 说明写「只给『先别买』」；代码里长按菜单和左滑的「删除」也用它 | 待 owner 定：改说明，或删除改用 `warn-ink`。 |
+| 记一笔胶囊 | 模块里有 `DSEntryPills`，记一笔实际用的是页面里的 `EntryPillsRowView`，两个实现并存 | 应合成一个。 |
+| 手势数字 | 规格：⌫ 按住 0.4 秒后每 0.1 秒删一位；长按账单移动小于 8pt；分类排序按住 0.3 秒。实现：⌫ 380ms 后每 75ms；长按用系统按钮的按压判定；排序用原生 `.onMove` | 系统手势以系统为准；⌫ 的节奏待统一。 |
+| 记一笔草稿 | 规格写保留 10 分钟；实现只在本次运行期间留着，没有计时 | 待定。 |
+| 记一笔金额 | 规格写最大 99,999,999.99、字号 54 → 40 → 32 三档；实现允许 9 位整数加 2 位小数，用连续缩放 | 待定。 |
+| 首页空态与加载 | 规格写空账本显示「0 笔」加「导入账单」、不画加载态；实现的加载是系统转圈，空态分支与规格不同 | 待按规格实现或改规格。 |
+| 大字号与朗读 | 规格写账单行 AX1 起两行、主数字上限 1.35 倍、金额读「支出 32 元」；实现只有部分变体做了堆叠，朗读格式还没做 | 待实现。 |
 | 提高对比度 | 规格 v2 要求给 `separator`、`chevron`、`ink-3` 补高对比值 | token 里还没有这一组，待补。 |
 | 旧一代样式 | 模块里还留着 `YubaiColor`、`YubaiFont` 和纸面、竹影等旧表面 | 新代码只用 `DS.*`；旧层的映射见 [docs/design-tokens.md](docs/design-tokens.md)。 |
 
@@ -250,7 +263,7 @@ python3 -m unittest discover -s scripts/tests
 | 2026-11-12 | 口味问答：留白、计划为主角、管家语气。 |
 | 2026-11-19 | 查清设计到成品走样的原因：画板没有真机框、没有屏幕预算。此后画布必须模拟真机。 |
 | 2026-11-23 | 从零重做全套高保真，并从中提取设计系统；确立脊柱规则与记一笔的速度规则。 |
-| 2026-11-24 | `design-tokens.json` 成为唯一真源；只用四种弹簧；设计双区协同（#100）。 |
+| 2026-11-24 | `design-tokens.json` 成为唯一真源、只用四种弹簧（#100）；设计双区协同（#102）。 |
 | 2026-11-25 | 界面留在 SwiftUI、控件全部自绘；数字规格；动效真机量；体验与动效验收标准。 |
-| 2026-11-27 | 图标全部换成 Remix Icon（#114）；设计规格 v2 与设计稿交付标准（#118 到 #123）。 |
+| 2026-11-27 | 图标全部换成 Remix Icon（#114）；设计稿交付标准（#118）；设计规格 v2 两轮实现（#122、#123）。 |
 | 2026-11-30 | 取消币种（#124）；设计系统拆成独立模块（#125）；动效统一到一个入口和一条减弱动态效果规则（#129、#130）。 |
