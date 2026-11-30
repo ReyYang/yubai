@@ -34,11 +34,10 @@ python3 scripts/generate-design-tokens.py --check
 | `size.donut/donut-stroke` | `DS.Size.donut/donutStroke`（136/18） |
 | `size.legend-swatch/brand-tile/menu-w` | `DS.Size.legendSwatch/brandTile/menuW`（10/18/208） |
 | `shadow.shadow-float/near/key` | `DS.Shadow.float/near/key`，仅 color/radius/x/y |
-| `material.bar` | `DS.Material.bar` 描述符（旧实现留下，当前没有界面调用） |
 | `icon.glyphs.cat-food` | `DS.Icon.catFood`，用 `DSIconView(icon:size:color:)` 画 |
 | `motion.springs.smooth` | `DSMotion.smooth`、`.smoothToken`、`.smoothAnimation` |
 
-颜色自动适配 light/dark，包含 sRGB alpha；不要再通过 `.opacity` 还原 `icon-quiet` 的 alpha。SF 数字使用 rounded + monospacedDigit；`dsText` 根据 relativeTo 缩放字号、tracking 和行盒。iOS 用 `@ScaledMetric`，macOS 保留基础字号；行盒只补 token 行高相对原生字体行高缺少的 leading，不重复加系统已有的 leading。
+颜色自动适配 light/dark，包含 sRGB alpha；带 `contrast` 的颜色（`ink-3`、`chevron`、`separator`）在系统「增强对比度」打开时换成对应值；不要再通过 `.opacity` 还原 `icon-quiet` 的 alpha。SF 数字使用 rounded + monospacedDigit；`dsText` 根据 relativeTo 缩放字号、tracking 和行盒。iOS 用 `@ScaledMetric`，macOS 保留基础字号；行盒只补 token 行高相对原生字体行高缺少的 leading，不重复加系统已有的 leading。
 
 Never derive a size by arithmetic on unrelated tokens — add a token to `design-tokens.json` instead.
 
@@ -171,7 +170,7 @@ DSSwitch(title: String, isOn: Binding<Bool>)
 
 - 半径只用 `.rect(cornerRadius: DS.Radius.x, style: .continuous)` 或 `Capsule(style: .continuous)`；分段内边距直接用 `DS.Size.segmentedInset`，同心内圆角为 `DS.Radius.s - DS.Size.segmentedInset`。高度通过 padding 表达内缩，不用其他 token 凑数。
 - HTML block 填满，SwiftUI 默认贴内容；明确写 `.frame(maxWidth: .infinity)` / `.dsFillWidth()`。`calc(100% - 40px)` 是父容器两侧各 space-20，再填宽；`top:50%; translateY(-50%)` 用 ZStack/overlay 居中；`inset:0` 的 scrim 用 `.ignoresSafeArea()`。
-- 不用系统毛玻璃和 Liquid Glass 外观：底栏、问余白条、开关、分段、半屏都按 token 自绘（底栏和半屏主体 `DS.Color.bg`，问余白条和浮动卡 `DS.Color.raised`）。`.dsBarMaterial` 和 `DS.Material.bar` 是旧实现留下的，当前没有界面调用，新界面不用。
+- 不用系统毛玻璃和 Liquid Glass 外观：底栏、问余白条、开关、分段、半屏都按 token 自绘（底栏和半屏主体 `DS.Color.bg`，问余白条和浮动卡 `DS.Color.raised`）。
 - 阴影仅 `DS.Shadow` 的 color/radius/x/y；网页 blur = SwiftUI radius × 2。spread 环用 shape.strokeBorder overlay；内描边用 strokeBorder。
 - 字体只用 `Font.system` 的 SF Pro / SF Pro Rounded，数字 `.monospacedDigit()`，weight 只 regular/medium/semibold。不要通过 custom font 实现 Dynamic Type。
 - 图标只用 `DS.Icon.*`（Remix Icon 与余白自绘，路径在 `design-tokens.json` 的 `icon.glyphs`），用 `DSIconView` 画；App 界面不用 SF Symbols，页面里不另画 SVG/Path 图标。控制中心按钮、App 快捷指令、小组件这些系统位置可以用 SF Symbols；品牌标（竹叶、余白标）不走图标库。环图是 Circle.trim 圆弧，不引入 Charts。

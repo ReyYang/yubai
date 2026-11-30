@@ -40,8 +40,13 @@ def theme(data):
     for name, token in items(data['color']):
         light, la = rgba(token['light'])
         dark, da = rgba(token['dark'])
+        contrast = ''
+        if 'contrast' in token:
+            high_light, _ = rgba(token['contrast']['light'])
+            high_dark, _ = rgba(token['contrast']['dark'])
+            contrast = f', contrast: ({high_light}, {high_dark})'
         lines += [f"        /// {token['usage']}",
-                  f'        public static let {camel(name)}: SwiftUI.Color = DS.adaptive({light}, {dark}, lightAlpha: {la}, darkAlpha: {da})']
+                  f'        public static let {camel(name)}: SwiftUI.Color = DS.adaptive({light}, {dark}, lightAlpha: {la}, darkAlpha: {da}{contrast})']
     lines += ['', '        public struct Sample: Identifiable {', '            public let name: String', '            public let lightHex: String', '            public let darkHex: String', '            public let color: SwiftUI.Color', '            public var id: String { name }', '        }', '        public static let all: [Sample] = [']
     for name, token in items(data['color']):
         lines += [f'            Sample(name: {literal(name)}, lightHex: {literal(token["light"])}, darkHex: {literal(token["dark"])}, color: {camel(name)}),']
@@ -72,9 +77,6 @@ def theme(data):
         light_hex, _ = rgba(data['color'][light['color']]['light'])
         dark_hex, _ = rgba(data['color'][dark['color']]['dark'])
         lines += [f"        /// {token['usage']}", f'        public static let {camel(name.removeprefix("shadow-"))} = Shadow(color: DS.adaptive({light_hex}, {dark_hex}, lightAlpha: {light["opacity"]}, darkAlpha: {dark["opacity"]}), radius: {light["radius"]}, x: {light["x"]}, y: {light["y"]})']
-    lines += ['    }', '', '    public enum Material {', '        public struct Descriptor {', '            public let swift: String', '            public let fallbackName: String', f'            public var fallback: SwiftUI.Material {{ .{data["material"]["bar"]["fallback"].removesuffix("Material")} }}', '        }']
-    for name, token in items(data['material']):
-        lines += [f"        /// {token['usage']}", f'        public static let {camel(name)} = Descriptor(swift: {literal(token["swift"])}, fallbackName: {literal(token["fallback"])})']
     lines += ['    }', '', '    public enum Icon: String, CaseIterable, Identifiable, Sendable {']
     glyphs = list(items(data['icon']['glyphs']))
     for name, _ in glyphs:
@@ -94,16 +96,20 @@ def theme(data):
     for name, token in stroke_glyphs:
         lines += [f'            case .{camel(name)}: ({literal(token["stroke"]["d"])}, {token["stroke"]["width"]})']
     lines += ['            default: nil', '            }', '        }', '    }', '',
-              '    private static func adaptive(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> SwiftUI.Color {',
+              '    /// `contrast` replaces light / dark when the system Increase Contrast setting is on.',
+              '    private static func adaptive(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1, contrast: (light: UInt32, dark: UInt32)? = nil) -> SwiftUI.Color {',
               '        #if os(iOS)',
               '        return SwiftUI.Color(uiColor: UIColor(dynamicProvider: { traits in',
               '            let isDark = traits.userInterfaceStyle == .dark',
-              '            let hex = isDark ? dark : light',
+              '            let high = traits.accessibilityContrast == .high ? contrast : nil',
+              '            let hex = isDark ? (high?.dark ?? dark) : (high?.light ?? light)',
               '            return UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: isDark ? darkAlpha : lightAlpha)',
               '        }))', '        #elseif os(macOS)',
               '        return SwiftUI.Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in',
-              '            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua',
-              '            let hex = isDark ? dark : light',
+              '            let match = appearance.bestMatch(from: [.darkAqua, .aqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua])',
+              '            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua',
+              '            let high = match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua ? contrast : nil',
+              '            let hex = isDark ? (high?.dark ?? dark) : (high?.light ?? light)',
               '            return NSColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: isDark ? darkAlpha : lightAlpha)',
               '        }))', '        #endif', '    }', '}', '']
     return '\n'.join(lines)

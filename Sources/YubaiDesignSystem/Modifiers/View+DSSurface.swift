@@ -17,13 +17,5 @@ extension View {
     public func dsShadow(_ shadow: DS.Shadow) -> some View {
         self.shadow(color: shadow.color, radius: shadow.radius, x: shadow.x, y: shadow.y)
     }
-    @ViewBuilder func dsBarMaterial<S: Shape>(in shape: S) -> some View {
-        #if os(iOS)
-        if #available(iOS 26, *) { glassEffect(.regular, in: shape) }
-        else { background(DS.Material.bar.fallback, in: shape) }
-        #else
-        background(DS.Material.bar.fallback, in: shape)
-        #endif
-    }
     public func dsFillWidth() -> some View { frame(maxWidth: .infinity, alignment: .leading) }
 }
