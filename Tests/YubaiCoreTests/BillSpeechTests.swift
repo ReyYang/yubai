@@ -39,4 +39,19 @@ final class BillSpeechTests: XCTestCase {
         XCTAssertEqual(BillSpeech.label(["午饭", "餐饮", "招行储蓄卡", "支出 32 元", "今天"]), "午饭，餐饮，招行储蓄卡，支出 32 元，今天")
         XCTAssertEqual(BillSpeech.label(["餐饮", "餐饮", nil, "", "支出 32 元", "今天"]), "餐饮，支出 32 元，今天")
     }
+
+    func testDisplayedAmountsSpeakTheirOwnSign() {
+        XCTAssertEqual(BillSpeech.amount(displayed: "−42.00"), "支出 42 元")
+        XCTAssertEqual(BillSpeech.amount(displayed: "+1,850.50"), "收入 1850.50 元")
+        XCTAssertEqual(BillSpeech.amount(displayed: "500.00"), "转账 500 元")
+        XCTAssertEqual(BillSpeech.amount(displayed: "−¥999,999,999.99"), "支出 999999999.99 元")
+        XCTAssertEqual(BillSpeech.amount(displayed: Money.text(-3_205, currency: false).replacingOccurrences(of: "-", with: "−")), "支出 32.05 元")
+    }
+
+    func testHiddenOrNonMoneyTextIsNotSpoken() {
+        XCTAssertNil(BillSpeech.amount(displayed: "••••"))
+        XCTAssertNil(BillSpeech.amount(displayed: "¥••••"))
+        XCTAssertNil(BillSpeech.amount(displayed: ""))
+        XCTAssertNil(BillSpeech.amount(displayed: "超 12.00"))
+    }
 }

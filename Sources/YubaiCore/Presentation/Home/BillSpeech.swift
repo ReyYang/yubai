@@ -24,6 +24,26 @@ public enum BillSpeech {
         return word + " " + number + " 元"
     }
 
+    /// Reads an amount exactly as a row shows it: 「−42.00」 → 「支出 42 元」, 「+1,850.50」 → 「收入 1850.50 元」,
+    /// no sign → 转账. Rows whose sign is relative (an account's own in / out) speak that same sign.
+    /// Nil when the amount is hidden (「••••」) or not a money text.
+    public static func amount(displayed text: String) -> String? {
+        var body = Substring(text.trimmingCharacters(in: .whitespaces))
+        let direction: Direction
+        switch body.first {
+        case "−", "-": direction = .expense; body = body.dropFirst()
+        case "+": direction = .income; body = body.dropFirst()
+        default: direction = .transfer
+        }
+        let digits = body.filter { $0 != "¥" && $0 != "," }
+        let parts = digits.split(separator: ".", omittingEmptySubsequences: false)
+        guard !digits.isEmpty, parts.count <= 2, parts.allSatisfy({ $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }),
+              let yuan = Int64(parts[0].isEmpty ? "0" : parts[0]) else { return nil }
+        let fraction = parts.count == 2 ? String(parts[1].prefix(2)).padding(toLength: 2, withPad: "0", startingAt: 0) : "00"
+        guard let fen = Int64(fraction) else { return nil }
+        return amount(yuan * 100 + fen, direction)
+    }
+
     /// The parts in reading order, joined by 「，」; empty parts and a part repeating the one before are left out.
     public static func label(_ parts: [String?]) -> String {
         var spoken: [String] = []
