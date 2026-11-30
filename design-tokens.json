@@ -403,7 +403,7 @@
     },
     "icon": {
       "value": 1.6,
-      "usage": "旧设计稿线性图标的线宽。现在的图标是 Remix Icon 的填充轮廓，不描边，见 icon。"
+      "usage": "旧设计稿线性图标的线宽。Remix 图标只填充轮廓；个别自绘图标另有描线，线宽写在各自的 glyph 里，见 icon。"
     },
     "focus": {
       "value": 1.5,

@@ -241,7 +241,7 @@ public enum DS {
     public enum Stroke {
         /// 列表行分隔线（与网页 1px 同为 1pt）。
         public static let hairline: CGFloat = 1
-        /// 旧设计稿线性图标的线宽。现在的图标是 Remix Icon 的填充轮廓，不描边，见 icon。
+        /// 旧设计稿线性图标的线宽。Remix 图标只填充轮廓；个别自绘图标另有描线，线宽写在各自的 glyph 里，见 icon。
         public static let icon: CGFloat = 1.6
         /// 选中的输入框描边（accent），用 strokeBorder，不用 inset 阴影。
         public static let focus: CGFloat = 1.5

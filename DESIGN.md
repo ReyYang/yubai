@@ -152,7 +152,7 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 | `standard` | 1 · 130 · 14 | 原地换状态：颜色、展开收起、数字换位、柱子长出 |
 | `bouncy` | 1 · 180 · 12 | 完成和弹出反馈：记下成功、提示条、浮动卡出现 |
 
-**一个入口。** 状态变化引起的动画都在改状态的那一处写 `DSMotion.animation(.角色, reduceMotion:, property:)`（2026-11-30，#129、#130）。角色表在 `design-tokens.json` 的 `motion.roles`，用法见 [design-system skill「动效角色」](.claude/skills/design-system/SKILL.md)。同一件事只用一个角色：分段滑块都是 `.control`，展开收起都是 `.accordion`，菜单弹出都是 `.menu`。新的状态变化先找已有角色，都不像再加一个，且只能映射到四种弹簧之一。不走这个入口的例外是 Gallery 的弹簧演示、关键帧和循环，以及自绘半屏松手后的弹簧采样（要继承手指速度），都直接取四种弹簧，见 skill。
+**一个入口。** 状态变化引起的动画都在改状态的那一处写 `DSMotion.animation(.角色, reduceMotion:, property:)`（2026-11-30，#129、#130）。角色表在 `design-tokens.json` 的 `motion.roles`，用法见 [design-system skill「动效角色」](.claude/skills/design-system/SKILL.md)。同一件事只用一个角色：分段滑块都是 `.control`，展开收起都是 `.accordion`，菜单弹出都是 `.menu`。新的状态变化先找已有角色，都不像再加一个，且只能映射到四种弹簧之一。不走这个入口的例外是 Gallery 的弹簧演示、关键帧和循环，以及自绘半屏的位移（由弹簧逐帧采样，要继承手指速度），都直接取四种弹簧，见 skill。
 
 **减弱动态效果只有一条规则**，也只在这个入口里决定：位移、缩放、旋转、尺寸、滚动、数字换位直接跳到终态；透明度、颜色、内容切换用 `smooth` 交叉淡化。改状态处一律按位移处理，要淡入淡出的视图把透明度动画挂在自己的 transition 上。只读合并后的 `\.dsReduceMotion`，不直接读系统值。
 
@@ -237,8 +237,10 @@ python3 -m unittest discover -s scripts/tests
 | 哪里 | 出入 | 怎么办 |
 |---|---|---|
 | 重复的实现 | 记一笔胶囊：模块里有 `DSEntryPills`，实际用的是页面里的 `EntryPillsRowView`。分段：旧的 `Segmented` 和 `DSSegmented` 都在用 | 各合成一个，在 Mac 上边看边改。 |
-| 旧材质 | `DS.Material.bar` 和 `.dsBarMaterial` 已经没有界面在用，还留在模块里 | 在 Mac 上确认能编译后删掉，连同 token 的 `material`。 |
+| 旧材质 | `DS.Material.bar` 和 `.dsBarMaterial` 已经没有界面在用，还留在模块里 | 在 Mac 上确认能编译后删掉，连同 token 的 `material` 和生成脚本里读它的那一段，重新生成并跑 `--check`。 |
 | 手势数字 | 规格：⌫ 按住 0.4 秒后每 0.1 秒删一位；长按账单移动小于 8pt；分类排序按住 0.3 秒。实现：⌫ 380ms 后每 75ms；长按用系统按钮的按压判定；排序用原生 `.onMove` | 系统手势以系统为准，改规格；⌫ 的节奏待定。 |
+| 半屏下拉与按键 | 规格：底部弹窗整张可下拉、键盘按下即生效。实现：全景半屏只在标题区接手拖动；普通键和 ⌫ 短按在松手时生效 | 待定：改规格，或按规格实现。 |
+| skill 的组件签名 | design-system skill 的组件签名表有几处落后于源码（已改 `DSListRow`、`DSEntryPills`，去掉不存在的 `DSResultStrip`） | 以源码为准；整表待逐个核对。 |
 | 记一笔草稿 | 规格写保留 10 分钟；实现只在本次运行期间留着，没有计时 | 待定。 |
 | 记一笔金额 | 规格写最大 99,999,999.99、字号 54 → 40 → 32 三档；实现允许 9 位整数加 2 位小数，用连续缩放 | 待定。 |
 | 首页空态与加载 | 规格写空账本显示「0 笔」加「导入账单」，加载超过 300ms 才出静态占位；实现的加载是系统转圈，空态分支与规格不同 | 按规格实现，或改规格。 |

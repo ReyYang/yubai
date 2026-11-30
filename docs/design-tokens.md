@@ -14,7 +14,7 @@ python3 -m unittest discover -s scripts/tests
 
 页面使用 `DS.Color/Font/Space/Radius/Stroke/Size/Shadow/Material/Icon` 与 `DSMotion`。`Modifiers/`（`DSTextModifier`、`View+DSSurface`、`DSRowEntrance`、`DSBreathe`、`DSShimmer`）与 `Styles/DSPressStyle` 编码行盒、Dynamic Type、盒模型、按压、循环和 Reduce Motion。`Components/DS*.swift` 每个文件一个组件，共 17 组及配套 DayHeader、AmberTile、AskBar、菜单。金额与日期由调用者提供，gallery 固定样本，不接业务页面。接口与 CSS 翻译规则见 [design-system skill](../.claude/skills/design-system/SKILL.md)。设计变更先进入设计系统与设计稿，再写代码。
 
-审计规则覆盖全 App：continuous 圆角；禁用 cornerRadius modifier、自定义字体、衬线、easing 曲线；新界面不用系统毛玻璃和 Liquid Glass 外观，旧浮层留下的只用系统 material/glassEffect。DS 文件可以定义几何，但 hex 只准出现在生成的 DSTheme.swift。所有新动画由四组未经换算的物理弹簧驱动；减弱动态只留下 smooth opacity，位移、缩放和数字替换直接跳。阴影只有 color/radius/x/y。旧的竹影 penumbra（5pt）与透光边缘 feather（1.4pt）是装饰性深度模糊，材质会改变其光影含义，保留并逐行注明 `ds-allow-blur`。`DSInteraction` 只保留 0.7 按压透明度、85% 预算阈值与动效角色提供的 floatScale；组件几何直接引用专用 token，不用不相关 token 的算术凑尺寸。数量使用 `DSLayout` 的整数，gallery 柱高使用 `GallerySample` 的 `[CGFloat]` 样例数组。所有 Swift 文件都禁止 token 转 `Int` 和不相关 token 算术；同心内圆角与两处分隔线缩进是明确列出的例外，详见 design-system skill。
+审计规则覆盖全 App：continuous 圆角；禁用 cornerRadius modifier、自定义字体、衬线、easing 曲线；新界面不用系统毛玻璃和 Liquid Glass 外观（旧实现留下的 material 当前没有界面调用）。DS 文件可以定义几何，但 hex 只准出现在生成的 DSTheme.swift。所有新动画由四组未经换算的物理弹簧驱动；减弱动态只留下 smooth opacity，位移、缩放和数字替换直接跳。阴影只有 color/radius/x/y。旧的竹影 penumbra（5pt）与透光边缘 feather（1.4pt）是装饰性深度模糊，材质会改变其光影含义，保留并逐行注明 `ds-allow-blur`。`DSInteraction` 只保留 0.7 按压透明度、85% 预算阈值、长按时长与动效角色提供的 floatScale；组件几何直接引用专用 token，不用不相关 token 的算术凑尺寸。数量使用 `DSLayout` 的整数，gallery 柱高使用 `GallerySample` 的 `[CGFloat]` 样例数组。所有 Swift 文件都禁止 token 转 `Int` 和不相关 token 算术；同心内圆角与两处分隔线缩进是明确列出的例外，详见 design-system skill。
 
 ## 快照与动效
 
@@ -76,4 +76,4 @@ TEST_RUNNER_DS_SNAPSHOT_RECORD=1 TEST_RUNNER_DS_SNAPSHOT_EXPORT_DIR=/tmp/ds-png 
 | toastOut / dismiss | `.dismiss` |
 | livelySpring / snappySpring（关键帧） | `DSMotion.bouncy` / `DSMotion.snappy` |
 
-减弱动态效果的规则只在 `DSMotion.animation` 一处，读的是合并后的 `\.dsReduceMotion`：改状态处写 `.movement`（位移类直接跳），要淡化的视图把 `.opacity` 动画挂在自己的 transition 上。`YubaiMotion` 只剩会话记录、`saveToastDelay` 和关键帧半程时长。竹影由事件触发，两段 bouncy `SpringKeyframe`，减弱动态效果时不摆；Gallery 的弹簧演示直接用四种弹簧，自绘半屏松手后由 `SpringFlight` 直接取 smooth 弹簧采样，是仅有的两处例外；第一屏光线切换换成 smooth opacity；思考循环换成 token 的相位弹簧。所有旧 RoundedRectangle 补 continuous。
+减弱动态效果的规则只在 `DSMotion.animation` 一处，读的是合并后的 `\.dsReduceMotion`：改状态处写 `.movement`（位移类直接跳），要淡化的视图把 `.opacity` 动画挂在自己的 transition 上。`YubaiMotion` 只剩会话记录、`saveToastDelay` 和关键帧半程时长。竹影由事件触发，两段 bouncy `SpringKeyframe`，减弱动态效果时不摆；Gallery 的弹簧演示直接用四种弹簧，自绘半屏的位移由 `SpringFlight` 直接取 smooth 弹簧采样，竹影关键帧和循环也直接取弹簧；第一屏光线切换换成 smooth opacity；思考循环换成 token 的相位弹簧。所有旧 RoundedRectangle 补 continuous。
