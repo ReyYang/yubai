@@ -29,6 +29,9 @@ struct LedgerPreset: Equatable {
     var search = ""
     var entryIDs: Set<UUID>? = nil
     var token = UUID()
+
+    /// The bills this preset lets through on 首页.
+    var billFilter: HomeBillFilter { HomeBillFilter(interval: interval, category: category, categories: categories, entryIDs: entryIDs) }
 }
 enum TabRoute: Hashable {
     case profile, wishlist
