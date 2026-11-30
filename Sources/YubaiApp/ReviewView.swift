@@ -8,7 +8,7 @@ struct ReviewView: View {
     var body: some View {
         let _ = OverviewRenderCounts.hit("reviewBody")
         let selection = store.overview.period
-        let snapshot = OverviewAnalytics.review(in: store.ledger.current, selection: selection, now: store.ledger.financialNow)
+        let snapshot = store.ledger.overviewReview(selection: selection)
         let hidden = store.ledger.preferences.hideAmounts
         VStack(alignment: .leading, spacing: .zero) {
             Button { store.overview.reviewPeriodSheet = selection } label: {

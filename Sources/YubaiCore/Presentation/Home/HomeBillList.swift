@@ -56,10 +56,15 @@ public struct HomeBillList: Equatable, Sendable {
 
     /// Bills dated up to `now`, not deleted, passing `filter` and `include` (a demo ledger's hidden sample rows).
     public init(ledger: Ledger, now: Date, filter: HomeBillFilter?, include: (Entry) -> Bool = { _ in true }) {
+        let lookup = if filter?.category != nil || filter?.categories != nil {
+            Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
+        } else {
+            nil as [UUID: Entry]?
+        }
         let rows = ledger.activeEntries.filter { entry in
             guard entry.date <= now, include(entry) else { return false }
             guard let filter else { return true }
-            return filter.matches(entry) { ledger.normalizedCategory(for: entry).category }
+            return filter.matches(entry) { ledger.normalizedCategory(for: entry, entriesByID: lookup).category }
         }.sorted(by: Self.newestFirst)
         // Rows are already newest first, so a day is a run of rows; the calendar is asked once per day, not per row.
         var result: [Day] = []
