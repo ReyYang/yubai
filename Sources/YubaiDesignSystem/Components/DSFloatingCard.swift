@@ -93,7 +93,7 @@ public struct DSFloatingCard: View {
                         .padding(.top, HomeSpec.menuTop).padding(.trailing, DS.Space.s12)
                         .transition(reduceMotion ? .opacity : .scale(scale: DSInteraction.floatScale, anchor: .topTrailing).combined(with: .opacity))
                 }
-            }.animation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation, value: showsMenu)
+            }.animation(DSMotion.animation(.menu, reduceMotion: reduceMotion, property: .opacity), value: showsMenu)
     }
 
     private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }

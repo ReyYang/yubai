@@ -52,6 +52,26 @@ public enum DSMotion {
         case floatCard
         /// 底部弹窗用系统 .sheet 自带弹簧，不自定义。
         case sheet
+        /// 按压：可点的块按下缩到 0.97、松手回弹。减弱动态效果时改为变暗，按透明度处理。
+        case press
+        /// 按压变暗：旧按钮样式按下透明度 0.75。
+        case pressDim
+        /// 控件切换：开关、分段、勾选框、日历翻月、选中态。
+        case control
+        /// 菜单与气泡：长按菜单、常用菜单、抽屉气泡出现和收起。
+        case menu
+        /// 版面变化：面板进出、步骤切换、展开区域、列表插删、搜索态切换。
+        case layout
+        /// 替用户滚动：回到顶部、跳到最新一条。
+        case scroll
+        /// 进度与描线：进度条、余额线从左画到右。
+        case progress
+        /// 原地换状态：标签页内容、选中颜色、提示行、高亮洗白、键的可用态。
+        case stateChange
+        /// 弹出反馈：提示条出现、确认框出现、小菜单弹出、记一笔按钮松手回弹。
+        case popIn
+        /// 离开：提示条、浮动卡、卡片消失。
+        case dismiss
 
         public var animation: Animation? {
             switch self {
@@ -63,6 +83,16 @@ public enum DSMotion {
             case .number: standardAnimation
             case .floatCard: bouncyAnimation
             case .sheet: nil
+            case .press: snappyAnimation
+            case .pressDim: standardAnimation
+            case .control: snappyAnimation
+            case .menu: snappyAnimation
+            case .layout: smoothAnimation
+            case .scroll: smoothAnimation
+            case .progress: smoothAnimation
+            case .stateChange: standardAnimation
+            case .popIn: bouncyAnimation
+            case .dismiss: smoothAnimation
             }
         }
         public var staggerDelay: Double {
@@ -89,9 +119,12 @@ public enum DSMotion {
     public enum Property { case movement, opacity }
     public static let reduceMotionAnimation: Animation = .spring(smooth)
     public static let reduceMotionAllowed = ["opacity"]
-    /// Reduced motion: callers MUST apply the opacity animation to opacity only.
-    /// Movement, scale, rotation and numeric replacement must jump immediately.
-    /// Sheet returns nil because the native presenter owns its spring.
+    /// The one entry for every animation: name the change by its role where the state changes.
+    /// Normal motion: the role's spring (sheet is nil: the native presenter owns its spring).
+    /// Reduced motion is decided here and nowhere else. `property` says what the change still does then:
+    /// `.movement` (offset, scale, rotation, size, scroll, numeric replacement) jumps to its end state;
+    /// `.opacity` (opacity, color, a crossfade between contents) crossfades with `reduceMotionAnimation`.
+    /// A view that moves normally but only fades when motion is reduced (its transition becomes `.opacity`) passes `.opacity`.
     public static func animation(_ role: Role, reduceMotion: Bool) -> Animation? {
         animation(role, reduceMotion: reduceMotion, property: .movement)
     }

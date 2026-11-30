@@ -41,7 +41,7 @@ public struct DSSegmented: View {
                 RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).fill(DS.Color.surface).frame(height: height)
             }
             .frame(width: typeSize.isAccessibilitySize ? nil : width)
-            .animation(enabled ? (reduceMotion ? nil : DSMotion.snappyAnimation) : nil, value: selection)
+            .animation(enabled ? DSMotion.animation(.control, reduceMotion: reduceMotion) : nil, value: selection)
             .sensoryFeedback(DSMotion.Haptic.toggle, trigger: selection)
     }
     public init(options: [String], selection: Binding<String>, width: CGFloat? = HomeSpec.segmentedWidth, identifierPrefix: String? = nil, compact: Bool = false) {

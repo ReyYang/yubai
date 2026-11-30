@@ -37,7 +37,7 @@ struct EntryCategoryManagerView: View {
                     .zIndex(1)
             }
         }
-        .animation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.smoothAnimation, value: editing)
+        .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: editing)
     }
 
     private var list: some View {

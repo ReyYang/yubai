@@ -68,7 +68,7 @@ struct AskVerdictCard: View {
                     ForEach(expanders) { expander in
                         let isOpen = open.contains(expander.id)
                         Button {
-                            withAnimation(reduced ? nil : DSMotion.smoothAnimation) {
+                            withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
                                 if isOpen { open.remove(expander.id) } else { open.insert(expander.id) }
                             }
                         } label: {
@@ -76,7 +76,7 @@ struct AskVerdictCard: View {
                                 Text(expander.title).dsText(DS.Font.tPill).monospacedDigit().foregroundStyle(DS.Color.ink2).dsFillWidth()
                                 DSIconView(icon: .chevronDown, size: AskSpec.chevron, color: DS.Color.chevron)
                                     .rotationEffect(.degrees(isOpen ? 180 : 0))
-                                    .animation(reduced ? nil : DSMotion.snappyAnimation, value: isOpen)
+                                    .animation(DSMotion.animation(.chevronRotate, reduceMotion: reduced), value: isOpen)
                             }.frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
                         }.dsPressStyle()
                             .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
@@ -257,7 +257,7 @@ struct AskCheckbox: View {
                 }
             }
             .frame(width: AskSpec.checkbox, height: AskSpec.checkbox)
-            .animation(reduced ? nil : DSMotion.snappyAnimation, value: checked)
+            .animation(DSMotion.animation(.control, reduceMotion: reduced), value: checked)
             .sensoryFeedback(DSMotion.Haptic.toggle, trigger: checked)
     }
 }

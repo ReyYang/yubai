@@ -1,7 +1,17 @@
 import SwiftUI
 
 extension View {
-    public func amountPrivacy(_ hidden: Bool) -> some View { contentTransition(.opacity).animation(YubaiMotion.quick, value: hidden) }
+    public func amountPrivacy(_ hidden: Bool) -> some View { modifier(AmountPrivacyFade(hidden: hidden)) }
+}
+
+/// Showing or hiding amounts crossfades the figures in place.
+private struct AmountPrivacyFade: ViewModifier {
+    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    let hidden: Bool
+    func body(content: Content) -> some View {
+        content.contentTransition(.opacity)
+            .animation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion, property: .opacity), value: hidden)
+    }
 }
 
 public struct AmountLabel: View {
@@ -52,7 +62,7 @@ public struct AmountLabel: View {
             .minimumScaleFactor(resolvedRole == .hero || resolvedRole == .display ? 0.1 : 1)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(hide ? "金额已隐藏" : text)
-            .animation(YubaiMotion.quick, value: hide)
+            .animation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion, property: .opacity), value: hide)
     }
     public static func text(_ cents: Int64, sign: Sign = .automatic, currency: Bool = false) -> String {
         let magnitude = cents.magnitude

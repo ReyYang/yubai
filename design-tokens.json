@@ -1040,6 +1040,46 @@
       "sheet": {
         "spring": "system",
         "usage": "底部弹窗用系统 .sheet 自带弹簧，不自定义。"
+      },
+      "press": {
+        "spring": "snappy",
+        "usage": "按压：可点的块按下缩到 0.97、松手回弹。减弱动态效果时改为变暗，按透明度处理。"
+      },
+      "press-dim": {
+        "spring": "standard",
+        "usage": "按压变暗：旧按钮样式按下透明度 0.75。"
+      },
+      "control": {
+        "spring": "snappy",
+        "usage": "控件切换：开关、分段、勾选框、日历翻月、选中态。"
+      },
+      "menu": {
+        "spring": "snappy",
+        "usage": "菜单与气泡：长按菜单、常用菜单、抽屉气泡出现和收起。"
+      },
+      "layout": {
+        "spring": "smooth",
+        "usage": "版面变化：面板进出、步骤切换、展开区域、列表插删、搜索态切换。"
+      },
+      "scroll": {
+        "spring": "smooth",
+        "usage": "替用户滚动：回到顶部、跳到最新一条。"
+      },
+      "progress": {
+        "spring": "smooth",
+        "usage": "进度与描线：进度条、余额线从左画到右。"
+      },
+      "state-change": {
+        "spring": "standard",
+        "usage": "原地换状态：标签页内容、选中颜色、提示行、高亮洗白、键的可用态。"
+      },
+      "pop-in": {
+        "spring": "bouncy",
+        "usage": "弹出反馈：提示条出现、确认框出现、小菜单弹出、记一笔按钮松手回弹。"
+      },
+      "dismiss": {
+        "spring": "smooth",
+        "usage": "离开：提示条、浮动卡、卡片消失。"
       }
     },
     "haptics": {
@@ -1075,7 +1115,7 @@
       "allow": [
         "opacity"
       ],
-      "usage": "减弱动态效果：去掉位移、缩放、回弹，只留淡入淡出；数字直接跳。"
+      "usage": "减弱动态效果：每处动效在 DSMotion.animation(角色, reduceMotion:, property:) 一处决定。property 写这处变化在减弱动态效果下还剩什么：.movement（位移、缩放、旋转、尺寸、滚动、数字换位）直接跳到终态；.opacity（透明度、颜色、内容淡入淡出）用 smooth 弹簧交叉淡化。"
     }
   }
 }

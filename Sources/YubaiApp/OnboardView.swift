@@ -148,7 +148,7 @@ struct OnboardView: View {
 
     private func move(to step: Int, _ draft: OnboardingDraft) {
         forward = step > draft.step
-        withAnimation(reduced ? nil : DSMotion.smoothAnimation) { draft.step = step }
+        withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { draft.step = step }
     }
 
     private func press(_ key: String, _ draft: OnboardingDraft) {

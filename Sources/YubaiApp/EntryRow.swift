@@ -34,7 +34,7 @@ struct EntryRow: View {
             .background(store.entry.freshEntryIDs.contains(entry.id) && highlighted ? YubaiColor.brandTint : .clear)
             .task(id: store.entry.freshEntryIDs.contains(entry.id)) {
                 guard store.entry.freshEntryIDs.contains(entry.id), YubaiMotion.claim("new-row-" + entry.id.uuidString) else { highlighted = false; return }
-                withAnimation(YubaiMotion.wash(reduceMotion: reduceMotion)) { highlighted = false }
+                withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion, property: .opacity)) { highlighted = false }
             }
     }
     private var dateText: String {

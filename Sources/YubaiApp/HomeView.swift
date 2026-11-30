@@ -146,7 +146,7 @@ private struct HomePage: View {
                     cancelSearch()
                     Task { @MainActor in
                         await Task.yield()
-                        withAnimation(reduceMotion ? nil : DSMotion.smoothAnimation) { scroll.scrollTo("homeTop", anchor: .top) }
+                        withAnimation(DSMotion.animation(.scroll, reduceMotion: reduceMotion)) { scroll.scrollTo("homeTop", anchor: .top) }
                     }
                 }
             }
@@ -323,7 +323,7 @@ private struct HomePage: View {
     }
 
     private func beginSearch() {
-        withAnimation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.smoothAnimation) { searching = true }
+        withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)) { searching = true }
         Task { @MainActor in
             await Task.yield()
             if searching { focused = true }
@@ -332,7 +332,7 @@ private struct HomePage: View {
 
     private func cancelSearch() {
         focused = false
-        withAnimation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.smoothAnimation) {
+        withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)) {
             searching = false
             query = ""
             preset = nil

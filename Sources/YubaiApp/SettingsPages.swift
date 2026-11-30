@@ -30,7 +30,7 @@ struct RecurringView: View {
                     }
                     .padding(.horizontal, DS.Space.s20).padding(.top, SettingsSpec.headerTop)
                     SubscriptionCalendar(month: shown, now: now, ledger: ledger) { offset in
-                        withAnimation(reduceMotion ? nil : DSMotion.snappyAnimation) { month = Dates.addMonths(offset, to: shown) }
+                        withAnimation(DSMotion.animation(.control, reduceMotion: reduceMotion)) { month = Dates.addMonths(offset, to: shown) }
                     }
                     .padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.cardTop)
                     if !subscriptions.isEmpty {
@@ -219,7 +219,7 @@ struct CategorySettingsView: View {
                 }
             }
         }
-        .animation(reduced ? nil : DSMotion.bouncyAnimation, value: menu?.sub)
+        .animation(DSMotion.animation(.popIn, reduceMotion: reduced), value: menu?.sub)
         .onChange(of: segment) { open = nil }
         .onAppear { if open == nil, let fixture = store.settingsFixture?.openCategory { open = fixture } }
         .dsEdgeSwipeBack()
@@ -231,7 +231,7 @@ struct CategorySettingsView: View {
     private func categoryRow(_ category: YubaiCore.Category, open isOpen: Bool, separator: Bool) -> some View {
         VStack(spacing: .zero) {
             Button {
-                withAnimation(reduced ? nil : DSMotion.smoothAnimation) { open = isOpen ? nil : category.name }
+                withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { open = isOpen ? nil : category.name }
             } label: {
                 HStack(spacing: DS.Space.s12) {
                     DSIconView(icon: category.entryIcon, size: DS.Size.icon, color: isOpen ? DS.Color.accentInk : DS.Color.ink2)
@@ -524,7 +524,7 @@ struct SettingsConfirm: View {
             .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape, cancel)
         }
-        .onAppear { withAnimation(DSMotion.bouncyAnimation) { shown = true } }
+        .onAppear { withAnimation(DSMotion.animation(.popIn, reduceMotion: reduceMotion, property: .opacity)) { shown = true } }
     }
 }
 

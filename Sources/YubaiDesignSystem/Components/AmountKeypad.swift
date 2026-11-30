@@ -123,6 +123,7 @@ private struct AmountKeypadKey: View {
 }
 
 private struct AmountKeyButtonStyle: ButtonStyle {
+    @Environment(\.yubaiReduceMotion) private var reduceMotion
     var primary = false
     var secondary = false
     var function = false
@@ -141,7 +142,7 @@ private struct AmountKeyButtonStyle: ButtonStyle {
             }
             .shadow(color: primary || selected || pressed ? .clear : YubaiColor.shadowKey, radius: 0, x: 0, y: 1)
             .contentShape(RoundedRectangle(cornerRadius: YubaiRadius.control, style: .continuous))
-            .animation(pressed ? nil : DSMotion.snappyAnimation, value: pressed)
+            .animation(pressed ? nil : DSMotion.animation(.press, reduceMotion: reduceMotion, property: .opacity), value: pressed)
             .onChange(of: pressed) { _, value in pressing(value) }
     }
 }

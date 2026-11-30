@@ -135,9 +135,12 @@ def motion(data):
         raise ValueError('motion.roles.float-card.usage must specify its appearance scale')
     lines += ['        public var initialScale: CGFloat {', '            switch self {', f'            case .floatCard: {float_scale[1]}', '            default: 1', '            }', '        }']
     lines += ['    }', '', '    public enum Property { case movement, opacity }', f'    public static let reduceMotionAnimation: Animation = .spring({tokens["reduceMotion"]["spring"]})', f'    public static let reduceMotionAllowed = {literal(tokens["reduceMotion"]["allow"])}',
-              '    /// Reduced motion: callers MUST apply the opacity animation to opacity only.',
-              '    /// Movement, scale, rotation and numeric replacement must jump immediately.',
-              '    /// Sheet returns nil because the native presenter owns its spring.',
+              '    /// The one entry for every animation: name the change by its role where the state changes.',
+              '    /// Normal motion: the role\'s spring (sheet is nil: the native presenter owns its spring).',
+              '    /// Reduced motion is decided here and nowhere else. `property` says what the change still does then:',
+              '    /// `.movement` (offset, scale, rotation, size, scroll, numeric replacement) jumps to its end state;',
+              '    /// `.opacity` (opacity, color, a crossfade between contents) crossfades with `reduceMotionAnimation`.',
+              '    /// A view that moves normally but only fades when motion is reduced (its transition becomes `.opacity`) passes `.opacity`.',
               '    public static func animation(_ role: Role, reduceMotion: Bool) -> Animation? {', '        animation(role, reduceMotion: reduceMotion, property: .movement)', '    }', '    public static func animation(_ role: Role, reduceMotion: Bool, property: Property) -> Animation? {',
               '        if reduceMotion { return property == .opacity ? reduceMotionAnimation : nil }', '        return role.animation', '    }', '', '    public enum Haptic {']
     for name, value in items(tokens['haptics']):

@@ -23,7 +23,7 @@ struct BudgetDetailView: View {
                    leftover: store.ledger.current.savingHistory.last(where: { $0.cycleEnd < store.ledger.financialNow })?.leftover ?? 0,
                    hidden: store.ledger.preferences.hideAmounts, editing: editing, back: { dismiss() },
                    toggleEdit: {
-                       withAnimation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.standardAnimation) { editOverride = !editing }
+                       withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion, property: .opacity)) { editOverride = !editing }
                    }, edit: { target = $0 }, move: move, openFormulaSource: openFormulaSource)
                 .accessibilityHidden(target != nil)
                 .allowsHitTesting(target == nil)

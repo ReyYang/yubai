@@ -137,7 +137,7 @@ private struct AskThread: View {
                 .onAppear { if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) } }
                 .onChange(of: messages.count) { _, _ in
                     guard let last = messages.last else { return }
-                    withAnimation(reduceMotion ? nil : DSMotion.smoothAnimation) { proxy.scrollTo(last.id, anchor: .bottom) }
+                    withAnimation(DSMotion.animation(.scroll, reduceMotion: reduceMotion)) { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
         }
     }
@@ -288,7 +288,7 @@ private struct AskFollowUp: View {
                 }.dsPressStyle().disabled(!complete).accessibilityIdentifier("askFollowSend")
             }
         }.padding(.top, AskSpec.followTop).padding(.horizontal, DS.Space.s4)
-            .animation(reduceMotion ? nil : DSMotion.snappyAnimation, value: picks)
+            .animation(DSMotion.animation(.control, reduceMotion: reduceMotion), value: picks)
     }
 
     private func pick(_ option: String, for question: String) {

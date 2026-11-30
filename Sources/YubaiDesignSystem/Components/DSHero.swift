@@ -50,7 +50,7 @@ public struct DSHero: View {
                         Text(amount).dsText(DS.Font.nHero).foregroundStyle(tint).lineLimit(1)
                             .minimumScaleFactor(HomeSpec.numberMinimumScale)
                             .contentTransition(reduceMotion ? .identity : .numericText())
-                            .animation(reduceMotion ? nil : DSMotion.standardAnimation, value: amount)
+                            .animation(DSMotion.animation(.number, reduceMotion: reduceMotion), value: amount)
                             .accessibilityLabel(amount.contains("•") ? "金额已隐藏" : amount)
                             .accessibilityIdentifier("availableFunds")
                     }.dsFillWidth()

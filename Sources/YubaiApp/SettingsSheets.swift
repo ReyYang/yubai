@@ -277,7 +277,6 @@ struct CyclePreview: View {
         let total = Double(max(1, days(current.start, Dates.addDays(1, to: next.end))))
         let thisShare = Double(days(current.start, next.start)) / total
         let today = Double(days(current.start, Dates.day(now))) / total
-        let animate = animationsEnabled && !(reduceMotionOverride ?? systemReduceMotion)
         VStack(spacing: SettingsSpec.labelGap) {
             GeometryReader { geometry in
                 let width = max(0, geometry.size.width - SettingsSpec.previewGap)
@@ -299,8 +298,8 @@ struct CyclePreview: View {
             .dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
             .accessibilityElement(children: .combine).accessibilityIdentifier("cyclePreviewRange")
         }
-        .animation(animate ? DSMotion.snappyAnimation : nil, value: day)
-        .animation(animate ? DSMotion.snappyAnimation : nil, value: shift)
+        .animation(animationsEnabled ? DSMotion.animation(.control, reduceMotion: reduceMotionOverride ?? systemReduceMotion) : nil, value: day)
+        .animation(animationsEnabled ? DSMotion.animation(.control, reduceMotion: reduceMotionOverride ?? systemReduceMotion) : nil, value: shift)
     }
 
     private func days(_ from: Date, _ to: Date) -> Int {

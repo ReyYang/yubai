@@ -20,7 +20,7 @@ public struct HomeEntryPill: View {
             .contentShape(Capsule())
             #if os(iOS)
             .opacity(pressed ? 0.75 : 1)
-            .animation(pressed ? YubaiMotion.instant : (reduceMotion ? YubaiMotion.quick : YubaiMotion.lively), value: pressed)
+            .animation(DSMotion.animation(pressed ? .pressDim : .popIn, reduceMotion: reduceMotion, property: .opacity), value: pressed)
             .accessibilityHidden(true)
             .overlay {
                 // The pill's core hold shortcut wins at every text size. Only

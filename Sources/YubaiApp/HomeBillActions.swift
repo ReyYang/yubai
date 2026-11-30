@@ -169,7 +169,7 @@ struct HomeBillMenuOverlay: View {
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { dismiss() }
         .sensoryFeedback(.impact(weight: .light), trigger: shown) { _, new in new }
-        .onAppear { withAnimation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation) { shown = true } }
+        .onAppear { withAnimation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)) { shown = true } }
     }
 
     private var lifted: some View {
@@ -219,7 +219,7 @@ struct HomeBillMenuOverlay: View {
     }
 
     private func dismiss() {
-        withAnimation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation,
+        withAnimation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity),
                       completionCriteria: .logicallyComplete) { shown = false } completion: { close() }
     }
 }

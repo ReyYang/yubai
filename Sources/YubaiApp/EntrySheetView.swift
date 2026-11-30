@@ -88,9 +88,9 @@ struct EntrySheetOverlay: View {
             }
             .ignoresSafeArea(.container, edges: .bottom)
             .accessibilityElement(children: .contain)
-            .animation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation, value: model.drawer?.isPopover == true ? model.drawer : nil)
-            .animation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.smoothAnimation, value: model.categoryPanel)
-            .animation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.smoothAnimation, value: model.managingCategories)
+            .animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity), value: model.drawer?.isPopover == true ? model.drawer : nil)
+            .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: model.categoryPanel)
+            .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: model.managingCategories)
         }
         .accessibilityAction(.escape) { closeTopLayer() }
         .onChange(of: dragging) { _, active in
@@ -353,10 +353,10 @@ struct EntrySheetView: View {
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
-        .animation(reduced ? nil : DSMotion.standardAnimation, value: model.draft.tab)
-        .animation(reduced ? nil : DSMotion.smoothAnimation, value: model.drawer == .purpose)
-        .animation(reduced ? nil : DSMotion.standardAnimation, value: model.draft.exception == .split)
-        .animation(reduced ? nil : DSMotion.standardAnimation, value: model.draft.expression.isExpression)
+        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.tab)
+        .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: model.drawer == .purpose)
+        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.exception == .split)
+        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.expression.isExpression)
     }
 
     private var form: some View {
@@ -438,7 +438,7 @@ struct EntryTopHeaderView: View {
             ForEach(Self.tabs) { type in
                 let selected = model.draft.tab == type
                 Button {
-                    withAnimation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.standardAnimation) { model.select(type) }
+                    withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) { model.select(type) }
                 } label: {
                     Text(type.title).dsText(DS.Font.tBody)
                         .fontWeight(selected ? .semibold : .regular)
@@ -461,7 +461,7 @@ struct EntryTopHeaderView: View {
                 Capsule(style: .continuous).fill(DS.Color.ink)
                     .frame(width: EntrySpec.thumbWidth, height: EntrySpec.thumbHeight)
                     .offset(x: width * (CGFloat(index) + EntrySpec.midpoint) - EntrySpec.thumbWidth * EntrySpec.midpoint)
-                    .animation(reduced ? nil : DSMotion.smoothAnimation, value: index)
+                    .animation(DSMotion.animation(.segmentedThumb, reduceMotion: reduced), value: index)
             }
             .frame(height: EntrySpec.thumbHeight)
             .padding(.bottom, EntrySpec.thumbInset)
@@ -488,7 +488,7 @@ private struct EntryAmountBlockView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(EntrySpec.amountMinimumScale)
                     .contentTransition(reduced ? .identity : .numericText())
-                    .animation(reduced ? nil : DSMotion.standardAnimation, value: model.money)
+                    .animation(DSMotion.animation(.number, reduceMotion: reduced), value: model.money)
                     .accessibilityLabel("金额")
                     .accessibilityValue(model.hidesAmounts ? "金额已隐藏" : model.draft.expression.formattedDisplay)
                     .accessibilityHint("用下方键盘输入")
@@ -587,7 +587,7 @@ private struct EntryCategoryRowView: View {
                 EntryCategoryCircle(name: selected ? model.draft.subcategory ?? category.name : category.name,
                                     icon: category.entryIcon, selected: selected, ring: ring,
                                     suggested: model.draft.category == nil && model.shownSuggestion?.category == category.name) {
-                    withAnimation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.standardAnimation) {
+                    withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) {
                         model.toggle(category: category.name)
                     }
                 }
@@ -597,7 +597,7 @@ private struct EntryCategoryRowView: View {
                 .accessibilityIdentifier("entryCategoryMore")
         }
         .modifier(EntryShake(trigger: model.categoryPulse))
-        .animation(reduced ? nil : DSMotion.standardAnimation, value: ring)
+        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: ring)
         .accessibilityElement(children: .contain)
         .accessibilityValue(ring ? "先选分类" : "")
     }
@@ -1015,7 +1015,7 @@ private struct EntryEffectLineView: View {
                     .transition(.opacity)
             }
         }
-        .animation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.standardAnimation, value: model.effect != nil || model.depositedThisCycle != nil)
+        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity), value: model.effect != nil || model.depositedThisCycle != nil)
     }
 }
 
@@ -1143,6 +1143,7 @@ private struct EntryBackspacePress: View {
 }
 
 private struct EntryKeyLabel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let key: String
     var ready = true
     private var isSave: Bool { key == "记下" }
@@ -1164,7 +1165,7 @@ private struct EntryKeyLabel: View {
         .frame(maxWidth: .infinity, minHeight: DS.Size.keyH)
         .dsSurface(fill, radius: DS.Radius.s)
         .dsShadow(DS.Shadow.key)
-        .animation(DSMotion.standardAnimation, value: ready)
+        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity), value: ready)
     }
 }
 
@@ -1244,7 +1245,7 @@ struct EntryCategoryPanelView: View {
         .fixedSize(horizontal: false, vertical: true)
         .background(DS.Color.bg)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
-        .animation(reduced ? nil : DSMotion.standardAnimation, value: model.expandedCategory)
+        .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.expandedCategory)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("entryCategoryPicker")

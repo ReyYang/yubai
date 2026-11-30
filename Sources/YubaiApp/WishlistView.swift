@@ -188,6 +188,7 @@ private struct WishFollowUpView: View {
 
 private struct WishActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.yubaiReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.yubaiFont(YubaiFont.callout, weight: .regular)
             .padding(.horizontal, YubaiSpace.space16).padding(.vertical, YubaiSpace.space8)
@@ -196,6 +197,6 @@ private struct WishActionButtonStyle: ButtonStyle {
             .background(isEnabled ? YubaiColor.paperInset : Color.clear, in: Capsule())
             .overlay { if isEnabled { Capsule().strokeBorder(YubaiColor.separator, lineWidth: YubaiSize.separator) } }
             .yubaiHitTarget().contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1).animation(YubaiMotion.instant, value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.75 : 1).animation(DSMotion.animation(.pressDim, reduceMotion: reduceMotion, property: .opacity), value: configuration.isPressed)
     }
 }

@@ -26,7 +26,7 @@ public struct DSSwitch: View {
             }
             .dsPressStyle()
             .opacity(enabled ? 1 : SettingsSpec.disabledOpacity)
-            .animation(animationsEnabled && !(reduceMotionOverride ?? systemReduceMotion) ? DSMotion.snappyAnimation : nil, value: isOn)
+            .animation(animationsEnabled ? DSMotion.animation(.control, reduceMotion: reduceMotionOverride ?? systemReduceMotion) : nil, value: isOn)
         }
         .frame(minHeight: DS.Size.tapMin)
         .sensoryFeedback(DSMotion.Haptic.toggle, trigger: isOn)

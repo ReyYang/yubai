@@ -12,7 +12,7 @@ public struct DSPressStyle: ButtonStyle {
             .contentShape(Rectangle())
             .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? DSMotion.Press.scale : 1))
             .opacity(reduceMotion && configuration.isPressed ? DSInteraction.reducedPressOpacity : 1)
-            .animation(animationsEnabled ? (reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.Press.animation) : nil, value: configuration.isPressed)
+            .animation(animationsEnabled ? DSMotion.animation(.press, reduceMotion: reduceMotion, property: .opacity) : nil, value: configuration.isPressed)
             .sensoryFeedback(DSMotion.Press.haptic, trigger: configuration.isPressed) { _, pressed in pressed }
     }
     public init() {}

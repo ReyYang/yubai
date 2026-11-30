@@ -44,9 +44,9 @@ public struct CardRows<Data: RandomAccessCollection, Row: View>: View where Data
                             Rectangle().fill(YubaiColor.separator).frame(height: 1)
                                 .padding(.leading, hasLeadingIcon ? YubaiSize.rowTextInset : YubaiSpace.none).accessibilityHidden(true)
                         }
-                    }.transition(YubaiMotion.rowTransition(reduceMotion: reduceMotion))
+                    }.transition(DSMotion.rowTransition(reduceMotion: reduceMotion))
                 }
-            }.animation(YubaiMotion.layout(reduceMotion: reduceMotion), value: rowSequence)
+            }.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: rowSequence)
         }
     }
 }

@@ -27,7 +27,7 @@ public struct Segmented<Value: Hashable>: View {
             }
         }.padding(YubaiSpace.space4)
             .background(background, in: RoundedRectangle(cornerRadius: YubaiRadius.row, style: .continuous))
-            .animation(YubaiMotion.control(reduceMotion: reduceMotion), value: selection)
+            .animation(DSMotion.animation(.control, reduceMotion: reduceMotion, property: .opacity), value: selection)
     }
     private func segment(_ value: Value, title: String) -> some View {
         let on = selection == value

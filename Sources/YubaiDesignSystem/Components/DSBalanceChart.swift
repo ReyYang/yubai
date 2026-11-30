@@ -89,7 +89,7 @@ private struct BalanceChartStroke: View {
             .allowsHitTesting(false)
             .onAppear {
                 guard trimProgress == 0 else { return }
-                withAnimation(animate ? DSMotion.smoothAnimation : nil) { trimProgress = 1 }
+                withAnimation(animationsEnabled ? DSMotion.animation(.progress, reduceMotion: reduceMotionOverride ?? systemReduceMotion) : nil) { trimProgress = 1 }
             }
     }
 }

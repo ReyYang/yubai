@@ -114,7 +114,7 @@ struct QuickRepeatOverlay: View {
                     .transition(reduceMotion ? .opacity : .scale(scale: DSInteraction.floatScale, anchor: .bottom).combined(with: .opacity))
             }
         }.ignoresSafeArea(.container, edges: .bottom)
-            .animation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation, value: store.navigation.oftenMenu)
+            .animation(DSMotion.animation(.menu, reduceMotion: reduceMotion, property: .opacity), value: store.navigation.oftenMenu)
             .sensoryFeedback(.impact(weight: .medium), trigger: store.navigation.oftenMenu) { _, open in open }
     }
 

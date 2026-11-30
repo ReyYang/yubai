@@ -42,7 +42,7 @@ struct SpringFlight {
         guard !started, height > 0 else { return }
         started = true
         if reduced {
-            withAnimation(DSMotion.reduceMotionAnimation.speed(EntrySpec.fadeSpeed)) { opacity = 1 }
+            withAnimation(DSMotion.animation(.sheet, reduceMotion: reduced, property: .opacity)?.speed(EntrySpec.fadeSpeed)) { opacity = 1 }
         } else {
             offset = height
             opacity = 1
@@ -91,8 +91,8 @@ struct SpringFlight {
         if dismiss {
             close(reduced: reduced, velocity: speed, onClose: onClose)
         } else if reduced {
-            // No travel, but the scrim fades back instead of jumping.
-            withAnimation(DSMotion.reduceMotionAnimation) { offset = 0 }
+            // Reduced motion: the sheet goes straight back to rest; the offset is movement.
+            withAnimation(DSMotion.animation(.sheet, reduceMotion: reduced)) { offset = 0 }
             EntryRenderDiagnostics.mark("settled")
         } else {
             spring(to: 0, velocity: offset < 0 ? 0 : speed)
@@ -103,7 +103,7 @@ struct SpringFlight {
     func settleIfDragging(reduced: Bool) {
         guard dragOrigin != nil else { return }
         dragOrigin = nil
-        if reduced { withAnimation(DSMotion.reduceMotionAnimation) { offset = 0 } } else { spring(to: 0, velocity: 0) }
+        if reduced { withAnimation(DSMotion.animation(.sheet, reduceMotion: reduced)) { offset = 0 } } else { spring(to: 0, velocity: 0) }
     }
 
     func close(reduced: Bool, velocity: CGFloat = 0, sealed: Bool = false, onClose: @escaping () -> Void) {
@@ -114,7 +114,7 @@ struct SpringFlight {
         pendingCompletion = onClose
         if reduced {
             flight = nil
-            withAnimation(DSMotion.reduceMotionAnimation.speed(EntrySpec.fadeSpeed)) { opacity = 0 }
+            withAnimation(DSMotion.animation(.sheet, reduceMotion: reduced, property: .opacity)?.speed(EntrySpec.fadeSpeed)) { opacity = 0 }
             fadeTask = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(EntrySpec.reduceMotionDuration)) }
                 catch { return }

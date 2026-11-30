@@ -11,9 +11,9 @@ struct LetterDismissCard<Content: View>: View {
     var onMute: (() -> Bool)? = nil
     @ViewBuilder let content: (@escaping CardDismissAnimation) -> Content
     var body: some View {
-        content { action in withAnimation(YubaiMotion.layout(reduceMotion: reduceMotion)) { _ = action() } }
+        content { action in withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) { _ = action() } }
             .overlay(alignment: .topTrailing) {
-                Button { withAnimation(YubaiMotion.layout(reduceMotion: reduceMotion)) { _ = onDismiss() } } label: {
+                Button { withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) { _ = onDismiss() } } label: {
                     DSIconView(icon: .close, size: YubaiFont.callout.size, color: YubaiColor.labelSecondary)
                         .frame(width: YubaiSize.tapMin, height: YubaiSize.tapMin).contentShape(Rectangle())
                 }.buttonStyle(PressButtonStyle()).padding(YubaiSpace.space4).accessibilityLabel("收起").accessibilityIdentifier("dismissLetterCard")

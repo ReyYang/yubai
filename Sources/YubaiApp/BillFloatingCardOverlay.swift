@@ -43,7 +43,7 @@ struct BillFloatingCardOverlay: View {
             .opacity(shown ? 1 : 0)
         }.accessibilityAddTraits(.isModal).accessibilityAction(.escape) { close() }
             .onAppear {
-                withAnimation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.bouncyAnimation) { shown = true }
+                withAnimation(DSMotion.animation(.floatCard, reduceMotion: reduced, property: .opacity)) { shown = true }
             }
     }
 
@@ -60,7 +60,7 @@ struct BillFloatingCardOverlay: View {
     private func close(then: (() -> Void)? = nil) {
         guard !closing else { return }
         closing = true
-        withAnimation(DSMotion.smoothAnimation, completionCriteria: .logicallyComplete) {
+        withAnimation(DSMotion.animation(.dismiss, reduceMotion: reduced, property: .opacity), completionCriteria: .logicallyComplete) {
             shown = false
         } completion: {
             onClose()

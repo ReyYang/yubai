@@ -6,7 +6,7 @@ private struct NumberChange: ViewModifier {
     var enabled: Bool
     func body(content: Content) -> some View {
         content.contentTransition(reduceMotion || !enabled ? .opacity : .numericText(value: value))
-            .animation(enabled ? YubaiMotion.number(reduceMotion: reduceMotion) : nil, value: value)
+            .animation(enabled ? DSMotion.animation(.number, reduceMotion: reduceMotion) : nil, value: value)
     }
 }
 

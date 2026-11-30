@@ -35,7 +35,7 @@ struct OverviewTabView: View {
                 .accessibilityIdentifier("overviewScroll")
                 .onChange(of: store.overview.segment) { proxy.scrollTo("overviewTop", anchor: .top) }
                 .onChange(of: store.navigation.rootScrollRequest[.insights, default: 0]) {
-                    withAnimation(reduceMotion ? nil : DSMotion.smoothAnimation) { proxy.scrollTo("overviewTop", anchor: .top) }
+                    withAnimation(DSMotion.animation(.scroll, reduceMotion: reduceMotion)) { proxy.scrollTo("overviewTop", anchor: .top) }
                 }
             }
         }

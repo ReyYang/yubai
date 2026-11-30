@@ -125,7 +125,7 @@ struct AccountValuationSheetOverlay: View {
             Text(SettingsDisplay.cnySigned(difference, hidden: hidden))
                 .dsText(OverviewSpec.difference).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 .contentTransition(reduced ? .identity : .numericText(value: Double(difference)))
-                .animation(reduced ? nil : DSMotion.standardAnimation, value: difference)
+                .animation(DSMotion.animation(.number, reduceMotion: reduced), value: difference)
                 .accessibilityLabel(hidden ? "金额已隐藏" : SettingsDisplay.cnySigned(difference, hidden: false))
                 .accessibilityIdentifier("overviewValuationDifference")
         }.foregroundStyle(!target.isInvestment && difference != 0 ? DS.Color.warnInk : DS.Color.ink)

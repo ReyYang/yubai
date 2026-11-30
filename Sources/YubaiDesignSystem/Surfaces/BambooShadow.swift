@@ -62,8 +62,8 @@ struct BambooShadow: View {
                 branch.keyframeAnimator(initialValue: CGFloat.zero, trigger: trigger) { content, angle in
                     content.rotationEffect(.degrees(Double(max(-3, min(3, angle)))), anchor: UnitPoint(x: -0.04, y: 0.96))
                 } keyframes: { _ in
-                    SpringKeyframe(CGFloat(2.5), duration: YubaiMotion.durationSwayHalf, spring: YubaiMotion.livelySpring)
-                    SpringKeyframe(CGFloat.zero, duration: YubaiMotion.durationSwayHalf, spring: YubaiMotion.livelySpring)
+                    SpringKeyframe(CGFloat(2.5), duration: YubaiMotion.durationSwayHalf, spring: DSMotion.bouncy)
+                    SpringKeyframe(CGFloat.zero, duration: YubaiMotion.durationSwayHalf, spring: DSMotion.bouncy)
                 }
             }
         }.rotationEffect(.degrees(-12)).scaleEffect(x: 1, y: -1)

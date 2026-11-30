@@ -7,6 +7,7 @@ import YubaiDesignSystem
 struct CategoryPicker: View {
     enum Style { case grid, sections, entry }
     @Environment(AppStore.self) private var store
+    @Environment(\.yubaiReduceMotion) private var reduceMotion
     @Environment(\.surfacePresentations) private var presentations
     let income: Bool
     var selected: CategoryAssignment? = nil
@@ -139,7 +140,7 @@ struct CategoryPicker: View {
         let active = expanded == category.name || (expanded == nil && selected?.category == category.name)
         return Button {
             if category.subcategories.isEmpty { _ = choose(.init(category: category.name), nil) }
-            else { withAnimation(YubaiMotion.quick) { expanded = expanded == category.name ? nil : category.name } }
+            else { withAnimation(DSMotion.animation(.accordion, reduceMotion: reduceMotion)) { expanded = expanded == category.name ? nil : category.name } }
         } label: {
             Text(category.name).yubaiFont(YubaiFont.button, weight: active || suggested == category.name ? .semibold : .regular)
                 .fixedSize(horizontal: false, vertical: true).padding(.horizontal, YubaiSpace.gapGroup)

@@ -127,18 +127,40 @@ DSSwitch(title: String, isOn: Binding<Bool>)
 
 ## 动效角色
 
-| `DSMotion.Role` | Spring | 附加参数 |
-|---|---|---|
-| `.segmentedThumb` | smooth | matchedGeometryEffect |
-| `.accordion` | standard | 展开与收起 |
-| `.chevronRotate` | snappy | 箭头旋转 |
-| `.rowEnter` | smooth | offsetY 8，staggerDelay 0.04，首次出现 |
-| `.barGrow` | standard | staggerDelay 0.012 |
-| `.number` | standard | numericText，仅变化的位 |
-| `.floatCard` | bouncy | 0.96 → 1 + opacity |
-| `.sheet` | system | 原生 sheet，自定义 animation 为 nil |
+所有动画只有一个入口：在改状态的那一处写 `DSMotion.animation(.角色, reduceMotion:, property:)`，给 `withAnimation`、`.animation(_:value:)` 或 transition 的 `.animation(_:)`。不直接写 `DSMotion.xxxAnimation`、`reduceMotionAnimation` 或自己判断减弱动态效果；`YubaiMotion` 只剩会话记录（`hasAppeared` / `claim`）、`saveToastDelay` 和两个关键帧半程时长，不再有动画。
 
-直接传 `DSMotion.snappyAnimation/smoothAnimation/standardAnimation/bouncyAnimation`；需要 additive 行为时 `DSMotion.interpolating(DSMotion.snappyToken)`。不要把物理参数转换成 duration/bounce。`DSMotion.animation(role, reduceMotion:)` 在减弱动态时对 movement 返回 nil；对单独的 opacity 写 `property: .opacity`，始终得到 smooth 弹簧。数字直接跳变。不要把 opacity 的 animation 加给同时包含 offset/scale 的外层。循环使用 PhaseAnimator / KeyframeAnimator + SpringKeyframe；hold 是停留，staggerDelay 是启动间隔，都不是缓动时长。
+| `DSMotion.Role` | Spring | 用在哪 |
+|---|---|---|
+| `.press` | snappy | 可点的块按下缩 0.97、松手回弹（`DSPressStyle`、`EntryPressEffect`、键盘键松手） |
+| `.pressDim` | standard | 旧按钮样式按下变暗 0.75 |
+| `.control` | snappy | 开关、分段、勾选框、日历翻月、周期预览标记 |
+| `.segmentedThumb` | smooth | 记一笔类型标签下的滑块 |
+| `.chevronRotate` | snappy | 箭头旋转 |
+| `.accordion` | standard | 抽屉、分类展开收起 |
+| `.menu` | snappy | 长按菜单、常用菜单、抽屉气泡、浮动卡菜单 |
+| `.layout` | smooth | 面板进出、步骤切换、展开区域、列表插删、搜索态 |
+| `.scroll` | smooth | 替用户滚动：回到顶部、跳到最新一条 |
+| `.progress` | smooth | 进度条、余额线描线 |
+| `.stateChange` | standard | 原地换状态：标签页内容、选中颜色、提示行、高亮洗白、隐藏金额、键的可用态 |
+| `.number` | standard | numericText，仅变化的位 |
+| `.barGrow` | standard | 日线柱长出，staggerDelay 0.012 |
+| `.rowEnter` | smooth | offsetY 8，staggerDelay 0.04，首次出现 |
+| `.popIn` | bouncy | 提示条、确认框、小菜单弹出，记一笔按钮松手回弹 |
+| `.floatCard` | bouncy | 浮动账单卡出现，0.96 → 1 + opacity |
+| `.dismiss` | smooth | 提示条、浮动卡、卡片离开 |
+| `.sheet` | system | 原生 sheet 为 nil；自绘的记一笔半屏只在减弱动态效果下用它淡入淡出 |
+
+新的状态变化先找已有角色；都不像再在 `design-tokens.json` 的 `motion.roles` 加一个，只能映射到 snappy / smooth / standard / bouncy 之一，然后跑生成脚本。需要 additive 行为时 `DSMotion.interpolating(DSMotion.snappyToken)`。不要把物理参数转换成 duration/bounce。
+
+减弱动态效果只在 `DSMotion.animation` 里决定，`property` 写这处变化在减弱动态效果下还剩什么：
+
+- `.movement`（默认）：位移、缩放、旋转、尺寸、滚动、数字换位，直接跳到终态（返回 nil）。
+- `.opacity`：透明度、颜色、两段内容之间的淡入淡出，用 smooth 弹簧交叉淡化。
+- 正常模式下会移动、但减弱动态效果时 transition 换成 `.opacity` 的（面板、菜单、提示条、浮动卡），写 `.opacity`。
+- 正常模式两种写法都返回角色自己的弹簧，`property` 不影响正常模式。
+- 不要把 opacity 的 animation 加给同时包含 offset/scale 的外层。
+
+`.animation(_:value:)` 只用于一个控件自己的外观变化（按压、开关、箭头、数字、勾选）；用户操作引起的跨视图变化在改状态处 `withAnimation(DSMotion.animation(...))`。循环使用 PhaseAnimator / KeyframeAnimator + SpringKeyframe（`DSMotion.Loop`），减弱动态效果时停住；hold 是停留，staggerDelay 是启动间隔，都不是缓动时长。
 
 触感：`DSMotion.Haptic.save` success、`.overspend` warning、`.toggle` selection、`DSMotion.Press.haptic` light impact。快照用 `dsAnimationsEnabled = false` 冻结入场与循环，`dsReduceMotionOverride = false` 保持非减弱动态的终态；生产代码不覆盖系统无障碍设置。
 
@@ -150,7 +172,7 @@ DSSwitch(title: String, isOn: Binding<Bool>)
 - 阴影仅 `DS.Shadow` 的 color/radius/x/y；网页 blur = SwiftUI radius × 2。spread 环用 shape.strokeBorder overlay；内描边用 strokeBorder。
 - 字体只用 `Font.system` 的 SF Pro / SF Pro Rounded，数字 `.monospacedDigit()`，weight 只 regular/medium/semibold。不要通过 custom font 实现 Dynamic Type。
 - 图标只用 `DS.Icon.*` 的 SF Symbols 与 `DS.Icon.Weight`。新代码不画 SVG/Path 图标；环图是 Circle.trim 圆弧，不引入 Charts。
-- 动效只用 DSMotion 弹簧；按压用 DSPressStyle；循环用相位或关键帧动画。
+- 动效只经 `DSMotion.animation(.角色, reduceMotion:, property:)`；按压用 DSPressStyle；循环用相位或关键帧动画。
 
 禁止：页面硬写 hex、radius、padding；`.cornerRadius()`；非 continuous 圆角；毫秒 easing、timingCurve；任意玻璃 blur；spread/inset 阴影；Font.custom；自制 SVG 图标；serif。旧装饰深度 blur 仅在系统材质无法替代时保留，并逐行注明 `// ds-allow-blur: 原因`；不要给新页面加豁免。
 
