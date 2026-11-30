@@ -94,6 +94,11 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
     public init(name: String, kind: AccountKind = .bank, balance: Int64 = 0, at: Date = Dates.now, reconciled: Bool = true) {
         self.name = name; self.kind = kind; self.anchorBalance = balance; self.anchorDate = at; self.reconciled = reconciled
     }
+    var holdsCash: Bool { kind == .cash || kind == .bank }
+    var hasOpeningBalance: Bool {
+        // FirstUse's earliest supported anchor is a placeholder even when reconciled.
+        anchorBalance != 0 || (reconciled && anchorDate.timeIntervalSince1970 != -2_208_988_800)
+    }
     /// Date-only in-app entries recorded after reconciliation still move that day's balance.
     /// Earlier posting days are already included in the anchor; imports use posting time alone.
     public func includes(_ entry: Entry, posting: Date) -> Bool {
@@ -1348,7 +1353,7 @@ public struct Ledger: Codable, Equatable, Sendable {
             }
         }
         // Include future postings too, so advancing time cannot invalidate a stored total.
-        guard fixedSavingsTotal(now: .distantFuture) - migratedSavingCredit <= Money.limit else { throw YubaiError.invalid("存下的钱的总额超出范围。") }
+        guard fixedSavingsTotal(now: .distantFuture) - migratedSavingCredit <= Money.limit else { throw YubaiError.invalid("存着的总额超出范围。") }
         let refunds = Dictionary(grouping: entries.lazy.filter { $0.deletedAt == nil && $0.nature == .refund && $0.relatedEntryID != nil }, by: { $0.relatedEntryID! })
         if !refunds.isEmpty {
             let entriesByID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })

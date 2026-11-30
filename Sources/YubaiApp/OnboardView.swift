@@ -254,7 +254,7 @@ private struct OnboardSaving: View {
             .onTapGesture { draft.focusSaving = true }
             Button { store.navigation.settingsSheet = .onboardFloor } label: {
                 HStack(spacing: DS.Space.s8) {
-                    Text("底线存款").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
+                    Text("想一直留着").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
                     Spacer(minLength: DS.Space.s8)
                     Text(draft.floor.map { SettingsDisplay.cny($0, hidden: hidden) } ?? "稍后再设").dsText(DS.Font.tLabel).monospacedDigit().foregroundStyle(DS.Color.ink3)
                     DSIconView(icon: .chevron, size: SettingsSpec.linkIcon, color: DS.Color.ink3)

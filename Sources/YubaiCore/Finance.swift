@@ -259,12 +259,13 @@ public enum Finance {
         let goals = ledger.goals.reduce(Int64(0)) { $0 + $1.reserved }
         let daily = estimatedDailyLiving(ledger, now: now)
         let living: Int64 = 0
-        // An unresolved inflow after the most recent reconciliation is withheld until its nature is known.
+        // The conservative forecast still tracks unresolved inflows separately.
         let uncertain = entries.filter { e in
             e.nature == .unknownIn && e.date <= now && accountsByID[e.accountID].map { $0.includes(e, posting: e.date) && ($0.kind == .cash || $0.kind == .bank) } == true
         }.reduce(Int64(0)) { $0 + $1.amount }
         let emergency = ledger.fixedSavingsTotal(now: now)
-        let breakdown = makeSpendableBreakdown(ledger, now: now, cycle: cycle, commitments: commitments)
+        let breakdown = makeSpendableBreakdown(ledger, now: now, cycle: cycle, commitments: commitments,
+                                               cashAccounts: accounts.filter(\.holdsCash), cash: cash, debt: debt, savings: emergency + goals)
         let income = breakdown.income, spent = breakdown.spent
         let savingTarget = breakdown.savingCovered
         let available = breakdown.available
@@ -385,7 +386,7 @@ public enum Finance {
         sample.subcategory = subcategory
         let hasPart = SpendingParts.part(for: sample, in: ledger) != nil
         let reason = hasPart || !bounds.allowedVerdicts.contains(.buy) ? bounds.boundReason : verdict == .wait ? "这笔 \(Money.text(amount)) 超过当前还能花 \(Money.text(f.available)) 的三分之一。" : bounds.boundReason
-        let facts = ["当前现金 \(Money.text(f.cash))", "信用卡要还 \(Money.text(f.debt))", "\(horizon) \(Money.text(f.committed))", "在存钱 \(Money.text(f.goals))", "存下的钱 \(Money.text(f.emergency))", "要攒 \(Money.text(f.savingTarget))"]
+        let facts = ["当前现金 \(Money.text(f.cash))", "信用卡要还 \(Money.text(f.debt))", "\(horizon) \(Money.text(f.committed))", "在存钱 \(Money.text(f.goals))", "存着 \(Money.text(f.emergency))", "要攒 \(Money.text(f.savingTarget))"]
 
         return PurchaseAssessment(verdict: verdict, reason: reason, title: title, explanation: explanation, afterPurchase: after, severity: severity,
                                   facts: facts + f.warnings,

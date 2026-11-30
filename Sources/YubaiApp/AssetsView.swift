@@ -30,9 +30,9 @@ struct AssetsView: View {
                 .init(id: "reserve", value: Double(data.reserveAmount), color: DS.Color.chart3),
             ], kind: .assets, hidesAmounts: hidden).padding(.top, OverviewSpec.assetsBarTop)
             HStack(spacing: DS.Space.s12) {
-                cashLink("底线存款", amount: data.floorAmount, total: data.liquidCash, color: DS.Color.accentInk,
+                cashLink("想一直留着", amount: data.floorAmount, total: data.liquidCash, color: DS.Color.accentInk,
                          hidden: hidden, identifier: "overviewFloor") { store.present(.savingsFloor) }
-                cashLink("机动余钱", amount: data.reserveAmount, total: data.liquidCash, color: DS.Color.chart3,
+                cashLink("其余存着", amount: data.reserveAmount, total: data.liquidCash, color: DS.Color.chart3,
                          hidden: hidden, identifier: "overviewReserve") { store.navigation.tabRouteRequest = .reserve }
             }.padding(.top, DS.Space.s12)
         }.dsFillWidth()

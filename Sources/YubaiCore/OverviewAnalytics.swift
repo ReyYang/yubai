@@ -325,8 +325,8 @@ public enum OverviewAnalytics {
         let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
         let deposits = ledger.entries.reduce(Int64(0)) { total, entry in
             guard entry.deletedAt == nil else { return total }
-            let posting = entry.nature == .investBuy ? entry.date
-                : ledger.fixedSavingsPosting(for: entry, accountsByID: accountsByID, now: now)?.date
+            let posting = ledger.investmentPostingDate(for: entry, accountsByID: accountsByID)
+                ?? ledger.fixedSavingsPosting(for: entry, accountsByID: accountsByID, now: now)?.date
             guard let posting, posting <= now, contains(interval, posting) else { return total }
             return total + entry.amount
         }

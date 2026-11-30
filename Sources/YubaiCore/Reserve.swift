@@ -12,20 +12,21 @@ public struct ReserveAdjustment: Codable, Equatable, Sendable, Identifiable {
     public init(id: UUID = UUID(), date: Date, delta: Int64) { self.id = id; self.date = date; self.delta = delta }
 }
 extension Ledger {
-    func recoveryReserveCredit(now: Date) -> Int64 {
-        EntryRecovery.reserveReceipts(in: self, now: now).reduce(0) { $0 + $1.amount }
-    }
-
-    func reserveSpent(now: Date) -> Int64 {
-        var spent: [UUID: Int64] = [:], refunded: [UUID: Int64] = [:]
-        for entry in entries where entry.deletedAt == nil && entry.date <= now {
-            if entry.nature == .expense && entry.fromReserve { spent[entry.id] = entry.amount }
-            if entry.nature == .refund, let id = entry.relatedEntryID { refunded[id, default: 0] += entry.amount }
+    func reserveSpendingPostings(now: Date) -> [(date: Date, delta: Int64)] {
+        let active = entries.lazy.filter { $0.deletedAt == nil && $0.date <= now }
+        let purchases = active.filter { $0.nature == .expense && $0.fromReserve }
+        guard !purchases.isEmpty else { return [] }
+        var remaining = Dictionary(uniqueKeysWithValues: purchases.map { ($0.id, $0) })
+        var postings = Array(purchases.map { (date: $0.date, delta: -$0.amount) })
+        let refunds = active.filter { $0.nature == .refund }.sorted { $0.date < $1.date }
+        for refund in refunds {
+            guard let id = refund.relatedEntryID, var purchase = remaining[id] else { continue }
+            let amount = min(purchase.amount, refund.amount)
+            purchase.amount -= amount
+            remaining[id] = purchase
+            postings.append((max(purchase.date, refund.date), amount))
         }
-        return spent.reduce(0) { $0 + $1.value - min($1.value, refunded[$1.key, default: 0]) }
-    }
-    func reserveCovered(now: Date) -> Int64 {
-        cycleCovers.filter { $0.source == .fromReserve && $0.date <= now }.reduce(0) { $0 + $1.amount }
+        return postings
     }
     func effectiveSavingTarget(_ rule: Int64, cycleStart: Date, now: Date) -> Int64 {
         let released = savingsTransfers.filter { $0.direction == .take && $0.date <= now && abs($0.cycleStart.timeIntervalSince(cycleStart)) <= 36 * 3600 }.reduce(Int64(0)) { $0 + $1.fromSetAside }
@@ -138,15 +139,14 @@ public enum Reserve {
         }
         let accounts = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
         let reserveIDs = Set(ledger.entries.filter { $0.deletedAt == nil && $0.fromReserve }.map(\.id))
-        for entry in ledger.entries where entry.deletedAt == nil && entry.date <= now {
-            if entry.nature == .income, entry.intoFixedSavings, let account = accounts[entry.accountID],
-               account.kind == .cash || account.kind == .bank, account.includes(entry, posting: entry.postingDate(for: account.id)) {
-                lines.append(ReserveLine(id: "income:" + entry.id.uuidString, date: entry.date, title: entry.displayTitle, amount: entry.amount, kind: .income(entry.id)))
+        for entry in ledger.entries where entry.deletedAt == nil {
+            if let posting = ledger.fixedSavingsPosting(for: entry, accountsByID: accounts, now: now),
+               posting.account.includes(entry, posting: posting.date) {
+                let prefix = entry.nature == .income ? "income:" : "deposit:"
+                lines.append(ReserveLine(id: prefix + entry.id.uuidString, date: posting.date,
+                    title: entry.displayTitle, amount: entry.amount, kind: .income(entry.id)))
             }
-            if entry.nature == .transfer, entry.intoFixedSavings, let destID = entry.otherAccountID, let account = accounts[destID],
-               account.kind == .cash || account.kind == .bank, account.includes(entry, posting: entry.postingDate(for: account.id)) {
-                lines.append(ReserveLine(id: "deposit:" + entry.id.uuidString, date: entry.date, title: entry.displayTitle, amount: entry.amount, kind: .income(entry.id)))
-            }
+            guard entry.date <= now else { continue }
             if entry.fromReserve {
                 lines.append(ReserveLine(id: "purchase:" + entry.id.uuidString, date: entry.date, title: entry.displayTitle, amount: -entry.amount, kind: .purchase(entry.id)))
             } else if entry.nature == .refund, let original = entry.relatedEntryID, reserveIDs.contains(original) {

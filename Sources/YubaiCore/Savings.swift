@@ -28,11 +28,13 @@ extension Ledger {
         let accountID: UUID?
         switch entry.nature {
         case .income: accountID = entry.accountID
-        case .transfer: accountID = entry.otherAccountID
+        case .transfer:
+            guard accountsByID[entry.accountID]?.kind != .investment else { return nil }
+            accountID = entry.otherAccountID
         default: return nil
         }
         guard let accountID, let account = accountsByID[accountID],
-              account.kind == .cash || account.kind == .bank else { return nil }
+              account.holdsCash else { return nil }
         let date = entry.postingDate(for: accountID)
         return date <= now ? (account, date) : nil
     }
@@ -46,14 +48,92 @@ extension Ledger {
         }
     }
 
-    public func fixedSavingsTotal(now: Date = Dates.now) -> Int64 {
-        (fixedSavings ?? 0) + migratedSavingCredit + fixedSavingsFromIncome(now: now) + recoveryReserveCredit(now: now) - reserveSpent(now: now) - reserveCovered(now: now) + savingsTransfers.filter { $0.date <= now }.reduce(0) { $0 + $1.delta } - carryReleases.filter { $0.date <= now }.reduce(0) { $0 + $1.amount }
+    func investmentPostingDate(for entry: Entry, accountsByID: [UUID: Account]) -> Date? {
+        guard entry.deletedAt == nil, entry.nature == .investBuy || entry.nature == .transfer,
+              accountsByID[entry.accountID]?.holdsCash == true,
+              let destination = entry.otherAccountID, accountsByID[destination]?.kind == .investment else { return nil }
+        return entry.postingDate(for: entry.accountID)
     }
 
-    /// Reverse all derived income and withdrawals to keep the stored base
-    /// nonnegative; editing/deleting source entries reverses their contribution.
+    private enum FixedSavingsChange {
+        case earmark(Int64)
+        case investment(Int64)
+
+        func apply(to balance: Int64) -> Int64 {
+            switch self {
+            case .earmark(let amount): balance + amount
+            case .investment(let amount): balance - min(max(0, balance), amount)
+            }
+        }
+
+        func balance(beforeEndingAt balance: Int64) -> Int64 {
+            switch self {
+            case .earmark(let amount): balance - amount
+            // Several opening balances can produce zero. Use the largest
+            // one so lowering the target does not write off earlier savings.
+            case .investment(let amount): balance >= 0 ? balance + amount : balance
+            }
+        }
+    }
+
+    private func fixedSavingsChanges(now: Date) -> (mergedSavings: Int64, changes: [FixedSavingsChange]) {
+        let accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        var earmarks: [Date: Int64] = [:]
+        var investments: [Date: Int64] = [:]
+        for entry in entries {
+            if let date = investmentPostingDate(for: entry, accountsByID: accountsByID), date <= now {
+                investments[date, default: 0] += entry.amount
+            } else if let posting = fixedSavingsPosting(for: entry, accountsByID: accountsByID, now: now),
+                      posting.account.includes(entry, posting: posting.date) {
+                earmarks[posting.date, default: 0] += entry.amount
+            }
+        }
+        for receipt in EntryRecovery.reserveReceipts(in: self, now: now) {
+            earmarks[receipt.date, default: 0] += receipt.amount
+        }
+        for posting in reserveSpendingPostings(now: now) {
+            earmarks[posting.date, default: 0] += posting.delta
+        }
+        for cover in cycleCovers where cover.source == .fromReserve && cover.date <= now {
+            earmarks[cover.date, default: 0] -= cover.amount
+        }
+        for transfer in savingsTransfers where transfer.date <= now {
+            earmarks[transfer.date, default: 0] += transfer.delta
+        }
+        for carry in carryReleases where carry.date <= now {
+            earmarks[carry.date, default: 0] -= carry.amount
+        }
+        guard !investments.isEmpty else { return (0, [.earmark(earmarks.values.reduce(0, +))]) }
+        // Apply a transfer's cap when the cash leaves. An investment that
+        // emptied the pot cannot absorb savings earned in a later period.
+        var merged: Int64 = 0
+        for cycle in savingHistory where cycle.cycleEnd < Dates.day(now) {
+            let amount = cycle.saved + cycle.leftover
+            merged += amount
+            earmarks[Dates.addDays(1, to: cycle.cycleEnd), default: 0] += amount
+        }
+        var changes: [FixedSavingsChange] = []
+        for date in Set(earmarks.keys).union(investments.keys).sorted() {
+            if let amount = earmarks[date] { changes.append(.earmark(amount)) }
+            if let amount = investments[date] { changes.append(.investment(amount)) }
+        }
+        return (merged, changes)
+    }
+
+    public func fixedSavingsTotal(now: Date = Dates.now) -> Int64 {
+        let activity = fixedSavingsChanges(now: now)
+        let opening = (fixedSavings ?? 0) + migratedSavingCredit - activity.mergedSavings
+        return activity.changes.reduce(opening) { $1.apply(to: $0) }
+    }
+
+    /// Reverse the dated changes to keep the stored base nonnegative.
     public mutating func setFixedSavingsTotal(_ total: Int64, now: Date = Dates.now) {
-        let base = max(0, min(Money.limit + migratedSavingCredit, total) - fixedSavingsFromIncome(now: now) - recoveryReserveCredit(now: now) + reserveSpent(now: now) + reserveCovered(now: now) - savingsTransfers.filter { $0.date <= now }.reduce(0) { $0 + $1.delta } + carryReleases.filter { $0.date <= now }.reduce(0) { $0 + $1.amount })
+        let activity = fixedSavingsChanges(now: now)
+        let target = min(Money.limit + migratedSavingCredit, total)
+        let opening = (fixedSavings ?? 0) + migratedSavingCredit - activity.mergedSavings
+        if fixedSavings != nil, activity.changes.reduce(opening, { $1.apply(to: $0) }) == target { return }
+        let requiredOpening = activity.changes.reversed().reduce(target) { $1.balance(beforeEndingAt: $0) }
+        let base = max(0, requiredOpening + activity.mergedSavings)
         migratedSavingCredit = min(migratedSavingCredit, base)
         fixedSavings = base - migratedSavingCredit
     }
@@ -70,17 +150,16 @@ public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
     /// Unspent funds explicitly saved, or merged by versions before round 45.
     public var leftover: Int64 = 0
     public var autoSaved: Bool?
-    public var settlementAdjustment: Int64?
     public var unspent: Int64?
     public var leftoverChoice: LeftoverChoice?
     /// False when no saving rule existed during the cycle, so a rule set later
     /// is never applied to months before it. Leftover may still have been merged.
     public var tracked = true
-    public init(cycleStart: Date, cycleEnd: Date, income: Int64, target: Int64, saved: Int64, leftover: Int64 = 0, tracked: Bool = true, unspent: Int64? = nil, leftoverChoice: LeftoverChoice? = nil, autoSaved: Bool? = nil, settlementAdjustment: Int64? = nil) {
+    public init(cycleStart: Date, cycleEnd: Date, income: Int64, target: Int64, saved: Int64, leftover: Int64 = 0, tracked: Bool = true, unspent: Int64? = nil, leftoverChoice: LeftoverChoice? = nil, autoSaved: Bool? = nil) {
         self.cycleStart = cycleStart; self.cycleEnd = cycleEnd; self.income = income; self.target = target; self.saved = saved; self.leftover = leftover; self.tracked = tracked
-        self.unspent = unspent; self.leftoverChoice = leftoverChoice; self.autoSaved = autoSaved; self.settlementAdjustment = settlementAdjustment
+        self.unspent = unspent; self.leftoverChoice = leftoverChoice; self.autoSaved = autoSaved
     }
-    private enum CodingKeys: String, CodingKey { case cycleStart, cycleEnd, income, target, saved, leftover, tracked, unspent, leftoverChoice, autoSaved, settlementAdjustment }
+    private enum CodingKeys: String, CodingKey { case cycleStart, cycleEnd, income, target, saved, leftover, tracked, unspent, leftoverChoice, autoSaved }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         cycleStart = try c.decode(Date.self, forKey: .cycleStart); cycleEnd = try c.decode(Date.self, forKey: .cycleEnd)
@@ -88,7 +167,6 @@ public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
         saved = try c.decode(Int64.self, forKey: .saved); tracked = try c.decodeIfPresent(Bool.self, forKey: .tracked) ?? true
         leftover = try c.decodeIfPresent(Int64.self, forKey: .leftover) ?? 0
         autoSaved = try c.decodeIfPresent(Bool.self, forKey: .autoSaved)
-        settlementAdjustment = try c.decodeIfPresent(Int64.self, forKey: .settlementAdjustment)
         unspent = try c.decodeIfPresent(Int64.self, forKey: .unspent)
         leftoverChoice = try c.decodeIfPresent(LeftoverChoice.self, forKey: .leftoverChoice)
     }
@@ -171,7 +249,6 @@ public enum Savings {
     /// Close only the latest completed cycle; history makes repeated foreground
     /// callbacks idempotent. Rewind anchors and payments to the closing instant.
     public static func closeCycles(_ ledger: inout Ledger, now: Date = Dates.now) {
-        if migrateSpendableModel(in: &ledger, now: now) { return }
         let current = Finance.cycleInfo(in: ledger, now: now)
         guard current.lateSince == nil else { return }
         let close = current.start.addingTimeInterval(-0.001)
@@ -189,21 +266,14 @@ public enum Savings {
         var snapshot = WeeklyLetter.snapshot(ledger, at: close)
         snapshot.entries = ledger.entries
         SpendingParts.closeCycle(&ledger, snapshot: snapshot, close: close, nextStart: current.start)
-        let funds = Finance.funds(snapshot, now: close)
-        let value = funds.spendable
-        let adjustment = nonFloorAdjustment(snapshot, from: previous.start, through: close, floor: value.balanceGap)
-        // 先攒 is never shrunk during the period; at close only money that is
-        // really left can be saved, so an overspend reduces what is saved.
-        let gross = max(0, value.plannedSaving + value.rawR)
-        let total = max(0, gross - adjustment)
-        let saved = min(value.plannedSaving, total)
-        let leftover = total - saved
+        let value = Finance.spendableBreakdown(snapshot, now: close)
+        let saved = value.savingCovered
         let baseTarget = snapshot.effectiveSavingTarget(snapshot.savingRule?.target(income: value.income) ?? 0, cycleStart: previous.start, now: close)
         Reserve.recordPaybacks(&ledger, cycleStart: previous.start, saved: saved, baseTarget: baseTarget, close: close)
-        ledger.fixedSavings = (ledger.fixedSavings ?? 0) + total
+        ledger.fixedSavings = (ledger.fixedSavings ?? 0) + saved
         ledger.savingHistory.append(CycleSaving(cycleStart: previous.start, cycleEnd: previous.end, income: value.income,
-            target: value.plannedSaving, saved: saved, leftover: leftover, tracked: ledger.savingRule != nil,
-            unspent: value.available, leftoverChoice: .save, autoSaved: true, settlementAdjustment: adjustment))
+            target: value.plannedSaving, saved: saved, leftover: 0, tracked: ledger.savingRule != nil,
+            unspent: value.available, leftoverChoice: .keep))
     }
 
     public static func pendingLeftover(in ledger: Ledger) -> CycleSaving? {

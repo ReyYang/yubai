@@ -175,7 +175,7 @@ private struct HomePage: View {
         let series = DailySpending(in: chartLedger, period: period)
         let bars = HomeDisplay.bars(series, fixture: fixture != nil)
         let over = period.showsSpendableDeficit
-        // 超支 / 这个月花了 (no take-home yet) / 还能花: the title and its amount come as one pair.
+        // 超支 / 这个月花了 (no opening balance) / 还能花: the title and its amount come as one pair.
         let amount = period.headlineAmount
         let days = HomeDisplay.daysLeft(period)
         let daily = HomePace.daily(available: period.available, daysLeft: days)
@@ -188,22 +188,22 @@ private struct HomePage: View {
         }
         let tight = fixture?.isTight == true
             || (fixture == nil && HomePace.isTight(available: period.available, fast: period.waterBar?.fast == true, daysUntilSpent: projected, daysLeft: days))
-        let tint = over || tight ? DS.Color.warnInk : period.income == 0 ? DS.Color.ink3 : DS.Color.ink
+        let tint = over || tight ? DS.Color.warnInk : !period.offersFormula ? DS.Color.ink3 : DS.Color.ink
         let budgets = HomeBudgets(in: ledger, now: now).home.map { HomeDisplay.dsBudget($0, hidden: hide) }
         return VStack(spacing: .zero) {
             DSHero(amount: HomeDisplay.money(amount, hidden: hide, currency: true),
                    // Spec-Issues 7: overspent shows 每天 0.00, not an empty slot.
-                   daily: over ? HomeDisplay.money(0, hidden: hide) : period.income > 0 ? HomeDisplay.money(daily, hidden: hide) : "",
+                   daily: over ? HomeDisplay.money(0, hidden: hide) : period.offersFormula ? HomeDisplay.money(daily, hidden: hide) : "",
                    remainingDays: days, days: bars.days, budgets: [], onAmount: openBudget,
                    title: period.headlineTitle, tint: tint, titleTint: over || tight ? DS.Color.warnInk : DS.Color.ink3,
                    guide: bars.guide)
-            if period.income == 0 {
-                HomeStatus(text: "工资未到账", action: "记工资", onAction: recordSalary, identifier: "recordSalary")
-            } else if over {
+            if over {
                 let reserve = ledger.fixedSavingsTotal(now: now)
-                HomeStatus(text: "机动余钱 " + HomeDisplay.money(reserve, hidden: hide),
+                HomeStatus(text: "存着 " + HomeDisplay.money(reserve, hidden: hide),
                            action: reserve >= amount ? "补上 " + HomeDisplay.money(amount, hidden: hide) : nil,
                            onAction: { cover(amount) }, identifier: "coverFromReserve")
+            } else if period.income == 0 {
+                HomeStatus(text: "工资未到账", action: "记工资", onAction: recordSalary, identifier: "recordSalary")
             } else if tight {
                 let date = Dates.addDays(projected, to: now)
                 HomeStatus(text: "照这个速度，\(BudgetPageDate.text(date)) 花完")

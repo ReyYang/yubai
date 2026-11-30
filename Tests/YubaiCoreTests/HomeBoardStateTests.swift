@@ -46,31 +46,36 @@ final class HomeBoardStateTests: XCTestCase {
         let row = try HomeButler.rescueDeficit(in: &l, now: now)
         XCTAssertEqual(row.amount, 235_000); XCTAssertEqual(value(l).deficit, 0); XCTAssertEqual(value(l).available, 0)
         XCTAssertEqual(value(l).plannedSaving, 200_000); XCTAssertEqual(Finance.funds(l, now: now).cash, cash)
-        XCTAssertEqual(value(l).rows.last?.transferIDs, [row.id])
+        XCTAssertEqual(l.fixedSavingsTotal(now: now), 65_000)
         try Reserve.undoTransfer(row.id, in: &l, now: now); XCTAssertEqual(value(l), before)
     }
     func testRescueCapsAtAvailableSavingsAndStaysQueuedWhenInsufficient() throws {
-        var l = ledger(spent: 505_000); l.fixedSavings = 10_000
+        var l = ledger(spent: 505_000); l.fixedSavings = 10_000; l.accounts[0].anchorBalance = 10_000
         let row = try HomeButler.rescueDeficit(in: &l, now: now)
         XCTAssertEqual(row.amount, 10_000); XCTAssertEqual(value(l).deficit, 225_000)
         XCTAssertEqual(Reserve.overview(l, now: now).total, 0)
         XCTAssertEqual(HomeButler.queue(l, now: now).first?.priority, 0)
     }
-    func testOpeningBalanceTransfersUnknownIncomeAndSavingsIncomeNeverInflatePeriod() {
+    func testOpeningBalanceAndUnknownIncomeCountWhileEarmarkedIncomeCancels() {
         var l = ledger(); let before = value(l)
         l.accounts[0].anchorBalance += 900_000
-        for nature in [Nature.transfer, .unknownIn, .adjustmentIn, .adjustmentOut] {
+        let wallet = Account(name: "现金", kind: .cash, at: d("2026-11-09"))
+        l.accounts.append(wallet)
+        var transfer = Entry(date: now, amount: 5000, nature: .transfer, accountID: l.accounts[0].id, title: "转账")
+        transfer.otherAccountID = wallet.id
+        l.entries.append(transfer)
+        for nature in [Nature.unknownIn, .adjustmentIn, .adjustmentOut] {
             l.entries.append(Entry(date: now, amount: 5000, nature: nature, accountID: l.accounts[0].id, title: "其他"))
         }
         l.entries.append(Entry(date: now, amount: 5000, nature: .income, accountID: l.accounts[0].id, title: "直接存", intoFixedSavings: true))
-        XCTAssertEqual(value(l), before)
+        XCTAssertEqual(value(l).rawR, before.rawR + 905_000)
     }
     func testFutureIncomeWaitsForItsPrecisePostingBoundary() {
         var l = ledger(); let date = now.addingTimeInterval(1), before = value(l)
         let row = Entry(date: date, amount: 1234, nature: .income, accountID: l.accounts[0].id, title: "收入")
         l.entries.append(row); XCTAssertEqual(value(l), before)
         let after = Finance.spendableBreakdown(l, now: date)
-        XCTAssertEqual(after.income, before.income + 1234); XCTAssertEqual(after.rows.first?.entryIDs.last, row.id)
+        XCTAssertEqual(after.income, before.income + 1234); XCTAssertEqual(after.rawR, before.rawR + 1234)
     }
     func testRefundsNetSpendingButSavingsPurchaseRefundsStayOutsidePool() {
         var l = ledger(); let before = value(l)
@@ -78,15 +83,7 @@ final class HomeBoardStateTests: XCTestCase {
         refund.relatedEntryID = l.entries[1].id; l.entries.append(refund)
         XCTAssertEqual(value(l).spent, before.spent - 1000)
         l.entries[1].fromReserve = true
-        XCTAssertEqual(value(l).spent, 0); XCTAssertEqual(value(l).rows.first { $0.kind == .spent }?.entryIDs, [])
-    }
-    func testFallbackForMissingPlanAndForNoPostedDisposableIncome() {
-        var l = ledger(); l.plans.removeAll { $0.inflow }
-        XCTAssertEqual(value(l).state, .spentFallback); XCTAssertEqual(value(l).headlineAmount, 83_600)
-        XCTAssertNil(value(l).waterBar); XCTAssertFalse(value(l).offersFormula)
-        l = ledger(); l.entries[0].intoFixedSavings = true
-        XCTAssertEqual(value(l).state, .spentFallback); XCTAssertEqual(HomeHero.make(l, now: now).title, "这个月花了")
-        XCTAssertEqual(QuickCaptureSnapshot(ledger: l, now: now).available, 83_600)
+        XCTAssertEqual(value(l).spent, 0)
     }
     func testWaterFillTickAndFastTable() throws {
         for (spent, expectedFill, fast) in [(Int64(83_600), 83_600.0 / 270_000, false), (162_000, 0.6, true), (290_000, 1, true)] {
@@ -95,70 +92,55 @@ final class HomeBoardStateTests: XCTestCase {
             XCTAssertEqual(bar.tick, 11.0/30, accuracy: 0.000001); XCTAssertEqual(bar.fast, fast)
         }
     }
-    func testCarryBoard620Gives2484AndUndoConsumesNotice() throws {
-        var l = ledger(); let previous = Finance.cycle(in: l, now: d("2026-11-09"))
-        l.fixedSavings! += 62_000
-        l.savingHistory = [CycleSaving(cycleStart: previous.start, cycleEnd: previous.end, income: 801_000, target: 200_000,
-            saved: 200_000, leftover: 62_000, unspent: 62_000, leftoverChoice: .save, autoSaved: true)]
-        let before = l.fixedSavingsTotal(now: now)
-        let row = try Savings.keepLeftover(cycleStart: previous.start, in: &l, now: now)
-        XCTAssertEqual(value(l).carry, 62_000); XCTAssertEqual(value(l).available, 248_400)
-        XCTAssertEqual(l.fixedSavingsTotal(now: now), before - 62_000)
-        XCTAssertNil(Savings.carryNotice(in: l, now: now)); XCTAssertThrowsError(try Savings.keepLeftover(cycleStart: previous.start, in: &l, now: now))
-        try Savings.undoKeepLeftover(row.id, in: &l, now: now)
-        XCTAssertEqual(value(l).available, 186_400); XCTAssertEqual(l.fixedSavingsTotal(now: now), before)
-        XCTAssertNil(Savings.carryNotice(in: l, now: now))
-    }
-    func testSettlementAutoSavesEffectivePlusLeftoverOnlyOnce() {
+    func testSettlementMovesOnlyTargetOnce() {
         var l = ledger(); l.plans.removeAll { !$0.inflow }
         let date = d("2026-12-10 12:00")
         Savings.closeCycles(&l, now: date)
-        XCTAssertEqual(l.savingHistory.last?.saved, 200_000); XCTAssertEqual(l.savingHistory.last?.leftover, 517_400)
-        XCTAssertEqual(l.fixedSavingsTotal(now: date), 1_017_400)
+        XCTAssertEqual(l.savingHistory.last?.saved, 200_000); XCTAssertEqual(l.savingHistory.last?.leftover, 0)
+        XCTAssertEqual(l.fixedSavingsTotal(now: date), 500_000)
         let once = l; Savings.closeCycles(&l, now: date); XCTAssertEqual(l, once)
-        XCTAssertEqual(Savings.carryNotice(in: l, now: date)?.leftover, 517_400)
+        XCTAssertTrue(l.carryReleases.isEmpty)
     }
-    func testReconcileFloor400Gives1464AndReplacesRatherThanAccumulates() throws {
+    func testRepeatedReconciliationUpdatesSpendableByCashDifference() throws {
         var l = ledger(); let id = l.accounts[0].id
         // Need = saved 5,000 + bills 3,310 + spendable 1,864 = 10,174.
         let preview = Reconciliation.preview(l, actual: [id: 977_400], now: now)
-        XCTAssertEqual(preview.floor, 40_000); XCTAssertEqual(preview.spendableAfter.available, 146_400)
+        XCTAssertEqual(preview.missing, 40_000); XCTAssertEqual(preview.spendableAfter.available, 146_400)
         try Reconciliation.apply(&l, actual: [id: 977_400], now: now)
-        XCTAssertEqual(value(l).balanceGap, 40_000); XCTAssertEqual(value(l).available, 146_400)
+        XCTAssertEqual(value(l).available, 146_400)
         XCTAssertEqual(l.entries.last?.kind, .adjustment); XCTAssertEqual(l.entries.last?.nature.label, "调整")
         try Reconciliation.apply(&l, actual: [id: 997_400], now: now)
-        XCTAssertEqual(value(l).balanceGap, 20_000); XCTAssertEqual(value(l).available, 166_400)
-        XCTAssertEqual(l.periodReconciliations.count, 1); XCTAssertEqual(l.lastReconciledAt, now)
+        XCTAssertEqual(value(l).available, 166_400)
+        XCTAssertTrue(l.periodReconciliations.isEmpty); XCTAssertEqual(l.lastReconciledAt, now)
         XCTAssertNil(Reconciliation.mismatch(in: l, now: now))
         try Reconciliation.apply(&l, actual: [id: 1_017_400], now: now)
-        XCTAssertEqual(value(l).balanceGap, 0); XCTAssertEqual(value(l).available, 186_400)
-        XCTAssertFalse(value(l).rows.contains { $0.kind == .balanceGap })
-        XCTAssertEqual(l.periodReconciliations.count, 1)
+        XCTAssertEqual(value(l).available, 186_400)
+        XCTAssertTrue(l.periodReconciliations.isEmpty)
     }
-    func testReconcileCoveredDifferenceDoesNotChangePoolAndReducesSettlement() throws {
+    func testReconcileUpdatesCashWithoutAddingToIncomeOrSpending() throws {
         var l = ledger(); l.accounts[0].anchorBalance += 500_000
         let before = value(l), book = Finance.balance(l.accounts[0], in: l, at: now)
         try Reconciliation.apply(&l, actual: [l.accounts[0].id: book - 41_200], now: now)
-        XCTAssertEqual(value(l), before); XCTAssertEqual(l.periodReconciliations[0].floor, 0)
+        XCTAssertEqual(value(l).rawR, before.rawR - 41_200)
         let flow = Finance.cashFlow(l, during: before.interval)
         XCTAssertEqual(flow.spending, 83_600); XCTAssertEqual(flow.income, 801_000)
         Savings.closeCycles(&l, now: d("2026-12-10 12:00"))
-        XCTAssertEqual(l.savingHistory.last?.settlementAdjustment, 41_200)
+        XCTAssertEqual(l.savingHistory.last?.saved, 200_000)
     }
-    func testReconcileFloorIgnoresCreditDebtAndDoesNotLoseDirectSavingsIncome() throws {
+    func testReconcilePreservesDirectSavingsAndCreditDebt() throws {
         var l = ledger(); l.entries.append(Entry(date: now.addingTimeInterval(-1), amount: 5000, nature: .income, accountID: l.accounts[0].id, title: "存入", intoFixedSavings: true))
         l.accounts.append(Account(name: "信用卡", kind: .credit, balance: -10_000, at: now))
         let saved = l.fixedSavingsTotal(now: now)
         try Reconciliation.apply(&l, actual: [l.accounts[0].id: 1_027_400], now: now)
         XCTAssertEqual(l.fixedSavingsTotal(now: now), saved)
-        XCTAssertEqual(value(l).balanceGap, 0)
+        XCTAssertEqual(value(l).rows.first { $0.kind == .debt }?.amount, -10_000)
     }
     func testReconcileDoesNotCountAnOverspendTwice() throws {
         let l = ledger(spent: 290_000), book = Finance.funds(l, now: now).cash
         XCTAssertEqual(value(l).deficit, 20_000)
         XCTAssertNil(Reconciliation.mismatch(in: l, now: now))
         let result = Reconciliation.preview(l, actual: [l.accounts[0].id: book - 1000], now: now)
-        XCTAssertEqual(result.floor, 1000); XCTAssertEqual(result.spendableAfter.deficit, 21_000)
+        XCTAssertEqual(result.missing, 1000); XCTAssertEqual(result.spendableAfter.deficit, 21_000)
     }
     func testReconcileGapShowsOverspendWithoutNegativeHeadline() throws {
         for (cash, deficit) in [(Int64(801_000), Int64(30_000)), (500_000, 331_000)] {
@@ -181,7 +163,7 @@ final class HomeBoardStateTests: XCTestCase {
         XCTAssertEqual(SoftLines.remainingAfterTyping(1800, category: "餐饮", purpose: "咖啡", in: l, now: now)?.remaining, 2)
         XCTAssertNil(SoftLines.remainingAfterTyping(3800, category: "交通", in: l, now: now))
         let before = value(l); try Reconciliation.apply(&l, actual: [l.accounts[0].id: 2_000_000], now: now)
-        XCTAssertEqual(SoftLines.usage(l, now: now), usage); XCTAssertEqual(value(l), before)
+        XCTAssertEqual(SoftLines.usage(l, now: now), usage); XCTAssertEqual(value(l).spent, before.spent)
     }
     func testSoftLineNeverDeductsPoolOrBlocksSavingAndCapsNewLinesAtThree() throws {
         var l = ledger(); let before = value(l)
@@ -238,13 +220,13 @@ final class HomeBoardStateTests: XCTestCase {
         guard case .deficit(_, let next) = value(l).state else { return XCTFail("Expected deficit") }
         XCTAssertEqual(next?.planID, current.id)
     }
-    func testQueuePriorityCarryBeforeMismatchAndHeadup() {
-        var l = ledger(); l.accounts[0].anchorBalance = -300_000
+    func testLegacyLeftoverWithoutReleaseDoesNotEnterQueue() {
+        var l = ledger(); l.lastReconciledAt = d("2026-10-10")
         let prior = Finance.cycle(in: l, now: d("2026-11-09"))
         l.savingHistory = [CycleSaving(cycleStart: prior.start, cycleEnd: prior.end, income: 801_000, target: 200_000, saved: 200_000, leftover: 62_000, autoSaved: true)]
         l.plans.append(Plan(title: "车险", amount: 420_000, dueDate: d("2026-12-18"), frequency: .yearly))
         let queue = HomeButler.queue(l, now: now)
-        XCTAssertEqual(queue.first?.priority, 2)
+        XCTAssertFalse(queue.contains { $0.id.hasPrefix("leftover:") })
         XCTAssertTrue(queue.contains { if case .balanceMismatch = $0 { true } else { false } })
         XCTAssertEqual(queue.map(\.priority), queue.map(\.priority).sorted())
     }
@@ -255,7 +237,7 @@ final class HomeBoardStateTests: XCTestCase {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(l)) as? [String: Any])
         for key in ["spendableModelVersion", "carryReleases", "periodReconciliations", "lastReconciledAt"] { object.removeValue(forKey: key) }
         var old = try JSONDecoder().decode(Ledger.self, from: JSONSerialization.data(withJSONObject: object))
-        let entries = old.entries; let saved = old.fixedSavingsTotal(now: now) + 200_000
+        let entries = old.entries; let saved = old.fixedSavingsTotal(now: now) + 180_000
         Savings.closeCycles(&old, now: now)
         XCTAssertEqual(old.entries, entries); XCTAssertEqual(old.savingHistory, [prior])
         XCTAssertEqual(Reserve.overview(old, now: now).total, saved)
@@ -263,20 +245,15 @@ final class HomeBoardStateTests: XCTestCase {
         let once = old; Savings.closeCycles(&old, now: now); XCTAssertEqual(old, once)
         XCTAssertEqual(try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(old)), old)
     }
-    func testMigrationNeverClipsSavedTotalWhenOldBaseIsAtMoneyLimit() throws {
+    func testStoredMigrationCreditSurvivesEditingAndRoundTrip() throws {
         var l = ledger(spent: 0); l.fixedSavings = Money.limit; l.savingRule = .fixed(Money.limit)
         l.plans.removeAll { !$0.inflow }; l.entries.removeAll { $0.nature == .expense }; l.entries[0].amount = 1
-        l.spendableModelVersion = nil
-        try l.validate()
-        let oldTotal = Money.limit * 2
-        XCTAssertTrue(Savings.migrateSpendableModel(in: &l, now: now))
-        XCTAssertEqual(Reserve.overview(l, now: now).total, oldTotal)
-        XCTAssertEqual(l.fixedSavings, Money.limit); XCTAssertEqual(l.migratedSavingCredit, Money.limit - 1)
+        l.migratedSavingCredit = Money.limit - 1
+        XCTAssertEqual(l.fixedSavingsTotal(now: now), Money.limit * 2 - 1)
         let saved = l.fixedSavingsTotal(now: now)
         l.setFixedSavingsTotal(saved, now: now)
         XCTAssertEqual(l.fixedSavingsTotal(now: now), saved)
         try l.validate(); XCTAssertEqual(try LedgerCodec.decode(LedgerCodec.encode(l)), l)
-        XCTAssertFalse(Savings.migrateSpendableModel(in: &l, now: now))
     }
     func testSoftLineBoardDraft320Minus38AndExceeded18() throws {
         var l = ledger(spent: 48_000)
@@ -371,7 +348,7 @@ final class HomeBoardStateTests: XCTestCase {
         XCTAssertEqual(try LedgerCodec.decode(LedgerCodec.encode(l)), l)
     }
     func testMismatchDismissPersistsAndNewReconciliationStartsNewLifecycle() throws {
-        var l = ledger(); l.lastReconciledAt = d("2026-11-01")
+        var l = ledger(); l.lastReconciledAt = d("2026-10-01")
         l.accounts[0].anchorBalance = -300_000
         let task = HomeTask.balanceMismatch(try XCTUnwrap(Reconciliation.mismatch(in: l, now: now)))
         XCTAssertTrue(HomeButler.queue(l, now: now).contains { $0.id == task.id })
@@ -382,18 +359,8 @@ final class HomeBoardStateTests: XCTestCase {
         XCTAssertNil(Reconciliation.mismatch(in: l, now: now))
         let later = d("2026-12-21 12:00")
         let next = try XCTUnwrap(Reconciliation.mismatch(in: l, now: later))
-        XCTAssertTrue(next.stale); XCTAssertNotEqual(next.id, task.id)
+        XCTAssertEqual(next.lastReconciledAt, now); XCTAssertNotEqual(next.id, task.id)
         XCTAssertTrue(HomeButler.queue(l, now: later).contains { $0.id == next.id })
-    }
-    func testCarryDismissKeepsMoneySavedAcrossReload() throws {
-        var l = ledger(); let prior = Finance.cycle(in: l, now: d("2026-11-09"))
-        l.savingHistory = [CycleSaving(cycleStart: prior.start, cycleEnd: prior.end, income: 801_000, target: 200_000, saved: 200_000, leftover: 62_000, autoSaved: true)]
-        let before = l.fixedSavingsTotal(now: now)
-        let notice = try XCTUnwrap(Savings.carryNotice(in: l, now: now))
-        HomeButler.answer(HomeTask.leftover(notice).id, in: &l, now: now)
-        l = try LedgerCodec.decode(LedgerCodec.encode(l))
-        XCTAssertNil(Savings.carryNotice(in: l, now: now))
-        XCTAssertEqual(l.fixedSavingsTotal(now: now), before); XCTAssertEqual(value(l).carry, 0)
     }
     func testNextPeriodHeadsUpUsesKnownEarlyActualSalaryAndQuarterlyRent() {
         var l = ledger(); l.paydayConfirmSince = d("2026-11-10")

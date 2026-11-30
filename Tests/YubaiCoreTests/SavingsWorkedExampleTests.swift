@@ -19,14 +19,15 @@ final class SavingsWorkedExampleTests: XCTestCase {
         return value
     }
     private func assertIdentity(_ value: Ledger, at date: Date? = nil, file: StaticString = #filePath, line: UInt = #line) {
-        let f = Finance.spendableBreakdown(value, now: date ?? now)
+        let funds = Finance.funds(value, now: date ?? now)
+        let f = funds.spendable
         XCTAssertEqual(f.rows.reduce(0) { $0 + $1.amount }, f.available - f.deficit, file: file, line: line)
-        XCTAssertEqual(f.rawR, f.income + f.carry - f.plannedSaving - f.billsRest - f.spent + f.withdrawal - f.balanceGap, file: file, line: line)
+        XCTAssertEqual(f.rawR, funds.cash - funds.debt - funds.fixedSavingsTotal - funds.goals - f.plannedSaving - f.billsRest, file: file, line: line)
     }
     func testWorkedExerciseMatchesBoardWithoutAnnualReserve() {
         let value = ledger(), formula = Finance.spendableBreakdown(value, now: now)
         XCTAssertEqual(formula.income, 801_000); XCTAssertEqual(formula.plannedSaving, 200_000)
-        XCTAssertEqual(formula.billsRest, 331_000); XCTAssertEqual(formula.rows.map(\.kind), [.income, .saving, .bills, .spent])
+        XCTAssertEqual(formula.billsRest, 331_000); XCTAssertEqual(formula.rows.map(\.kind), [.balance, .savings, .saving, .bills])
         XCTAssertEqual(formula.spent, 83_600); XCTAssertEqual(formula.available, 186_400)
         assertIdentity(value)
     }
@@ -36,9 +37,9 @@ final class SavingsWorkedExampleTests: XCTestCase {
         XCTAssertEqual(f.available, 0); XCTAssertEqual(f.deficit, 13_600); XCTAssertEqual(f.headlineTitle, "超支")
         XCTAssertEqual(f.rows.first { $0.kind == .saving }?.amount, -200_000); assertIdentity(value)
     }
-    func testIncomeSourceResolvesTheActualPostedEntry() {
+    func testBalanceSourceResolvesTheCashAccount() {
         let value = ledger(), formula = Finance.spendableBreakdown(value, now: now)
-        XCTAssertEqual(formula.rows.first?.entryIDs, [value.entries[0].id]); XCTAssertEqual(formula.income, 801_000)
+        XCTAssertEqual(formula.rows.first?.accountIDs, [value.accounts[0].id]); XCTAssertEqual(formula.income, 801_000)
     }
     private func preparedExercise(_ ledger: Ledger, at now: Date) -> SpendableBreakdown { Finance.spendableBreakdown(ledger, now: now) }
     func testPreparedExerciseRefreshesAfterSalaryEditAndSavingsTransfer() throws {
@@ -55,8 +56,8 @@ final class SavingsWorkedExampleTests: XCTestCase {
         let future = Entry(date: posting, amount: 1234, accountID: value.accounts[0].id, title: "晚饭", category: "餐饮")
         value.entries.append(future)
         let before = preparedExercise(value, at: now), after = preparedExercise(value, at: posting)
-        XCTAssertFalse(before.rows.first { $0.kind == .spent }!.entryIDs.contains(future.id))
-        XCTAssertTrue(after.rows.first { $0.kind == .spent }!.entryIDs.contains(future.id))
+        XCTAssertEqual(before.spent, 83_600)
+        XCTAssertEqual(after.spent, 84_834)
         XCTAssertEqual(after.available, before.available - 1234)
         let unknown = Finance.spendableBreakdown(Ledger(), now: now)
         XCTAssertEqual(unknown.state, .spentFallback); XCTAssertNil(unknown.waterBar); XCTAssertFalse(unknown.offersFormula)
@@ -65,15 +66,15 @@ final class SavingsWorkedExampleTests: XCTestCase {
         var value = ledger(); value.entries[0].title = "收入"; value.entries[0].category = "其他收入"
         value.entries[0].planID = nil; value.entries[0].occurrence = nil
         let formula = Finance.spendableBreakdown(value, now: now)
-        XCTAssertEqual(formula.rows.first?.entryIDs, [value.entries[0].id]); XCTAssertTrue(formula.interval.contains(value.entries[0].date)); assertIdentity(value)
+        XCTAssertEqual(formula.rows.first?.accountIDs, [value.accounts[0].id]); XCTAssertTrue(formula.interval.contains(value.entries[0].date)); assertIdentity(value)
     }
-    func testWorkedExerciseIgnoresAnchorsProtectedBalancesAndTransfers() throws {
+    func testFormulaIncludesAnchorsDebtGoalsAndUnclassifiedInflows() throws {
         var value = ledger(); let before = Finance.spendableBreakdown(value, now: now)
         value.accounts.append(Account(name: "另一张卡", balance: 80_000, at: now))
         value.accounts.append(Account(name: "信用卡", kind: .credit, balance: -5000, at: now))
         value.goals = [Goal(title: "旧目标", target: 20_000, reserved: 10_000)]
         value.entries.append(Entry(date: now, amount: 1234, nature: .unknownIn, accountID: value.accounts[0].id, title: "进账"))
-        XCTAssertEqual(Finance.spendableBreakdown(value, now: now), before)
+        XCTAssertEqual(Finance.spendableBreakdown(value, now: now).rawR, before.rawR + 66_234)
         try Reserve.transfer(.take, amount: 50_000, in: &value, now: now); assertIdentity(value)
         try Reserve.transfer(.putBack, amount: 20_000, in: &value, now: now); assertIdentity(value)
     }
@@ -138,7 +139,7 @@ final class SavingsWorkedExampleTests: XCTestCase {
         Savings.closeCycles(&value, now: d("2026-12-10 12:00"))
         XCTAssertEqual(value.savingHistory.last?.saved, 50_000)
         // The 3,310.00 bill is still unpaid when this period closes.
-        XCTAssertEqual(value.fixedSavingsTotal(now: d("2026-12-10 12:00")), 686_400)
+        XCTAssertEqual(value.fixedSavingsTotal(now: d("2026-12-10 12:00")), 50_000)
         let once = value; Savings.closeCycles(&value, now: d("2026-12-11")); XCTAssertEqual(value, once)
         assertIdentity(value, at: d("2026-12-11"))
     }
@@ -291,7 +292,7 @@ final class SavingsWorkedExampleTests: XCTestCase {
         Savings.closeCycles(&value, now: end)
         let oldLines = Reserve.overview(value, now: end).lines.filter { $0.date < d("2026-12-10") }
         XCTAssertEqual(oldLines.reduce(0) { $0 + $1.amount }, -250_000)
-        XCTAssertEqual(value.fixedSavingsTotal(now: end), 686_400)
+        XCTAssertEqual(value.fixedSavingsTotal(now: end), 50_000)
     }
     func testNewAnswerAlsoSuppressesLegacyPaybackOffers() throws {
         var value = ledger(); try Reserve.transfer(.take, amount: 50_000, in: &value, now: now)

@@ -86,7 +86,6 @@ import YubaiDesignSystem
     let reserveSlot = TimedSlot<ReserveOverview>()
     let paydaySlot = TimedSlot<Payday.Due?>()
     let gapSlot = TimedSlot<Reconciliation.Gap?>()
-    let leftoverSlot = TimedSlot<CycleSaving?>()
     let overspendSlot = TimedSlot<Overspend.Options?>()
     var timeRevision = 0
     var snoozeRevision = 0
@@ -197,7 +196,7 @@ import YubaiDesignSystem
             formulaSlot.prime(at: preparedDerived.at, preparedDerived.formula)
         } else { formulaSlot.clear() }
         reserveSlot.clear(); paydaySlot.clear(); gapSlot.clear()
-        leftoverSlot.clear(); overspendSlot.clear(); homeTasksSlot.clear(); butlerSavedSlot.clear()
+        overspendSlot.clear(); homeTasksSlot.clear(); butlerSavedSlot.clear()
         homeHeroSlot.clear(); homeSavingSlot.clear(); dailyReceiptSlot.clear(); salaryPromptSlot.clear()
         timeRevision &+= 1
         derivedRevision &+= 1

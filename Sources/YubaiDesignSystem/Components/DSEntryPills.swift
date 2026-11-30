@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct DSEntryPills: View {
-    public enum Exception: String, CaseIterable { case none = "", reserve = "走机动余钱", reimburse = "待报销", split = "待 AA" }
+    public enum Exception: String, CaseIterable { case none = "", reserve = "从存着出", reimburse = "待报销", split = "待 AA" }
     public let account: String
     public var day = "今天"
     public var calendarOpen = false

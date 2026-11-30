@@ -111,7 +111,8 @@ public struct EntryRecovery: Equatable, Sendable {
         receipt.recordedAt = now
         receipt.relatedEntryID = original.id
         receipt.recoveryParticipantID = participantID
-        receipt.recoveryIntoReserve = original.date < Finance.cycle(in: ledger, now: now).start
+        // Keep the explicit marker so older receipts can still follow their stored routing.
+        receipt.recoveryIntoReserve = false
         // Reports already show the original's personal share. The cash entry
         // still credits the receiving account and reverses the full hold.
         if status.kind == .split, original.personalExpense != nil { receipt.personalExpense = 0 }
