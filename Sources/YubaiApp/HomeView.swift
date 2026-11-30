@@ -225,9 +225,9 @@ private struct HomePage: View {
                 .accessibilityIdentifier("entriesSearchTotal")
                 .homeRow()
         }
-        if preset == nil && ledger.entries.isEmpty {
+        if preset == nil && ledger.activeEntries.isEmpty {
             // An empty ledger: the count and one way in. Gone with the first entry.
-            DSDayHeader(title: "0 笔", total: "").homeRow()
+            DSDayHeader(title: "0 笔", total: "").accessibilityAddTraits(.isHeader).homeRow()
             DSButton("导入账单", kind: .secondary, action: openImport)
                 .accessibilityIdentifier("homeImportBills")
                 .padding(.top, DS.Space.s8)
