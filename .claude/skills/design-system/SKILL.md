@@ -77,9 +77,6 @@ DSHero(amount: String, daily: String, remainingDays: Int, days: [DSHero.Day],
        budgets: [DSBudget], onAmount: () -> Void = {})
 DSTabBar(selection: Binding<DSTabBar.Tab>, onEntry: () -> Void)
 DSAskBar(onAsk: () -> Void = {})
-DSEntryPills(account: String, day: String = "今天", calendarOpen: Bool = false,
-             repeats: Binding<Bool>, exception: Binding<DSEntryPills.Exception>, repeatDay: Int,
-             onAccount: () -> Void = {}, onCalendar: () -> Void = {})
 DSCategoryPicker(categories: [DSCategoryPicker.Category], subcategories: [String],
                  selectedID: Binding<String>, selectedSubcategory: Binding<String?>,
                  onAll: () -> Void = {}, onAdd: () -> Void = {})
@@ -90,7 +87,9 @@ DSFloatingCard(name: String, amount: String, impact: String, metadata: String,
                onMore: () -> Void = {}, onDone: () -> Void = {}, onEdit: () -> Void = {},
                onRecategorize: () -> Void = {}, onDuplicate: () -> Void = {}, onDelete: () -> Void = {})
 DSSheet(title: String) { Content() }
-DSSegmented(options: [String], selection: Binding<String>)
+DSSegmented(choices: [(Value, String)], selection: Binding<Value>, width: CGFloat? = HomeSpec.segmentedWidth,
+            identifier: ((Value) -> String)? = nil, compact: Bool = false) // 填满一行传 width: nil
+DSSegmented(options: [String], selection: Binding<String>, width:, identifierPrefix:, compact:) // 值就是标签
 DSButton(_ title: String, kind: DSButton.Kind = .primary, enabled: Bool = true,
          action: @escaping () -> Void) // .primary / .secondary / .text
 DSAlertCard(title: String, detail: String, value: String, tone: DSAlertCard.Tone = .warning,
@@ -100,7 +99,7 @@ DSSubCalendar(days: [DSSubCalendar.Day], leadingEmptyDays: Int = 0, onSelect: (I
 DSSwitch(title: String, isOn: Binding<Bool>)
 ```
 
-`DSAccordion.Item(id:icon:title:subitems:)`；`expandedID` 只存一个 ID。`DSHero.Day(id:height:state:)` 的 state 为 `.past/.warning/.today/.future`。`DSCategoryPicker.Category(id:name:icon:suggested:)` 最后一项是「全部」。`DSDonut.Slice(id:name:value:amount:)` 按 value 降序，全景取前五类，其余并成一组「其他」。`DSSubCalendar.Day(number:brand:color:)` 的品牌色是调用者数据，不进入通用 palette。
+记一笔胶囊只有一份实现：App 层 `EntrySheetView.swift` 的 `EntryPill` / `EntryFlagPill`，gallery 直接展示它们。分段在辅助功能字号下、有标签超过 3 个字时竖排换行，不缩字。`DSAccordion.Item(id:icon:title:subitems:)`；`expandedID` 只存一个 ID。`DSHero.Day(id:height:state:)` 的 state 为 `.past/.warning/.today/.future`。`DSCategoryPicker.Category(id:name:icon:suggested:)` 最后一项是「全部」。`DSDonut.Slice(id:name:value:amount:)` 按 value 降序，全景取前五类，其余并成一组「其他」。`DSSubCalendar.Day(number:brand:color:)` 的品牌色是调用者数据，不进入通用 palette。
 
 `DSFloatingCard` 自带 scrim，放在稳定页面的 ZStack 上层。菜单最后一项为「删除」，由业务接确认与删除逻辑。Sheet 必须通过稳定页面的 `.dsSheet(isPresented:content:)` 呈现，内部放 `DSSheet`；原生 presentation 管理弹簧、拖动与 grabber，不把 presenter 放进 ForEach/列表行。内容测量决定 detent，不写固定空白高度。
 
