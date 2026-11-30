@@ -61,7 +61,7 @@ public struct DSIconView: View {
             }
             .accessibilityHidden(true)
     }
-    public init(icon: DS.Icon, size: CGFloat, color: Color? = nil) {
+    nonisolated public init(icon: DS.Icon, size: CGFloat, color: Color? = nil) {
         self.icon = icon
         self.size = size
         self.color = color
