@@ -58,8 +58,8 @@ final class BillEditingStoreTests: XCTestCase {
         let store = try store(book().ledger)
         XCTAssertTrue(store.update("先攒", entryMotion: false, showToast: false) { $0.savingRule = .fixed(100_000) })
         XCTAssertEqual(store.undoLabel, "先攒")
-        // Changing the main currency is not undoable; 撤销 afterwards must not roll it back with the saving.
-        XCTAssertTrue(store.update("主币种", recordUndo: false, entryMotion: false, showToast: false) { $0.preferences.hideAmounts = true })
+        // This write is not undoable; 撤销 afterwards must not roll it back with the saving.
+        XCTAssertTrue(store.update("隐藏金额", recordUndo: false, entryMotion: false, showToast: false) { $0.preferences.hideAmounts = true })
         XCTAssertNil(store.undoLabel)
         store.undo()
         XCTAssertTrue(store.current.preferences.hideAmounts)
@@ -242,7 +242,7 @@ final class BillEditingStoreTests: XCTestCase {
         book.ledger.entries = [lunch]
         let store = try store(book.ledger)
         store.billMenu = BillMenuRequest(entryID: lunch.id, frame: .zero, icon: .catFood, name: "午饭", amount: "−12.00",
-                                         detail: nil, detailAmount: nil, amountColor: DS.Color.ink)
+                                         detail: nil, amountColor: DS.Color.ink)
         XCTAssertTrue(store.update("删除", recordUndo: false) { try EntryRecovery.delete(lunch.id, from: &$0, now: self.now) })
         XCTAssertNil(store.billMenu)
     }

@@ -13,10 +13,8 @@ enum EntrySpec {
     static let bodyBottom: CGFloat = 18 // SPEC §2
     static let gap: CGFloat = 6 // SPEC §§3–4
     static let amountHeight: CGFloat = 64 // SPEC §3
-    static let currencyHeight: CGFloat = 30 // SPEC §3
     static let compactPadding: CGFloat = 10 // SPEC §§3, 5, 7
-    static let currencyGap: CGFloat = 3 // SPEC §3
-    static let currencyChevron: CGFloat = 11 // SPEC §3
+    static let pillChevron: CGFloat = 11 // SPEC §3
     static let caretWidth: CGFloat = 2 // SPEC §3
     static let caretHeight: CGFloat = 40 // SPEC §3
     static let caretOpacity = 0.6 // SPEC §3
@@ -72,9 +70,7 @@ enum EntrySpec {
     static let fixtureMoveAmount = "2000.00" // canvas Entry.dc.html: transfer specimen
     static let fixtureReserveAmount = "6999.00" // canvas Entry.dc.html: reserve expense specimen
     static let fixtureMonthlyAmount = "58.00" // canvas Entry.dc.html: recurring expense specimen
-    static let fixtureJPYAmount = "3280" // canvas Entry.dc.html: foreign expense specimen
-    static let fixtureLongJPYAmount = "1234567.89" // SPEC §12, long JPY flow fixture
-    static let fixtureJPYRate = "0.0475" // canvas Entry.dc.html: exchange rate
+    static let fixtureLongAmount = "1234567.89" // SPEC §12, long amount flow fixture
     #endif
     static let trayHeight: CGFloat = 270 // canvas Entry.dc.html: keypad tray including bottom inset
     static let keypadGridHeight: CGFloat = 224 // canvas Entry.dc.html: keypad grid and top padding
@@ -85,17 +81,6 @@ enum EntrySpec {
     static let categoryColumns = 5 // SPEC §8
     static let categorySecondaryGap: CGFloat = 14 // SPEC §8
     static let backspaceIcon: CGFloat = 24 // SPEC §7
-    // design-v2 canvas Main.dc.html 币种弹出列表 / 汇率弹层 / Extra.dc.html 填汇率
-    static let currencyListWidth: CGFloat = 248
-    static let currencySymbolColumn: CGFloat = 40
-    /// The rate card at its tallest (field, source line, 用同步的: three 44 pt rows) must fit under the ≈ line,
-    /// else it opens above.
-    static let rateCardMinHeight: CGFloat = DS.Size.tapMin * 3
-    static let ratePopoverWidth: CGFloat = 280
-    static let rateField = DS.TextStyle(size: 18, lineHeight: 24, weight: .semibold, tracking: 0, family: .text, relativeTo: .body, monospacedDigit: true)
-    static let rateFillInset: CGFloat = 10
-    static let rateFillHeight: CGFloat = 22
-    static let rateCaret: CGFloat = 22
     static let iconColumns = 6 // Main.dc.html S-CatEdit icon grid: repeat(6, 1fr)
     static let popoverSpace = "entryPopover" // coordinate space shared by the pills and their pop-out list
     static let dragMinimum: CGFloat = 6 // design-v2 Spec-Gestures: 竖向位移 > 6 才接管
@@ -109,7 +94,6 @@ enum EntrySpec {
     static let thumbInset: CGFloat = 4 // Spec-Redlines 下划线距底 4
     static let amountTop: CGFloat = 2 // Spec-Redlines 金额行距标签 2
     static let amountRow: CGFloat = 56 // Spec-Redlines 金额行行高 56
-    static let currencyInset: CGFloat = 10 // Spec-Redlines 币种胶囊左 10
     static let purposeHeight: CGFloat = 32 // Spec-Redlines 用途按钮 32 高
     static let purposeIcon: CGFloat = 15 // Main.dc.html 用途 edit icon 15
     static let categoryTop: CGFloat = 10 // Spec-Redlines 分类行距用途 10

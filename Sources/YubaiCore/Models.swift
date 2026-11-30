@@ -24,11 +24,18 @@ public enum Money {
         guard abs(cents) <= limit, allowNegative || cents >= 0 else { throw YubaiError.invalid("金额超出范围或不能为负数。") }
         return cents
     }
+    /// 「¥1,234.56」, or with `currency: false` 「1,234.56」; negative 「-¥12.00」 / 「-12.00」.
     public static func text(_ cents: Int64, currency: Bool = true) -> String {
+        (currency ? withSymbol : plain).string(from: NSDecimalNumber(decimal: Decimal(cents) / 100)) ?? "0.00"
+    }
+    // Made once: lists format an amount per row. Formatting is thread-safe.
+    nonisolated(unsafe) private static let withSymbol = formatter(.currency)
+    nonisolated(unsafe) private static let plain = formatter(.decimal)
+    private static func formatter(_ style: NumberFormatter.Style) -> NumberFormatter {
         let f = NumberFormatter(); f.locale = Locale(identifier: "zh_CN")
-        f.numberStyle = currency ? .currency : .decimal; f.currencySymbol = "¥"
-        f.minimumFractionDigits = 2; f.maximumFractionDigits = 2
-        return f.string(from: NSDecimalNumber(decimal: Decimal(cents) / 100)) ?? "0.00"
+        f.numberStyle = style; f.currencySymbol = "¥"
+        f.minimumFractionDigits = 2; f.maximumFractionDigits = 2; f.roundingMode = .halfUp
+        return f
     }
     public static func input(_ cents: Int64) -> String { NSDecimalNumber(decimal: Decimal(cents) / 100).stringValue }
     /// Ungrouped text with exactly two decimal places for editable amounts.
@@ -148,10 +155,6 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
     public var recoveryParticipantID: UUID?
     public var recoveryIntoReserve: Bool?
     public var countsFromCycleStart: Date? { didSet { if nature != .income { countsFromCycleStart = nil } } }
-    public var originalCurrency: BillCurrency?
-    public var originalAmount: Int64?
-    /// Frozen when recorded; later syncs never change it.
-    public var exchangeRate: EntryRate?
     public var spreadFrom: Date?
     public var isUnitemized: Bool { spreadFrom != nil }
     public var accountID: UUID; public var otherAccountID: UUID?
@@ -175,7 +178,7 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
         self.intoFixedSavings = (nature == .income || nature == .transfer) && intoFixedSavings
         self.fromReserve = nature == .expense && fromReserve
     }
-    private enum CodingKeys: String, CodingKey { case fromReserve, spreadFrom, intoFixedSavings, pendingRecovery, recoveryParticipants, recoveryParticipantID, recoveryIntoReserve, countsFromCycleStart, originalCurrency, originalAmount, exchangeRate, partID, id, date, amount, recordedAt, nature, accountID, otherAccountID, title, category, note, purpose, subcategory, subcategoryUserEdited, source, externalID, batchID, sourceIdentity, quickCapture, sourceRow, fingerprint, userEdited, deletedAt, relatedEntryID, planID, occurrence, rentID, rentPeriod, attachmentID, classificationReason, otherDate, mergedIntoID, personalExpense }
+    private enum CodingKeys: String, CodingKey { case fromReserve, spreadFrom, intoFixedSavings, pendingRecovery, recoveryParticipants, recoveryParticipantID, recoveryIntoReserve, countsFromCycleStart, partID, id, date, amount, recordedAt, nature, accountID, otherAccountID, title, category, note, purpose, subcategory, subcategoryUserEdited, source, externalID, batchID, sourceIdentity, quickCapture, sourceRow, fingerprint, userEdited, deletedAt, relatedEntryID, planID, occurrence, rentID, rentPeriod, attachmentID, classificationReason, otherDate, mergedIntoID, personalExpense }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
@@ -192,9 +195,6 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
         recoveryParticipantID = try c.decodeIfPresent(UUID.self, forKey: .recoveryParticipantID)
         recoveryIntoReserve = try c.decodeIfPresent(Bool.self, forKey: .recoveryIntoReserve)
         countsFromCycleStart = nature == .income ? try c.decodeIfPresent(Date.self, forKey: .countsFromCycleStart) : nil
-        originalCurrency = try c.decodeIfPresent(BillCurrency.self, forKey: .originalCurrency)
-        originalAmount = try c.decodeIfPresent(Int64.self, forKey: .originalAmount)
-        exchangeRate = try? c.decodeIfPresent(EntryRate.self, forKey: .exchangeRate)
         spreadFrom = try c.decodeIfPresent(Date.self, forKey: .spreadFrom)
         accountID = try c.decode(UUID.self, forKey: .accountID)
         otherAccountID = try c.decodeIfPresent(UUID.self, forKey: .otherAccountID)
@@ -259,9 +259,6 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(recoveryParticipantID, forKey: .recoveryParticipantID)
         try c.encodeIfPresent(recoveryIntoReserve, forKey: .recoveryIntoReserve)
         try c.encodeIfPresent(countsFromCycleStart, forKey: .countsFromCycleStart)
-        try c.encodeIfPresent(originalCurrency, forKey: .originalCurrency)
-        try c.encodeIfPresent(originalAmount, forKey: .originalAmount)
-        try c.encodeIfPresent(exchangeRate, forKey: .exchangeRate)
     }
     public func delta(for account: UUID) -> Int64 {
         if accountID == account { return nature.inflow ? amount : -amount }
@@ -282,8 +279,9 @@ public enum Frequency: String, Codable, CaseIterable, Identifiable, Sendable {
 public struct Plan: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID(); public var title: String; public var amount: Int64; public var dueDate: Date
     public var frequency: Frequency
-    /// Amount is in this currency; entries and all finance totals remain CNY.
-    public var currency: BillCurrency = .cny
+    /// Currency code an older build stored for a foreign-currency plan; read once so the ledger can
+    /// convert `amount` to CNY (`Ledger.convertLegacyCurrencyPlans`), never written.
+    var legacyCurrency = OutsideEquality<String>()
     public var yearlyReserveSince: Date?
     public var inflow: Bool { didSet { if !inflow { intoFixedSavings = false } } }
     public var accountID: UUID?
@@ -320,7 +318,7 @@ public struct Plan: Codable, Identifiable, Equatable, Sendable {
         id = try c.decode(UUID.self, forKey: .id); title = try c.decode(String.self, forKey: .title)
         amount = try c.decode(Int64.self, forKey: .amount); dueDate = try c.decode(Date.self, forKey: .dueDate)
         frequency = try c.decodeIfPresent(Frequency.self, forKey: .frequency) ?? .once; inflow = try c.decode(Bool.self, forKey: .inflow)
-        currency = try c.decodeIfPresent(BillCurrency.self, forKey: .currency) ?? .cny
+        legacyCurrency.value = (try? c.decodeIfPresent(String.self, forKey: .currency)).flatMap { $0 == "CNY" ? nil : $0 }
         yearlyReserveSince = try c.decodeIfPresent(Date.self, forKey: .yearlyReserveSince) ?? (frequency == .yearly ? Dates.day(Dates.now) : nil)
         accountID = try c.decodeIfPresent(UUID.self, forKey: .accountID)
         otherAccountID = try c.decodeIfPresent(UUID.self, forKey: .otherAccountID)
@@ -346,7 +344,6 @@ public struct Plan: Codable, Identifiable, Equatable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id); try c.encode(title, forKey: .title); try c.encode(amount, forKey: .amount)
         try c.encode(dueDate, forKey: .dueDate); try c.encode(frequency, forKey: .frequency); try c.encode(inflow, forKey: .inflow)
-        if currency != .cny { try c.encode(currency, forKey: .currency) }
         try c.encodeIfPresent(yearlyReserveSince, forKey: .yearlyReserveSince)
         try c.encodeIfPresent(accountID, forKey: .accountID); try c.encodeIfPresent(otherAccountID, forKey: .otherAccountID); try c.encode(category, forKey: .category); try c.encode(nature, forKey: .nature)
         try c.encode(intoFixedSavings, forKey: .intoFixedSavings); try c.encode(active, forKey: .active)
@@ -589,6 +586,12 @@ struct OutsideEquality<Value: Sendable>: Equatable, Sendable {
     static func == (lhs: Self, rhs: Self) -> Bool { true }
 }
 
+/// A fixed rate an older build kept in preferences (`billExchangeRates`).
+private struct LegacyPlanRate: Decodable {
+    var currency: String
+    var cnyPerUnit: Decimal
+}
+
 public struct Preferences: Codable, Equatable, Sendable {
     // Legacy funds preferences: retained for archive compatibility, ignored by Finance.
     public var horizonDays = 90; public var emergencyReserve: Int64 = 0
@@ -598,19 +601,12 @@ public struct Preferences: Codable, Equatable, Sendable {
     /// Optional DeepSeek assistance; default off. Requires `DEEPSEEK_API_KEY` for now.
     public var cloudAIEnabled = false
     public var weeklyLetterPush = false
-    public var billExchangeRates: [ManualExchangeRate]?
-    public var lastBillCurrency: BillCurrency?
-    /// Nil means CNY. Display only; the ledger stays in CNY.
-    public var mainCurrency: BillCurrency?
-    /// Nil means on.
-    public var autoRateSync: Bool?
     /// Nil, including an old ledger, means enabled.
     public var yearlyBillsSetAside: Bool?
     public var quickCapture = QuickCapturePreferences()
-    /// What an older build stored as synced rates in the ledger; decoded only, so the next save drops it.
-    /// Never part of equality: a ledger read from an old file equals the same ledger written by this build.
-    public var legacySyncedRates: SyncedExchangeRates? { legacyRates.value }
-    var legacyRates = OutsideEquality<SyncedExchangeRates>()
+    /// CNY per unit of each currency an older build had a fixed rate for; read once to convert
+    /// foreign-currency plans, never written, never part of equality.
+    var legacyPlanRates = OutsideEquality<[String: Decimal]>()
     public var categoryOrder: [String] = Category.defaults.filter { !$0.system }.map(\.name)
     public var onboardingComplete = false
     public var profileColdStartDone = false
@@ -635,7 +631,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case billExchangeRates, lastBillCurrency, mainCurrency, syncedRates, autoRateSync, yearlyBillsSetAside, butlerSuggestionsEnabled, cloudShare
+        case billExchangeRates, yearlyBillsSetAside, butlerSuggestionsEnabled, cloudShare
         case paydayWeekendShift, cycleStartDay, assistantTone, weeklyReviewTime
         case weeklyAutoBackup, aiImportClassificationDisabled, aiAnswersDisabled, aiWeeklyReviewDisabled, aiReceiptRecognitionDisabled
         case horizonDays, emergencyReserve, dailyLiving, hideAmounts, lockEnabled
@@ -659,12 +655,10 @@ public struct Preferences: Codable, Equatable, Sendable {
         let wasEnabled = try legacy.decodeIfPresent(Bool.self, forKey: .localAIEnabled) ?? true
         cloudAIEnabled = (try values.decodeIfPresent(Bool.self, forKey: .cloudAIEnabled) ?? false) && wasEnabled
         weeklyLetterPush = try values.decodeIfPresent(Bool.self, forKey: .weeklyLetterPush) ?? false
-        billExchangeRates = try values.decodeIfPresent([ManualExchangeRate].self, forKey: .billExchangeRates)
-        lastBillCurrency = try values.decodeIfPresent(BillCurrency.self, forKey: .lastBillCurrency)
-        mainCurrency = try? values.decodeIfPresent(BillCurrency.self, forKey: .mainCurrency)
-        // syncedRates (older builds) is device-local now: read once for the device to adopt, never written.
-        legacyRates.value = try? values.decodeIfPresent(SyncedExchangeRates.self, forKey: .syncedRates)
-        autoRateSync = try? values.decodeIfPresent(Bool.self, forKey: .autoRateSync)
+        legacyPlanRates.value = (try? values.decodeIfPresent([LegacyPlanRate].self, forKey: .billExchangeRates))?
+            .reduce(into: [String: Decimal]()) { table, rate in
+                if !rate.cnyPerUnit.isNaN, rate.cnyPerUnit > 0, rate.cnyPerUnit <= 100_000 { table[rate.currency] = rate.cnyPerUnit }
+            }
         yearlyBillsSetAside = try values.decodeIfPresent(Bool.self, forKey: .yearlyBillsSetAside)
         categoryOrder = try values.decodeIfPresent([String].self, forKey: .categoryOrder) ?? categoryOrder
         quickCapture = try values.decodeIfPresent(QuickCapturePreferences.self, forKey: .quickCapture) ?? QuickCapturePreferences()
@@ -690,10 +684,6 @@ public struct Preferences: Codable, Equatable, Sendable {
         try c.encode(lockEnabled, forKey: .lockEnabled); try c.encode(appearance, forKey: .appearance)
         try c.encode(purchaseValues, forKey: .purchaseValues); try c.encode(colorTheme, forKey: .colorTheme)
         try c.encode(cloudAIEnabled, forKey: .cloudAIEnabled); try c.encode(weeklyLetterPush, forKey: .weeklyLetterPush)
-        try c.encodeIfPresent(billExchangeRates, forKey: .billExchangeRates)
-        try c.encodeIfPresent(lastBillCurrency, forKey: .lastBillCurrency)
-        try c.encodeIfPresent(mainCurrency, forKey: .mainCurrency)
-        if autoRateSync == false { try c.encode(false, forKey: .autoRateSync) }
         try c.encodeIfPresent(yearlyBillsSetAside, forKey: .yearlyBillsSetAside)
         try c.encode(quickCapture, forKey: .quickCapture); try c.encode(categoryOrder, forKey: .categoryOrder)
         try c.encode(onboardingComplete, forKey: .onboardingComplete); try c.encode(profileColdStartDone, forKey: .profileColdStartDone)
@@ -1111,6 +1101,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         CategoryMigration.upgradeKeywords(to: &self)
         manualNotesMerged = try c.decodeIfPresent(Bool.self, forKey: .manualNotesMerged) ?? false
         ManualNoteMigration.apply(to: &self)
+        convertLegacyCurrencyPlans()
         schema = 4
     }
     public func encode(to encoder: Encoder) throws {
@@ -1248,7 +1239,6 @@ public struct Ledger: Codable, Equatable, Sendable {
         guard Set(cards.map(\.id)).count == cards.count, Set(wishlist.map(\.id)).count == wishlist.count,
               Set(pendingChanges.map(\.id)).count == pendingChanges.count,
               Set(mutedTopics).count == mutedTopics.count else { throw YubaiError.invalid("画像、卡片或修改包含重复标识。") }
-        try FixedFlows.validateCurrencies(in: self)
         let ids = Set(accounts.map(\.id)); let categoryNames = categories.map(\.id)
         func dateValid(_ value: Date) -> Bool { (-2_208_988_800...7_258_118_400).contains(value.timeIntervalSince1970) }
         guard butlerSavings.count <= 10_000, butlerAnswers.count <= 20_000,
@@ -1262,7 +1252,7 @@ public struct Ledger: Codable, Equatable, Sendable {
                   record.undoneAt.map({ $0 >= record.date }) ?? true,
                   record.waitedHours.map({ $0 >= 0 }) ?? true else { throw YubaiError.invalid("省下的钱或管家记录无效。") }
             if let plan = record.plan {
-                guard (plan.currency != .cny || plan.amount == record.amount), !plan.title.isEmpty, plan.nature == .expense, !plan.inflow,
+                guard plan.amount == record.amount, !plan.title.isEmpty, plan.nature == .expense, !plan.inflow,
                       plan.frequency != .once, record.cadence == .from(plan.frequency), dateValid(plan.dueDate),
                       plan.endDate.map(dateValid) ?? true, plan.installments.map({ $0 > 0 }) ?? true
                 else { throw YubaiError.invalid("省下的钱或管家记录无效。") }
@@ -1330,8 +1320,6 @@ public struct Ledger: Codable, Equatable, Sendable {
                   dateValid(e.date), e.recordedAt.map(dateValid) ?? true, e.otherDate.map(dateValid) ?? true,
                   e.occurrence.map(dateValid) ?? true, e.rentPeriod.map(dateValid) ?? true,
                   e.countsFromCycleStart.map(dateValid) ?? true,
-                  e.originalAmount.map({ (1...Money.limit).contains($0) }) ?? true,
-                  e.exchangeRate.map({ $0.isValid && e.originalCurrency != nil }) ?? true,
                   e.spreadFrom.map({ dateValid($0) && Dates.day($0) <= Dates.day(e.date) }) ?? true,
                   e.subcategory.map({ !$0.isEmpty && $0.count <= 200 && !$0.contains("/") }) ?? true,
                   (e.purpose?.count ?? 0) <= 4000 else { throw YubaiError.invalid("交易金额、日期或账户无效。") }
@@ -1446,5 +1434,64 @@ private extension Ledger {
                   w.followUpAnsweredAt.map(date) ?? true, w.coolUntil.map(date) ?? true, w.droppedAt.map(date) ?? true,
                   (w.followUpAnswer?.count ?? 0) <= 4000 else { throw YubaiError.invalid("心愿记录无效。") }
         }
+    }
+}
+
+extension Ledger {
+    /// Yubai records CNY only. A plan an older build kept in another currency is converted once, on
+    /// read, at the fixed rate that build required for it, and becomes estimated (unless it records
+    /// itself): what it really cost in CNY moved with the rate, so the latest payment stands in for
+    /// the amount. Every stored copy of a plan converts the same way: undo snapshots of imports and
+    /// changes waiting for approval included. Snapshots inside savings records already carry the CNY quote.
+    mutating func convertLegacyCurrencyPlans() {
+        let rates = preferences.legacyPlanRates.value ?? [:]
+        preferences.legacyPlanRates.value = nil
+        func converted(_ plan: Plan) -> Plan {
+            guard let code = plan.legacyCurrency.value else { return plan }
+            var plan = plan
+            plan.legacyCurrency.value = nil
+            if !plan.autoPay { plan.estimated = true }
+            guard let rate = rates[code] else { return plan }
+            var value = Decimal(plan.amount) * rate, rounded = Decimal()
+            NSDecimalRound(&rounded, &value, 0, .plain)
+            plan.amount = min(Money.limit, max(1, NSDecimalNumber(decimal: rounded).int64Value))
+            return plan
+        }
+        func converted(_ change: ChangeSet) -> ChangeSet {
+            var change = change
+            change.items = change.items.map {
+                switch $0 {
+                case .addPlan(let plan): .addPlan(converted(plan))
+                case .updatePlan(let plan): .updatePlan(converted(plan))
+                default: $0
+                }
+            }
+            return change
+        }
+        if plans.contains(where: { $0.legacyCurrency.value != nil }) {
+            let next = plans.map(converted)
+            // Converted amounts can add up past the safe total the unconverted ones stayed under:
+            // then they keep their numbers, so the ledger still opens.
+            let total = next.reduce(Decimal(0)) { $0 + Decimal($1.amount) }
+            plans = total <= Decimal(Money.limit) ? next : zip(plans, next).map { old, new in
+                var plan = new; plan.amount = old.amount; return plan
+            }
+        }
+        for i in stoppedSubscriptions.indices where stoppedSubscriptions[i].plan.legacyCurrency.value != nil {
+            stoppedSubscriptions[i].plan = converted(stoppedSubscriptions[i].plan)
+        }
+        for i in butlerSavings.indices {
+            guard var plan = butlerSavings[i].plan, plan.legacyCurrency.value != nil else { continue }
+            plan.legacyCurrency.value = nil
+            plan.amount = butlerSavings[i].amount
+            butlerSavings[i].plan = plan
+        }
+        for i in imports.indices {
+            if let undo = imports[i].undo?.plans, undo.contains(where: { $0.legacyCurrency.value != nil }) {
+                imports[i].undo?.plans = undo.map(converted)
+            }
+            if let organization = imports[i].organization { imports[i].organization?.changeSet = converted(organization.changeSet) }
+        }
+        pendingChanges = pendingChanges.map(converted)
     }
 }

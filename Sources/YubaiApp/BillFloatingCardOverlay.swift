@@ -138,7 +138,7 @@ private struct BillCardContent: View {
         } else { nil }
         BillMenuCard(name: entry.displayTitle, amount: HomeDisplay.billAmount(entry, hidden: hide),
                      impact: effect, metadata: labels, note: entry.note, income: entry.nature.inflow,
-                     foreign: entry.originalCurrency != nil, route: route, recovery: status.map {
+                     route: route, recovery: status.map {
                          AnyView(BillRecoveryCard(status: $0, accounts: ledger.accounts, hidden: hide, receive: receive))
                      }, canRecategorize: entry.canRecategorize, menuInitiallyOpen: menuInitiallyOpen,
                      close: close, edit: edit, recategorize: recategorize, duplicate: duplicate, delete: delete)
@@ -158,17 +158,12 @@ private struct BillCardContent: View {
                 "每月 \($0.monthlyDay ?? Dates.calendar.component(.day, from: $0.dueDate)) 日"
             }
         }
-        var parts: [String?] = [entry.nature.paired ? monthlyDay : label, category.subcategory,
+        let parts: [String?] = [entry.nature.paired ? monthlyDay : label, category.subcategory,
                                day + ((components.hour == 0 && components.minute == 0) ? "" : " " + time), account]
-        if !hide, let currency = entry.originalCurrency, let original = entry.originalAmount, original > 0 {
-            let rate = Decimal(entry.amount) / Decimal(original)
-            parts.append("1 \(currency.rawValue) = " + rate.formatted(.number.precision(.fractionLength(0...4))))
-        }
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
     private func impact(_ status: EntryRecovery?) -> BillImpact {
-        if entry.originalCurrency != nil { return BillImpact(label: "≈ " + HomeDisplay.money(entry.amount, hidden: hide, currency: true)) }
         if status?.kind == .split, let personal = entry.personalExpense {
             return BillImpact(label: "你实际承担", value: money(personal),
                               tail: status.map { $0.people.isEmpty ? "" : "· \($0.people.count + 1) 人" } ?? "")
@@ -206,7 +201,6 @@ private struct BillMenuCard: View {
     let metadata: String
     let note: String
     let income: Bool
-    let foreign: Bool
     let route: (DSFloatingCard.Route, DSFloatingCard.Route)?
     let recovery: AnyView?
     let canRecategorize: Bool
@@ -223,7 +217,7 @@ private struct BillMenuCard: View {
                        showsMenu: menu, onMore: { menu.toggle() }, onDone: close, onEdit: edit,
                        onRecategorize: recategorize, onDuplicate: duplicate, onDelete: delete,
                        amountColor: income ? DS.Color.accentInk : DS.Color.ink, effectValue: impact.value,
-                       effectTail: impact.tail, foreign: foreign, route: route, recovery: recovery,
+                       effectTail: impact.tail, route: route, recovery: recovery,
                        recategorizationEnabled: canRecategorize)
             .onAppear { menu = menuInitiallyOpen }
             .accessibilityElement(children: .contain)

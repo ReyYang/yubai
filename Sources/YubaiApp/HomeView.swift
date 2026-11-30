@@ -2,11 +2,8 @@ import SwiftUI
 import YubaiCore
 
 enum HomeDisplay {
-    /// Every amount on home, overview and settings: in the main currency (display only), CNY by default.
     static func money(_ cents: Int64, hidden: Bool, currency: Bool = false) -> String {
-        let display = DisplayCurrency.current
-        if hidden { return currency ? display.symbol(for: cents) + "••••" : "••••" }
-        return display.text(cents, symbol: currency)
+        hidden ? (currency ? "¥••••" : "••••") : Money.text(cents, currency: currency)
     }
 
     static func signed(_ cents: Int64, hidden: Bool) -> String {
@@ -17,19 +14,7 @@ enum HomeDisplay {
     static func billAmount(_ entry: Entry, hidden: Bool) -> String {
         guard !hidden else { return money(entry.amount, hidden: true) }
         let sign = entry.nature.paired || entry.intoFixedSavings ? "" : entry.nature.inflow ? "+" : "−"
-        // Spec-Currency 首页和列表: the main-currency amount; the original goes on the second line —
-        // unless it was paid in the main currency, then that amount as paid, and no second line.
-        if let currency = entry.originalCurrency, currency == DisplayCurrency.current.currency, let original = entry.originalAmount {
-            return sign + currency.formatted(original)
-        }
         return sign + money(entry.amount, hidden: false)
-    }
-
-    /// The second line of a foreign bill: what was paid, in its own currency (「C$4.25」).
-    static func originalAmount(_ entry: Entry, hidden: Bool) -> String? {
-        guard let currency = entry.originalCurrency, let original = entry.originalAmount,
-              currency != DisplayCurrency.current.currency else { return nil }
-        return currency.amountText(original, hidden: hidden)
     }
 
     static func dsBudget(_ row: HomeBudget, hidden: Bool) -> DSBudget {
@@ -85,8 +70,6 @@ struct HomeView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        // Amounts are formatted through `DisplayCurrency`; reading this redraws home when a new rate lands.
-        let _ = store.moneyDisplay
         HomePage(ledger: store.current, now: store.financialNow, request: request, fixture: HomeFixture.current, scrollRequest: store.rootScrollRequest[.ledger, default: 0],
                  openBudget: { store.tabRouteRequest = .formula },
                  openSettings: { store.tabRouteRequest = .settings },
@@ -277,11 +260,10 @@ private struct HomePage: View {
             : (entry.intoFixedSavings || entry.nature == .investBuy) ? .init(title: "存入", tone: .positive) : nil
         let secondLine = searching
             ? [Dates.monthDay(entry.date), account?.name].compactMap { $0 }.joined(separator: " · ")
-            : entry.originalCurrency != nil || account?.kind == .credit ? account?.name : nil
+            : account?.kind == .credit ? account?.name : nil
         let icon = HomeDisplay.icon(entry, category: ledger.categories.first { $0.name == category && $0.income == entry.nature.categoryIncome },
                                     name: category)
         let amount = HomeDisplay.billAmount(entry, hidden: hide)
-        let detailAmount = HomeDisplay.originalAmount(entry, hidden: hide)
         let amountColor = entry.nature.inflow || entry.intoFixedSavings ? DS.Color.accentInk : DS.Color.ink
         let frames = frames
         return HomeBillButton(onTap: {
@@ -291,10 +273,10 @@ private struct HomePage: View {
             focused = false
             openMenu(BillMenuRequest(entryID: entry.id, frame: frames.frames[entry.id] ?? .zero, icon: icon,
                                      name: entry.displayTitle, amount: amount, detail: secondLine,
-                                     detailAmount: detailAmount, amountColor: amountColor))
+                                     amountColor: amountColor))
         }) {
             DSListRow(icon: icon, name: entry.displayTitle, amount: amount, detail: secondLine, tag: tag, separator: separator,
-                      detailAmount: detailAmount, amountColor: amountColor)
+                      amountColor: amountColor)
                 .contentShape(Rectangle())
         }
             .accessibilityIdentifier("ledgerEntry_" + entry.id.uuidString)

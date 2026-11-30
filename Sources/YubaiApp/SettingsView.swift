@@ -29,10 +29,8 @@ struct SettingsView: View {
                             link(.catAll, "分类", "\(ledger.orderedCategories(income: false).count) 个", id: "openCategories") { store.tabRouteRequest = .categorySettings }
                             link(.acctDebit, "账户", "\(store.accounts.filter { !$0.archived }.count.formatted()) 个", id: "settingsAccounts") { store.tabRouteRequest = .settingsAccounts }
                         }
-                        // Canvas S-Settings: 主币种 and 快速记账 share a group.
                         DSSettingsCard {
-                            link(.exchange, "主币种", SettingsDisplay.mainCurrency(store.preferences), brand: true, first: true, id: "settingsCurrency") { store.tabRouteRequest = .currency }
-                            link(.bolt, "快速记账", "近 7 天 \(store.quickCaptureStats.recent.formatted()) 笔", brand: true, id: "openQuickCapture") { store.tabRouteRequest = .quickCapture }
+                            link(.bolt, "快速记账", "近 7 天 \(store.quickCaptureStats.recent.formatted()) 笔", brand: true, first: true, id: "openQuickCapture") { store.tabRouteRequest = .quickCapture }
                         }
                         DSSettingsCard {
                             link(.ai, "余白的 AI", cloudAI ? "DeepSeek" : "未开", first: true, id: "openIntelligencePrivacy") { store.tabRouteRequest = .aiSettings }
@@ -113,15 +111,14 @@ struct SettingsView: View {
     }
 
     static func money(_ cents: Int64, hidden: Bool) -> String { OverviewDisplay.money(cents, hidden: hidden) }
-    /// What a keypad sheet starts from: the stored CNY value, never converted to the main currency,
-    /// because what is typed is saved as CNY.
-    static func inputMoney(_ cents: Int64) -> String { MoneyDisplay.cny.text(cents) }
-    /// A keypad box: what is typed is saved as CNY whatever the main currency, so the box always says ¥.
+    /// What a keypad sheet starts from.
+    static func inputMoney(_ cents: Int64) -> String { Money.text(cents, currency: false) }
+    /// A keypad box: 「¥」 and what is typed.
     static func typed(_ text: String, hidden: Bool) -> String { "¥" + (hidden ? "••••" : text) }
-    /// Chips and helper numbers beside a keypad box: CNY like the box, never the main currency.
+    /// Chips and helper numbers beside a keypad box.
     static func cny(_ cents: Int64, hidden: Bool, symbol: Bool = false) -> String {
         if hidden { return (symbol ? "¥" : "") + "••••" }
-        return MoneyDisplay.cny.text(cents, symbol: symbol).replacingOccurrences(of: "-", with: "−")
+        return Money.text(cents, currency: symbol).replacingOccurrences(of: "-", with: "−")
     }
     static func cnySigned(_ cents: Int64, hidden: Bool) -> String {
         guard !hidden else { return "¥••••" }
@@ -143,12 +140,6 @@ struct SettingsView: View {
         case "dark": "深色"
         default: "跟随系统"
         }
-    }
-
-    /// 主币种 row: 「人民币 ¥」.
-    static func mainCurrency(_ preferences: Preferences) -> String {
-        let main = preferences.mainCurrency ?? .cny
-        return main.unit + " " + main.symbol
     }
 
     static func noticeCount(_ preferences: Preferences) -> Int {

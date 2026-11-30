@@ -30,7 +30,7 @@ struct QuickEntryPrefill {
     }
 
     init(copying entry: Entry, date: Date, keepLink: Bool = false) {
-        self.init(category: entry.category, amount: entry.originalAmount ?? entry.amount, purpose: entry.displayTitle,
+        self.init(category: entry.category, amount: entry.amount, purpose: entry.displayTitle,
                   nature: entry.nature, subcategory: entry.subcategory, accountID: entry.accountID, otherAccountID: entry.otherAccountID,
                   intoFixedSavings: entry.intoFixedSavings, fromReserve: entry.fromReserve, date: date,
                   relatedEntryID: keepLink ? entry.relatedEntryID : nil)

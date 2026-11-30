@@ -3,14 +3,12 @@ import SwiftUI
 import YubaiCore
 
 enum EntryFixture: String, CaseIterable {
-    case expense, aa, income, transfer, move, deposit, large, foreign, fixed, time, cats
+    case expense, aa, income, transfer, move, deposit, large, fixed, time, cats
     case nocat, more, account, purpose, manage
-    /// X-entry-norate: a foreign amount with no rate synced or fixed. S-Entry-Ccy / S-Entry-Rate open their lists.
-    case norate, ccy, rate
     case calendarPopover = "flow-calendar-popover"
     case empty = "flow-empty-draft"
     case guess = "flow-guess-only"
-    case longJPY = "flow-long-jpy"
+    case longAmount = "flow-long-amount"
 
     static var launchMode: Self? { argument("-YubaiEntryFixture").flatMap(Self.init(rawValue:)) }
     static var launchTheme: ColorScheme? {
@@ -36,7 +34,7 @@ enum EntryFixture: String, CaseIterable {
         ledger.fixedSavings = EntrySpec.fixtureSavings
         ledger.cycleAnchor = .calendarMonth
         ledger.categories = [
-            YubaiCore.Category("吃饭", subcategories: self == .foreign || self == .longJPY
+            YubaiCore.Category("吃饭", subcategories: self == .longAmount
                      ? ["便利店", "正餐", "咖啡"] : ["午餐", "早餐", "晚餐", "夜宵"], keywords: ["午饭"]),
             YubaiCore.Category("购物", subcategories: self == .large ? ["数码", "衣服", "日用"] : ["衣服", "数码配件", "日用杂货"]),
             YubaiCore.Category("交通"), YubaiCore.Category("居住"), YubaiCore.Category("买菜"),
@@ -115,34 +113,20 @@ enum EntryFixture: String, CaseIterable {
             draft.repeatMonthly = true
             repeatDay = EntrySpec.galleryRepeatDay
             top = ["日用", "吃饭", "交通", "购物"]
-        case .foreign, .longJPY:
-            draft.expression = EntryAmountExpression(expression: self == .longJPY ? EntrySpec.fixtureLongJPYAmount : EntrySpec.fixtureJPYAmount)
+        case .longAmount:
+            draft.expression = EntryAmountExpression(expression: EntrySpec.fixtureLongAmount)
             draft.purpose = "出差 · 便利店"
             draft.category = "吃饭"
             draft.subcategory = "便利店"
-            draft.currency = .jpy
-            draft.exchangeRate = EntrySpec.fixtureJPYRate
             draft.accountID = credit.id
             draft.exception = .reimbursement
-        case .norate, .ccy, .rate:
-            draft.expression = EntryAmountExpression(expression: "1280")
-            draft.purpose = "一兰拉面"
-            draft.category = "吃饭"
-            draft.currency = self == .norate ? .jpy : .cad
-            draft.accountID = credit.id
-            if self != .norate {
-                draft.expression = EntryAmountExpression(expression: "4.25")
-                draft.purpose = "咖啡"
-            }
         case .empty: break
         case .nocat:
             draft.expression = EntryAmountExpression(expression: EntrySpec.fixtureLunchAmount)
         }
 
         if self == .time || self == .calendarPopover { draft.date = EntrySpec.fixtureCalendarSelection }
-        let synced = self == .ccy || self == .rate
-            ? SyncedExchangeRates(date: today, fetchedAt: today, cnyPerUnit: ["CAD": Decimal(string: "5.1012")!]) : nil
-        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: draft, now: today, synced: synced)
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: draft, now: today)
         model.fixtureTopCategories = top
         model.fixtureDayLabel = dayLabel
         model.fixtureRepeatDay = repeatDay
@@ -159,8 +143,6 @@ enum EntryFixture: String, CaseIterable {
         if self == .more { model.drawer = .more }
         if self == .account { model.drawer = .source }
         if self == .purpose { model.drawer = .purpose }
-        if self == .ccy { model.drawer = .currency }
-        if self == .rate { model.drawer = .rate }
         return model
     }
 }

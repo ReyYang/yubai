@@ -9,7 +9,6 @@ final class BillCatalogTests: XCTestCase {
         var ledger = Ledger()
         ledger.accounts = [Account(name: "银行卡", balance: 1_000_000, at: day(2026, 1, 1))]
         ledger.cycleAnchor = .calendarMonth; ledger.fixedSavings = 0
-        ledger.preferences.billExchangeRates = [ManualExchangeRate(currency: .usd, cnyPerUnit: Decimal(string: "7.12")!, updatedAt: day())]
         return ledger
     }
     func annual(amount: Int64 = 120_000, due: Date? = nil, since: Date? = nil) -> Plan {
@@ -17,9 +16,9 @@ final class BillCatalogTests: XCTestCase {
         plan.yearlyReserveSince = since ?? day()
         return plan
     }
-    func foreign(_ ledger: Ledger, due: Date? = nil, yearly: Bool = false) -> Plan {
-        var plan = Plan(title: "Claude Pro", amount: 2_000, dueDate: due ?? day(2026, 11, 28), frequency: yearly ? .yearly : .monthly, category: "订阅")
-        plan.currency = .usd; plan.accountID = ledger.accounts[0].id; plan.yearlyReserveSince = day()
+    func estimated(_ ledger: Ledger) -> Plan {
+        var plan = Plan(title: "Claude Pro", amount: 14_240, dueDate: day(2026, 11, 28), frequency: .monthly, category: "订阅")
+        plan.estimated = true; plan.accountID = ledger.accounts[0].id
         return plan
     }
     func testCatalogContainsAllIconsAndLicenseStrings() {
@@ -65,104 +64,114 @@ final class BillCatalogTests: XCTestCase {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(plan)) as? [String: Any])
         json.removeValue(forKey: "currency"); json.removeValue(forKey: "yearlyReserveSince")
         let old = try decoder.decode(Plan.self, from: JSONSerialization.data(withJSONObject: json))
-        XCTAssertEqual(old.currency, .cny); XCTAssertEqual(old.frequency, .monthly)
+        XCTAssertEqual(old.frequency, .monthly)
         XCTAssertNil(old.yearlyReserveSince)
         let preferences = try decoder.decode(Preferences.self, from: encoder.encode(Preferences()))
-        XCTAssertNil(preferences.billExchangeRates); XCTAssertNotEqual(preferences.yearlyBillsSetAside, false)
+        XCTAssertNotEqual(preferences.yearlyBillsSetAside, false)
         json.removeValue(forKey: "frequency")
         XCTAssertEqual(try decoder.decode(Plan.self, from: JSONSerialization.data(withJSONObject: json)).frequency, .once)
     }
-    func testOldLedgerRoundTripAndNewCurrencyFieldsRoundTrip() throws {
-        let encoder = JSONEncoder(), decoder = JSONDecoder()
-        var ledger = ledger(); ledger.plans = [foreign(ledger, yearly: true)]
-        ledger.preferences.lastBillCurrency = .usd; ledger.preferences.yearlyBillsSetAside = false
-        let restored = try decoder.decode(Ledger.self, from: encoder.encode(ledger))
-        XCTAssertEqual(restored, ledger); try restored.validate()
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(ledger)) as? [String: Any])
-        var preferences = try XCTUnwrap(json["preferences"] as? [String: Any])
-        for key in ["billExchangeRates", "lastBillCurrency", "yearlyBillsSetAside"] { preferences.removeValue(forKey: key) }
-        json["preferences"] = preferences
-        var plans = try XCTUnwrap(json["plans"] as? [[String: Any]])
-        plans[0].removeValue(forKey: "currency"); plans[0].removeValue(forKey: "yearlyReserveSince"); json["plans"] = plans
-        let old = try decoder.decode(Ledger.self, from: JSONSerialization.data(withJSONObject: json))
-        XCTAssertEqual(old.plans[0].currency, .cny); XCTAssertNotNil(old.plans[0].yearlyReserveSince)
-        try old.validate()
-    }
-    func testManualRatesRoundToFenAndDoNotOverflow() {
-        let rate = ManualExchangeRate(currency: .usd, cnyPerUnit: Decimal(string: "7.12")!, updatedAt: day())
-        XCTAssertEqual(rate.convert(3_588), 25_547); XCTAssertEqual(rate.convert(2_000), 14_240)
-        XCTAssertNil(rate.convert(Money.limit)); XCTAssertNil(rate.convert(-1))
-        XCTAssertNil(ManualExchangeRate(currency: .usd, cnyPerUnit: -1, updatedAt: day()).convert(100))
-    }
-    func testManualSourceDoesNotInventRatesOrUseFutureQuotes() {
-        let source = ManualBillExchangeRates(ledger().preferences.billExchangeRates!)
-        XCTAssertNil(source.rate(for: .eur, asOf: day())); XCTAssertNil(source.rate(for: .usd, asOf: day(2026, 11, 19)))
-        XCTAssertEqual(source.rate(for: .usd, asOf: day())?.valueText, "7.12")
-    }
-    func testRateEditUpdatesOnlyThatCurrencyAndInvalidatesFundsCache() throws {
-        var ledger = ledger(); ledger.plans = [foreign(ledger)]
-        let before = Finance.spendableBreakdown(ledger, now: day()).rawR
-        try FixedFlows.setRate(ManualExchangeRate(currency: .eur, cnyPerUnit: 8, updatedAt: day()), in: &ledger)
-        try FixedFlows.setRate(ManualExchangeRate(currency: .usd, cnyPerUnit: 8, updatedAt: day()), in: &ledger)
-        XCTAssertEqual(ledger.preferences.billExchangeRates?.count, 2)
-        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: day()).rawR, before - 1_760)
-    }
-    func testForeignBillTotalsAndFormulaAlwaysUseCNY() {
-        var ledger = ledger(); ledger.plans = [foreign(ledger)]
-        XCTAssertEqual(Finance.funds(ledger, now: day()).committed, 14_240)
-        XCTAssertEqual(Finance.formula(ledger, now: day()).billsRest, 14_240)
-        XCTAssertEqual(ledger.plans[0].amount, 2_000)
-        XCTAssertEqual(BillCurrency.usd.amountText(2000), "US$20.00")
-        XCTAssertEqual(BillCurrency.usd.amountText(2000, hidden: true), "••••")
-    }
-    func testMissingOrOverflowingForeignRateRejectsLedger() {
-        var ledger = ledger(); ledger.plans = [foreign(ledger)]
-        ledger.preferences.billExchangeRates = nil; XCTAssertThrowsError(try ledger.validate())
-        ledger.preferences.billExchangeRates = [ManualExchangeRate(currency: .usd, cnyPerUnit: 100_000, updatedAt: day())]
-        ledger.plans[0].amount = Money.limit; XCTAssertThrowsError(try ledger.validate())
-    }
-    func testForeignActualWinsOverManualRateAndUnlinkRestoresRate() throws {
-        var ledger = ledger(); let due = day(2026, 11, 28); ledger.plans = [foreign(ledger)]
+    func testActualPaymentBecomesTheEstimateAndUnlinkRestoresIt() throws {
+        var ledger = ledger(); let due = day(2026, 11, 28); ledger.plans = [estimated(ledger)]
         let id = ledger.plans[0].id
         let entry = Entry(date: due, amount: 14_550, accountID: ledger.accounts[0].id, title: "Claude Pro", category: "订阅")
         ledger.entries = [entry]
         try FixedFlows.markPaid(planID: id, occurrence: due, with: entry.id, in: &ledger)
-        XCTAssertEqual(ledger.entries.count, 1)
-        try FixedFlows.setRate(ManualExchangeRate(currency: .usd, cnyPerUnit: 10, updatedAt: due), in: &ledger)
         XCTAssertEqual(FixedFlows.expectedAmount(planID: id, in: ledger, now: day(2026, 12, 1)), 14_550)
-        XCTAssertEqual(FixedFlows.lastActual(planID: id, in: ledger, now: day(2026, 12, 1)), 14_550)
         try FixedFlows.unlink(entryID: entry.id, in: &ledger)
-        XCTAssertEqual(FixedFlows.expectedAmount(planID: id, in: ledger, now: day(2026, 12, 1)), 20_000)
+        XCTAssertEqual(FixedFlows.expectedAmount(planID: id, in: ledger, now: day(2026, 12, 1)), 14_240)
     }
-    func testAutomaticEstimatedChargeDoesNotBecomeAnActualFXQuote() {
-        var ledger = ledger(); ledger.plans = [foreign(ledger)]
-        var entry = Entry(date: day(2026, 11, 28), amount: 12_345, accountID: ledger.accounts[0].id, title: "Claude Pro")
-        entry.planID = ledger.plans[0].id; entry.occurrence = day(2026, 11, 28); entry.source = "自动扣款"
-        ledger.entries = [entry]
-        XCTAssertEqual(FixedFlows.expectedAmount(planID: ledger.plans[0].id, in: ledger, now: day(2026, 12, 1)), 14_240)
-        XCTAssertNil(FixedFlows.lastActual(planID: ledger.plans[0].id, in: ledger, now: day(2026, 12, 1)))
+    // MARK: Ledgers from builds that had currencies
+
+    /// A ledger JSON as the build with currencies wrote it: a USD plan at a fixed rate, a JPY entry,
+    /// a stopped USD subscription, a main currency and the synced-rate fields.
+    func legacyCurrencyLedgerJSON() throws -> Data {
+        var ledger = ledger()
+        let account = ledger.accounts[0].id
+        var plan = Plan(title: "Claude Pro", amount: 2_000, dueDate: day(2026, 11, 28), frequency: .monthly, category: "订阅")
+        plan.accountID = account
+        var stopped = Plan(title: "Netflix", amount: 1_549, dueDate: day(2026, 11, 2), frequency: .monthly, category: "订阅")
+        stopped.active = false
+        ledger.plans = [plan, Plan(title: "房租", amount: 300_000, dueDate: day(2026, 12, 1), frequency: .monthly)]
+        ledger.stoppedSubscriptions = [StoppedSubscription(plan: stopped, stoppedAt: day())]
+        ledger.entries = [Entry(date: day(), amount: 2_017, accountID: account, title: "一兰拉面", category: "餐饮")]
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(ledger)) as? [String: Any])
+        var plans = try XCTUnwrap(json["plans"] as? [[String: Any]])
+        plans[0]["currency"] = "USD"; plans[1]["currency"] = "CNY"; json["plans"] = plans
+        var subscriptions = try XCTUnwrap(json["stoppedSubscriptions"] as? [[String: Any]])
+        var stoppedPlan = try XCTUnwrap(subscriptions[0]["plan"] as? [String: Any])
+        stoppedPlan["currency"] = "USD"; subscriptions[0]["plan"] = stoppedPlan; json["stoppedSubscriptions"] = subscriptions
+        var entries = try XCTUnwrap(json["entries"] as? [[String: Any]])
+        entries[0]["originalCurrency"] = "JPY"; entries[0]["originalAmount"] = 42_800
+        entries[0]["exchangeRate"] = ["cnyPerUnit": 0.0471, "date": 0, "manual": false]
+        json["entries"] = entries
+        var preferences = try XCTUnwrap(json["preferences"] as? [String: Any])
+        preferences["billExchangeRates"] = [["currency": "USD", "cnyPerUnit": 7.12, "updatedAt": 0]]
+        preferences["lastBillCurrency"] = "USD"; preferences["mainCurrency"] = "USD"; preferences["autoRateSync"] = false
+        preferences["syncedRates"] = ["date": 0, "fetchedAt": 0, "cnyPerUnit": ["USD": 7.1]]
+        json["preferences"] = preferences
+        return try JSONSerialization.data(withJSONObject: json)
     }
-    func testForeignPriceEditKeepsOriginalAmountAndResetsOldEstimate() throws {
-        var ledger = ledger(); ledger.plans = [foreign(ledger)]
-        let due = day(2026, 11, 28), id = ledger.plans[0].id
-        var paid = Entry(date: due, amount: 14_550, accountID: ledger.accounts[0].id, title: "Claude Pro")
-        paid.planID = id; paid.occurrence = due; ledger.entries = [paid]
-        let edit = try XCTUnwrap(FixedFlows.edit(planID: id, in: ledger, now: day(2026, 12, 1)))
-        XCTAssertEqual(edit.amount, 2_000)
-        let change = try FixedFlows.update(planID: id, title: edit.title, amount: 3_000, frequency: edit.frequency, date: edit.date,
-                                           accountID: edit.accountID, category: edit.category, installments: edit.installments, autoPay: false,
-                                           estimated: false, in: ledger, now: day(2026, 12, 1), currency: .usd)
-        try change.apply(to: &ledger)
-        XCTAssertEqual(FixedFlows.expectedAmount(planID: id, in: ledger, now: day(2026, 12, 2)), 21_360)
-        XCTAssertEqual(FixedFlows.month(containing: due, in: ledger, asOf: day(2026, 12, 2)).occurrences.first?.state, .paid)
+    func testLegacyForeignPlanBecomesAnEstimatedCNYPlanAtItsFixedRate() throws {
+        let ledger = try JSONDecoder().decode(Ledger.self, from: legacyCurrencyLedgerJSON())
+        try ledger.validate()
+        XCTAssertEqual(ledger.plans[0].amount, 14_240); XCTAssertTrue(ledger.plans[0].estimated)
+        XCTAssertEqual(ledger.plans[1].amount, 300_000); XCTAssertFalse(ledger.plans[1].estimated)
+        XCTAssertEqual(ledger.stoppedSubscriptions[0].plan.amount, 11_029); XCTAssertTrue(ledger.stoppedSubscriptions[0].plan.estimated)
+        XCTAssertEqual(ledger.entries[0].amount, 2_017)
+        XCTAssertEqual(Finance.funds(ledger, now: day()).committed, 14_240)
     }
-    func testForeignEntryAutoMatchUsesCNYAndRealAmount() {
-        var ledger = ledger(); let due = day(2026, 11, 28); ledger.plans = [foreign(ledger)]
-        let entry = Entry(date: due, amount: 14_550, accountID: ledger.accounts[0].id, title: "Claude Pro", category: "订阅")
-        ledger.entries = [entry]
-        XCTAssertEqual(FixedFlows.autoLink(&ledger, addedEntryIDs: [entry.id], now: due).count, 1)
-        XCTAssertEqual(ledger.entries[0].planID, ledger.plans[0].id)
-        XCTAssertEqual(Finance.funds(ledger, now: due).committed, 0)
+    func testLegacyCurrencyFieldsAreDroppedOnTheNextSave() throws {
+        let decoded = try JSONDecoder().decode(Ledger.self, from: legacyCurrencyLedgerJSON())
+        let saved = try JSONEncoder().encode(decoded)
+        let text = try XCTUnwrap(String(data: saved, encoding: .utf8))
+        for key in ["currency", "originalCurrency", "originalAmount", "exchangeRate", "billExchangeRates", "lastBillCurrency", "mainCurrency", "autoRateSync", "syncedRates"] {
+            XCTAssertFalse(text.contains("\"\(key)\""), key)
+        }
+        // Read again, nothing converts twice.
+        let again = try JSONDecoder().decode(Ledger.self, from: saved)
+        XCTAssertEqual(again, decoded); XCTAssertEqual(again.plans[0].amount, 14_240)
+    }
+    func testLegacyForeignPlanWithoutARateKeepsItsNumberAsAnEstimate() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyCurrencyLedgerJSON()) as? [String: Any])
+        var preferences = try XCTUnwrap(json["preferences"] as? [String: Any])
+        preferences.removeValue(forKey: "billExchangeRates"); json["preferences"] = preferences
+        let ledger = try JSONDecoder().decode(Ledger.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(ledger.plans[0].amount, 2_000); XCTAssertTrue(ledger.plans[0].estimated)
+        try ledger.validate()
+    }
+    func testLegacyForeignAutoPayPlanStaysFixed() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyCurrencyLedgerJSON()) as? [String: Any])
+        var plans = try XCTUnwrap(json["plans"] as? [[String: Any]])
+        plans[0]["autoPay"] = true; plans[0]["autoPaySince"] = plans[0]["dueDate"]; json["plans"] = plans
+        let ledger = try JSONDecoder().decode(Ledger.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(ledger.plans[0].amount, 14_240); XCTAssertFalse(ledger.plans[0].estimated); XCTAssertTrue(ledger.plans[0].autoPay)
+        try ledger.validate()
+    }
+    func testLegacyPlanCopiesInImportUndoAndPendingChangesConvertToo() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyCurrencyLedgerJSON()) as? [String: Any])
+        let plans = try XCTUnwrap(json["plans"] as? [[String: Any]])
+        let batch = ImportBatch(filename: "a.csv", importedCount: 0, duplicateCount: 0, skippedCount: 0)
+        var batchJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(batch)) as? [String: Any])
+        let undo = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(ImportUndo(updatedAt: day()))) as? [String: Any])
+        var undoJSON = undo; undoJSON["plans"] = [plans[0]]; batchJSON["undo"] = undoJSON
+        json["imports"] = [batchJSON]
+        let change = ChangeSet(source: "AI", reason: "加上账单", items: [.addPlan(Plan(title: "x", amount: 1, dueDate: day(), frequency: .monthly))])
+        var changeJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(change)) as? [String: Any])
+        changeJSON["items"] = [["addPlan": ["_0": plans[0]]]]
+        json["pendingChanges"] = [changeJSON]
+        let ledger = try JSONDecoder().decode(Ledger.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(ledger.imports[0].undo?.plans?.first?.amount, 14_240)
+        guard case .addPlan(let pending)? = ledger.pendingChanges.first?.items.first else { return XCTFail("pending plan lost") }
+        XCTAssertEqual(pending.amount, 14_240); XCTAssertTrue(pending.estimated)
+    }
+    func testLegacyPlansThatWouldPassTheSafeTotalKeepTheirNumbers() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyCurrencyLedgerJSON()) as? [String: Any])
+        var plans = try XCTUnwrap(json["plans"] as? [[String: Any]])
+        plans[0]["amount"] = Money.limit / 2; json["plans"] = plans
+        let ledger = try JSONDecoder().decode(Ledger.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(ledger.plans[0].amount, Money.limit / 2)
+        try ledger.validate()
     }
     func testFullYearHasNoMonthlyDeductionAcrossMonths() {
         var value = ledger(); value.plans = [annual()]
@@ -213,15 +222,6 @@ final class BillCatalogTests: XCTestCase {
         let f = Finance.formula(value, now: day())
         XCTAssertEqual(f.rows.map(\.kind), [.income, .spent]); XCTAssertEqual(f.rawR, 0)
     }
-    func testForeignAnnualUsesRateOnlyInDuePeriodAndActualPaymentReplacesIt() throws {
-        var value = ledger(); var plan = foreign(value, due: day(2027, 10, 28), yearly: true); plan.amount = 3_588; value.plans = [plan]
-        XCTAssertEqual(Finance.funds(value, now: day()).committed, 0)
-        XCTAssertEqual(Finance.funds(value, now: day(2027, 10, 1)).committed, 25_547)
-        var paid = Entry(date: plan.dueDate, amount: 26_000, accountID: value.accounts[0].id, title: "Claude Pro")
-        paid.planID = plan.id; paid.occurrence = plan.dueDate; value.entries = [paid]
-        XCTAssertEqual(Finance.funds(value, now: plan.dueDate).committed, 0)
-        XCTAssertEqual(Finance.funds(value, now: plan.dueDate).cycleSpent, 26_000)
-    }
     func testYearlyKeepExpiresForNextYearWhileMonthlyKeepPersists() throws {
         var ledger = ledger(); var plan = annual(due: day(2026, 11, 27)); ledger.plans = [plan]
         let renewal = try XCTUnwrap(HomeButler.renewals(ledger, now: day()).first)
@@ -229,13 +229,6 @@ final class BillCatalogTests: XCTestCase {
         XCTAssertTrue(HomeButler.renewals(ledger, now: day()).isEmpty)
         plan.skippedOccurrences = [plan.dueDate]; ledger.plans = [plan]
         XCTAssertEqual(HomeButler.renewals(ledger, now: day(2027, 11, 20)).count, 1)
-    }
-    func testStopForeignRenewalTallyUsesCNY() throws {
-        var ledger = ledger(); var plan = foreign(ledger, due: day(2026, 11, 27), yearly: true); plan.title = "年付"; ledger.plans = [plan]
-        let renewal = try XCTUnwrap(HomeButler.renewals(ledger, now: day()).first)
-        try HomeButler.stop(renewal, in: &ledger, now: day()); try ledger.validate()
-        XCTAssertEqual(ledger.butlerSavings.first?.amount, 14_240)
-        XCTAssertEqual(ButlerSavings.total(ledger, now: day(2026, 11, 28)), 14_240)
     }
     func testCreditPaymentDayClampsAndOldAccountsDecode() throws {
         XCTAssertEqual(CreditPaymentDate.next(day: 31, now: day(2027, 2, 1)), day(2027, 2, 28))

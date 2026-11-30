@@ -71,13 +71,12 @@ final class SettingsCoreTests: XCTestCase {
 
     // MARK: Monthly fixed total and chips
 
-    func testMonthlyFixedTotalConvertsYearlyAndForeignCurrency() throws {
+    func testMonthlyFixedTotalConvertsYearly() throws {
         var ledger = Ledger()
         let now = d("2026-11-23 12:00")
-        try FixedFlows.setRate(ManualExchangeRate(currency: .usd, cnyPerUnit: Decimal(string: "7.2")!, updatedAt: d("2026-11-01")), in: &ledger)
         let gym = Plan(title: "超级猩猩", amount: 30_000, dueDate: d("2026-12-15"), frequency: .monthly)
         let yearly = Plan(title: "域名", amount: 12_000, dueDate: d("2027-03-01"), frequency: .yearly)
-        var usd = Plan(title: "Claude", amount: 2_000, dueDate: d("2026-12-01"), frequency: .monthly); usd.currency = .usd
+        let usd = Plan(title: "Claude", amount: 14_400, dueDate: d("2026-12-01"), frequency: .monthly)
         var stopped = Plan(title: "停了", amount: 99_900, dueDate: d("2026-12-01"), frequency: .monthly); stopped.active = false
         let salary = Plan(title: "工资", amount: 1_850_000, dueDate: d("2026-12-10"), frequency: .monthly, inflow: true, category: "工资奖金", nature: .income)
         let once = Plan(title: "一次", amount: 5_000, dueDate: d("2026-12-01"))

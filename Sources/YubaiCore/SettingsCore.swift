@@ -112,15 +112,9 @@ public enum SettingsSummary {
         return days
     }
 
-    /// One month's share of a plan in CNY: yearly /12, quarterly /3, foreign currency at the saved rate.
+    /// One month's share of a plan: yearly /12, quarterly /3.
     public static func monthlyShare(of plan: Plan, in ledger: Ledger, now: Date) -> Int64? {
-        let amount: Int64
-        if plan.currency == .cny { amount = plan.amount }
-        else {
-            guard let converted = FixedFlows.exchangeRate(for: plan.currency, in: ledger, now: now)?.convert(plan.amount) else { return nil }
-            amount = converted
-        }
-        let value = Decimal(amount)
+        let value = Decimal(plan.amount)
         let monthly: Decimal
         switch plan.frequency {
         case .once: return nil

@@ -270,15 +270,9 @@ public struct EntryAmountExpression: Equatable, Sendable {
 public struct EntrySaveInput: Equatable, Sendable {
     public var type: EntryType
     public var amountCents: Int64
-    public var currency: BillCurrency
-    public var exchangeRate: Decimal?
-    /// This device's synced rates (they are not in the ledger).
-    public var syncedRates: SyncedExchangeRates?
     /// Editing only: keep the bill's nature, both accounts (even a missing second one) and 存入 mark;
-    /// amount, date, currency and words still change.
+    /// amount, date and words still change.
     public var keepsRoute = false
-    /// Set when editing: the rate the entry was recorded with stays frozen.
-    var frozenRate: EntryRate?
     public var purpose: String
     public var category: String
     public var subcategory: String?
@@ -298,8 +292,6 @@ public struct EntrySaveInput: Equatable, Sendable {
     public init(
         type: EntryType,
         amountCents: Int64,
-        currency: BillCurrency = .cny,
-        exchangeRate: Decimal? = nil,
         purpose: String = "",
         category: String = Classification.pendingCategory,
         subcategory: String? = nil,
@@ -317,8 +309,6 @@ public struct EntrySaveInput: Equatable, Sendable {
     ) {
         self.type = type
         self.amountCents = amountCents
-        self.currency = currency
-        self.exchangeRate = exchangeRate
         self.purpose = purpose
         self.category = category
         self.subcategory = subcategory
@@ -361,24 +351,10 @@ public enum EntryEffect: Equatable, Sendable {
 }
 
 public enum EntrySaveMapper {
-    /// The rate frozen into a foreign entry: the one typed for this entry, else
-    /// a fixed manual rate from Settings, else the latest synced rate.
-    public static func entryRate(for input: EntrySaveInput, in ledger: Ledger, now: Date) -> EntryRate? {
-        guard input.currency != .cny else { return nil }
-        if let typed = input.exchangeRate { return EntryRate(cnyPerUnit: typed, date: Dates.day(now), manual: true) }
-        if let frozen = input.frozenRate { return frozen }
-        return ExchangeRates.rate(for: input.currency, in: ledger, synced: input.syncedRates, now: now)
-    }
-
-    public static func cnyAmount(for input: EntrySaveInput, in ledger: Ledger, now: Date) -> Int64? {
-        guard input.amountCents > 0 else { return nil }
-        guard input.currency != .cny else { return input.amountCents }
-        return entryRate(for: input, in: ledger, now: now).flatMap { ExchangeRates.convert(input.amountCents, at: $0) }
-    }
-
     public static func effect(for input: EntrySaveInput, in ledger: Ledger, now: Date) -> EntryEffect? {
         guard input.recordedNature == nil, input.exception != nil || input.repeatMonthly,
-              let amount = cnyAmount(for: input, in: ledger, now: now), amount > 0 else { return nil }
+              input.amountCents > 0 else { return nil }
+        let amount = input.amountCents
         if input.type == .expense, let exception = input.exception {
             switch exception {
             case .reserve:
@@ -422,14 +398,8 @@ public enum EntrySaveMapper {
         var input = input
         input.preserveTime = true
         input.repeatMonthly = false
-        if original.originalCurrency == input.currency {
-            // Entries recorded before rates were stored freeze the rate they were booked at.
-            input.frozenRate = original.exchangeRate ?? original.originalAmount.flatMap { units in
-                units > 0 ? EntryRate(cnyPerUnit: Decimal(original.amount) / Decimal(units), date: Dates.day(original.date), manual: false) : nil
-            }
-        }
         if input.keepsRoute {
-            // Shape the amount, date and rate through the plain path; the route itself is the original's.
+            // Shape the amount and date through the plain path; the route itself is the original's.
             input.recordedNature = nil
             input.type = .expense
             input.exception = nil
@@ -469,9 +439,6 @@ public enum EntrySaveMapper {
                 people, originalID: id, pending: EntryRecovery.pendingAmount(for: edited), in: ledger)
         }
         edited.countsFromCycleStart = draft.countsFromCycleStart
-        edited.originalCurrency = draft.originalCurrency
-        edited.originalAmount = draft.originalAmount
-        edited.exchangeRate = draft.exchangeRate
         edited.category = draft.category
         edited.subcategory = draft.subcategory
         edited.subcategoryUserEdited = true
@@ -490,13 +457,8 @@ public enum EntrySaveMapper {
         guard let source = ledger.accounts.first(where: { $0.id == input.accountID }) else {
             throw YubaiError.invalid("先选择一个账户。")
         }
-        guard let cnyCents = cnyAmount(for: input, in: ledger, now: now), cnyCents > 0 else {
-            throw YubaiError.invalid("请核对金额或汇率。")
-        }
-
-        let originalCurrency: BillCurrency? = input.currency == .cny ? nil : input.currency
-        let originalAmount: Int64? = input.currency == .cny ? nil : input.amountCents
-        let frozenRate = entryRate(for: input, in: ledger, now: now)
+        let cents = input.amountCents
+        guard cents > 0 else { throw YubaiError.invalid("请核对金额。") }
         let effectiveRepeat = input.repeatMonthly && input.exception == nil
 
         func patchDraft(_ change: inout ChangeSet, transform: (inout EntryDraft) -> Void) {
@@ -511,13 +473,11 @@ public enum EntrySaveMapper {
         if let nature = input.recordedNature {
             let category = nature.paired ? "内部移动" : input.category
             var change = try ManualBookkeeping.change(
-                amount: cnyCents, nature: nature, accountID: source.id, otherAccountID: input.destinationAccountID,
+                amount: cents, nature: nature, accountID: source.id, otherAccountID: input.destinationAccountID,
                 day: input.date, purpose: input.purpose, category: category, now: now
             )
             patchDraft(&change) { draft in
                 draft.subcategory = nature.paired ? nil : input.subcategory
-                draft.originalCurrency = originalCurrency
-                draft.originalAmount = originalAmount; draft.exchangeRate = frozenRate
             }
             if nature == .refund, let original = input.relatedEntryID,
                case .addEntry(let draft)? = change.items.first {
@@ -536,13 +496,13 @@ public enum EntrySaveMapper {
             let fromReserve = input.exception == .reserve
             let pendingRecovery = input.exception?.pendingRecovery
             let myShare: Int64? = pendingRecovery == .split
-                ? input.personalExpenseCents.map { min(cnyCents, max(0, $0)) }
+                ? input.personalExpenseCents.map { min(cents, max(0, $0)) }
                 : nil
 
             var change: ChangeSet
             if effectiveRepeat {
                 change = try FixedFlows.monthlyEntryChange(
-                    amount: cnyCents,
+                    amount: cents,
                     nature: .expense,
                     accountID: source.id,
                     day: input.date,
@@ -553,7 +513,7 @@ public enum EntrySaveMapper {
                 )
             } else {
                 change = try ManualBookkeeping.change(
-                    amount: cnyCents,
+                    amount: cents,
                     nature: .expense,
                     accountID: source.id,
                     day: input.date,
@@ -569,12 +529,10 @@ public enum EntrySaveMapper {
                 draft.categoryUserEdited = true
                 draft.pendingRecovery = pendingRecovery
                 draft.personalExpense = myShare
-                if let myShare, myShare < cnyCents {
+                if let myShare, myShare < cents {
                     draft.recoveryParticipants = input.recoveryParticipants
-                        ?? [RecoveryParticipant(name: "TA", amount: cnyCents - myShare)]
+                        ?? [RecoveryParticipant(name: "TA", amount: cents - myShare)]
                 }
-                draft.originalCurrency = originalCurrency
-                draft.originalAmount = originalAmount; draft.exchangeRate = frozenRate
             }
             return change
 
@@ -592,7 +550,7 @@ public enum EntrySaveMapper {
             var change: ChangeSet
             if effectiveRepeat {
                 change = try FixedFlows.monthlyEntryChange(
-                    amount: cnyCents,
+                    amount: cents,
                     nature: .income,
                     accountID: source.id,
                     day: input.date,
@@ -603,7 +561,7 @@ public enum EntrySaveMapper {
                 )
             } else {
                 change = try ManualBookkeeping.change(
-                    amount: cnyCents,
+                    amount: cents,
                     nature: .income,
                     accountID: source.id,
                     day: input.date,
@@ -618,8 +576,6 @@ public enum EntrySaveMapper {
                 draft.subcategory = sub
                 draft.categoryUserEdited = true
                 draft.countsFromCycleStart = countsFromCycleStart
-                draft.originalCurrency = originalCurrency
-                draft.originalAmount = originalAmount; draft.exchangeRate = frozenRate
             }
             return change
 
@@ -632,7 +588,7 @@ public enum EntrySaveMapper {
             let isCashOrBank = source.kind == .cash || source.kind == .bank
             let nature: Nature = (isCashOrBank && destination.kind == .credit) ? .repayment : .transfer
             var change = try ManualBookkeeping.change(
-                amount: cnyCents,
+                amount: cents,
                 nature: nature,
                 accountID: source.id,
                 otherAccountID: destination.id,
@@ -641,10 +597,7 @@ public enum EntrySaveMapper {
                 category: "内部移动",
                 now: now
             )
-            patchDraft(&change) { draft in
-                draft.originalCurrency = originalCurrency
-                draft.originalAmount = originalAmount; draft.exchangeRate = frozenRate
-            }
+            patchDraft(&change) { _ in }
             return change
 
         case .deposit:
@@ -664,7 +617,7 @@ public enum EntrySaveMapper {
             var change: ChangeSet
             if effectiveRepeat && nature != .transfer {
                 change = try FixedFlows.monthlyEntryChange(
-                    amount: cnyCents,
+                    amount: cents,
                     nature: nature,
                     accountID: source.id,
                     otherAccountID: destination.id,
@@ -676,7 +629,7 @@ public enum EntrySaveMapper {
                 )
             } else {
                 change = try ManualBookkeeping.change(
-                    amount: cnyCents,
+                    amount: cents,
                     nature: nature,
                     accountID: source.id,
                     otherAccountID: destination.id,
@@ -687,10 +640,7 @@ public enum EntrySaveMapper {
                     intoFixedSavings: intoFixedSavings
                 )
             }
-            patchDraft(&change) { draft in
-                draft.originalCurrency = originalCurrency
-                draft.originalAmount = originalAmount; draft.exchangeRate = frozenRate
-            }
+            patchDraft(&change) { _ in }
             return change
         }
     }

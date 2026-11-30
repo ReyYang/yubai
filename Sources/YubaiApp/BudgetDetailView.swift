@@ -374,7 +374,6 @@ private struct BudgetKeypadOverlay: View {
                         Color.clear.frame(width: DS.Size.tapMin)
                     }
                 }
-                // Saved as CNY whatever the main currency, so the box says ¥.
                 Text(SettingsDisplay.typed(expression.formattedDisplay, hidden: false)).dsText(DS.Font.nDetail).foregroundStyle(DS.Color.ink)
                     .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).accessibilityIdentifier("budgetKeypadAmount")
             }

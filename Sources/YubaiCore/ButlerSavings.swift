@@ -44,7 +44,8 @@ public enum ButlerSavings {
             let id = "subscription:" + stop.id.uuidString
             if let index = records.firstIndex(where: { $0.id == id }) { records[index].endedAt = stop.resumedAt }
             guard stop.plan.frequency != .once, ids.insert(id).inserted else { continue }
-            records.append(ButlerSaving(id: id, item: stop.plan.title, amount: payments.amount(for: stop.plan),
+            // The stop froze the amount it ended at; payments after it do not move what was saved.
+            records.append(ButlerSaving(id: id, item: stop.plan.title, amount: stop.plan.amount,
                                         cadence: .from(stop.plan.frequency),
                                         date: stop.stoppedAt, undoable: true, plan: stop.plan, endedAt: stop.resumedAt))
         }
@@ -54,7 +55,8 @@ public enum ButlerSavings {
             if plan.endDate == date { plan.endDate = nil }
             let id = "plan:" + plan.id.uuidString + ":" + String(date.timeIntervalSince1970)
             guard ids.insert(id).inserted else { continue }
-            records.append(ButlerSaving(id: id, item: plan.title, amount: payments.amount(for: plan),
+            plan.amount = payments.amount(for: plan)
+            records.append(ButlerSaving(id: id, item: plan.title, amount: plan.amount,
                                         cadence: .from(plan.frequency),
                                         date: date, undoable: true, plan: plan))
         }

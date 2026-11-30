@@ -2,12 +2,10 @@ import SwiftUI
 import YubaiCore
 
 enum EntryDrawer: Equatable {
-    case purpose, currency, rate, calendar, source, destination, more, split
+    case purpose, calendar, source, destination, more, split
 
     /// Lists that pop out of a pill above the sheet; only one is open at a time.
-    var isPopover: Bool { [.currency, .rate, .calendar, .source, .destination, .more].contains(self) }
-    /// 币种 and 汇率 hang under the amount (S-Entry-Ccy, S-Entry-Rate); the others rise above their pill.
-    var opensBelow: Bool { self == .currency || self == .rate }
+    var isPopover: Bool { [.calendar, .source, .destination, .more].contains(self) }
 }
 
 /// The two accounts of a 转账 read back, its nature and whether it was 存入. While the draft keeps
@@ -35,8 +33,6 @@ struct EntrySheetDraft: Equatable {
     var repeatMonthly = false
     var exception: EntryException?
     var incomeNextCycle = false
-    var currency: BillCurrency = .cny
-    var exchangeRate = ""
     var personalShare = ""
     var originalNature: Nature?
     var recoveryParticipants: [RecoveryParticipant]?
@@ -114,10 +110,6 @@ struct EntrySheetDraft: Equatable {
             recoveryParticipants = entry.recoveryParticipants
             if let share = entry.personalExpense { personalShare = Money.input(share) }
             incomeNextCycle = entry.countsFromCycleStart != nil
-            if let currency = entry.originalCurrency, let original = entry.originalAmount, original > 0 {
-                // Leave the rate field empty: saving an edit keeps the rate frozen in the entry.
-                self.currency = currency
-            }
         }
     }
 }
@@ -139,7 +131,6 @@ struct EntryCategoryState: Equatable {
     let id = UUID()
     @ObservationIgnored private weak var store: AppStore?
     private var fixtureLedger: Ledger
-    @ObservationIgnored private var fixtureSynced: SyncedExchangeRates?
     let settled: Bool
     let isPrefilled: Bool
     let fixtureNow: Date?
@@ -155,7 +146,6 @@ struct EntryCategoryState: Equatable {
     /// 记下 was pressed without a category: the row keeps its amber ring until one is picked.
     var needsCategory = false
     var amountPulse = 0
-    var ratePulse = 0
     var suggestion: CategoryAssignment?
     var effect: EntryEffect?
     /// 算作存入: what this cycle will have saved once this transfer lands.
@@ -213,9 +203,8 @@ struct EntryCategoryState: Equatable {
         normalizeAccounts()
     }
 
-    init(fixtureLedger: Ledger, draft: EntrySheetDraft, now: Date, editingID: UUID? = nil, synced: SyncedExchangeRates? = nil) {
+    init(fixtureLedger: Ledger, draft: EntrySheetDraft, now: Date, editingID: UUID? = nil) {
         store = nil
-        fixtureSynced = synced
         self.fixtureLedger = fixtureLedger
         self.draft = draft
         settled = true
@@ -231,36 +220,10 @@ struct EntryCategoryState: Equatable {
     }
 
     var ledger: Ledger { store?.current ?? fixtureLedger }
-    /// This device's synced rates (kept out of the ledger).
-    var syncedRates: SyncedExchangeRates? { store?.rateSync.rates ?? fixtureSynced }
     var now: Date { fixtureNow ?? Dates.now }
     var hasReceipt: Bool { draft.screenshot != nil }
     var hidesKeypad: Bool { drawer == .purpose }
     var hidesAmounts: Bool { store?.preferences.hideAmounts == true }
-    /// The rate shown and used for the preview: typed, else frozen (editing), else Settings or synced.
-    var signedRate: Decimal? {
-        if let typed = typedRate { return typed }
-        guard draft.exchangeRate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return autoRate
-    }
-    /// The rate this entry gets without a typed one: frozen (editing), else Settings' fixed, else synced.
-    var autoRate: Decimal? {
-        if let id = editingID, let entry = ledger.entries.first(where: { $0.id == id }),
-           entry.originalCurrency == draft.currency, let original = entry.originalAmount, original > 0 {
-            return entry.exchangeRate?.cnyPerUnit ?? Decimal(entry.amount) / Decimal(original)
-        }
-        return ExchangeRates.rate(for: draft.currency, in: ledger, synced: syncedRates, now: now)?.cnyPerUnit
-    }
-    /// Only a rate typed for this entry is sent as a manual rate.
-    var typedRate: Decimal? {
-        let clean = draft.exchangeRate.trimmingCharacters(in: .whitespacesAndNewlines)
-        if clean.isEmpty { return nil }
-        let separator = Locale.current.decimalSeparator ?? "."
-        let normalized = clean.replacingOccurrences(of: separator, with: ".")
-        guard normalized.allSatisfy({ "0123456789.".contains($0) }),
-              normalized.filter({ $0 == "." }).count <= 1 else { return nil }
-        return Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX"))
-    }
     var canRepeat: Bool {
         guard editingID == nil else { return false }
         return draft.originalNature == nil && (draft.type == .income || draft.type == .expense ||
@@ -294,15 +257,10 @@ struct EntryCategoryState: Equatable {
             || (!categoryTouched && initialCategory?.route == false && initialCategory?.category == nil
                 && initialCategory == EntryCategoryState(draft))
     }
-    var canSave: Bool { draft.expression.canSave && money > 0 && (draft.currency == .cny || (localMoney ?? 0) > 0) && categoryReady }
-    var localMoney: Int64? {
-        guard draft.currency != .cny else { return money }
-        guard let rate = signedRate else { return nil }
-        return ManualExchangeRate(currency: draft.currency, cnyPerUnit: rate, updatedAt: now).convert(money)
-    }
+    var canSave: Bool { draft.expression.canSave && money > 0 && categoryReady }
     var splitCount: Int64 { Int64(max(2, fixtureSplitNames.count)) }
     var myShare: Int64 {
-        let total = localMoney ?? 0
+        let total = money
         let defaultShare = (total + splitCount - 1) / splitCount
         let entered = try? Money.parse(draft.personalShare)
         return min(total, max(0, entered ?? defaultShare))
@@ -529,17 +487,15 @@ struct EntryCategoryState: Equatable {
 
     private func input(category: CategoryAssignment?) -> EntrySaveInput? {
         guard let accountID = draft.accountID, draft.expression.canSave else { return nil }
-        guard draft.currency == .cny || (signedRate != nil && (localMoney ?? 0) > 0) else { return nil }
-        var input = EntrySaveInput(type: savesAsDeposit ? .deposit : draft.type, amountCents: money, currency: draft.currency, exchangeRate: typedRate,
+        var input = EntrySaveInput(type: savesAsDeposit ? .deposit : draft.type, amountCents: money,
             purpose: draft.purpose, category: category?.category ?? Classification.pendingCategory,
             subcategory: category?.subcategory, accountID: accountID, destinationAccountID: draft.destinationID,
             date: draft.date, repeatMonthly: draft.repeatMonthly && canRepeat, exception: draft.exception,
             incomeNextCycle: draft.incomeNextCycle, personalExpenseCents: myShare, recordedNature: draft.originalNature,
             relatedEntryID: draft.relatedEntryID, keepInFixedSavings: draft.intoFixedSavings, preserveTime: editingID != nil)
         input.keepsRoute = replaysRoute
-        input.syncedRates = syncedRates
-        if let people = draft.recoveryParticipants, let localMoney,
-           people.reduce(Int64(0), { $0 + $1.amount }) == localMoney - myShare {
+        if let people = draft.recoveryParticipants,
+           people.reduce(Int64(0), { $0 + $1.amount }) == money - myShare {
             input.recoveryParticipants = editingID == nil
                 ? people.map { RecoveryParticipant(name: $0.name, amount: $0.amount) }
                 : people
@@ -579,12 +535,10 @@ struct EntryCategoryState: Equatable {
         let ledger = ledger
         let now = now
         let selection = selectedCategory ?? (draft.isRoute ? nil : shownSuggestion)
-        var currentInput = input(category: selection)
-        // Preview with the rate the amount line shows (typed, frozen or synced); saving sends only a typed one.
-        currentInput?.exchangeRate = signedRate
+        let currentInput = input(category: selection)
         let date = draft.date
         let deposit = savesAsDeposit && editingID == nil
-        let amount = localMoney ?? 0
+        let amount = money
         if !deposit { depositedThisCycle = nil }
         if currentInput?.exception == nil, currentInput?.repeatMonthly != true { effect = nil }
         previewTask = Task { [weak self] in
@@ -611,70 +565,18 @@ struct EntryCategoryState: Equatable {
     }
 
     func pressAmountKey(_ key: String) {
-        // With the rate open, the sheet's own keypad types the rate (no system keyboard over the sheet).
-        if drawer == .rate { pressRateKey(key); return }
         if shouldReplacePrefill && (key.first?.isNumber == true || key == ".") { draft.expression.reset() }
         shouldReplacePrefill = false
         draft.expression.press(key)
     }
 
     /// Why 记下 did nothing, so the sheet can point at the row that needs it.
-    enum SaveBlock { case amount, rate, category }
+    enum SaveBlock { case amount, category }
 
     func blockedSave() -> SaveBlock? {
         if !draft.expression.canSave || money <= 0 { return .amount }
-        if draft.currency != .cny, (localMoney ?? 0) <= 0 { return .rate }
         if !categoryReady { return .category }
         return nil
-    }
-
-    /// The ≈ line has a rate to show; otherwise it asks for one (X-entry-norate).
-    var hasRate: Bool { draft.currency == .cny || signedRate != nil }
-
-    /// Where the rate on the ≈ line comes from, said under the rate field.
-    var rateSource: String {
-        if typedRate != nil { return "只用于这一笔" }
-        if let id = editingID, let entry = ledger.entries.first(where: { $0.id == id }), entry.originalCurrency == draft.currency {
-            return "记下时的汇率"
-        }
-        if FixedFlows.exchangeRate(for: draft.currency, in: ledger, now: now) != nil { return "设置里的固定汇率" }
-        if let synced = syncedRates, let quoted = synced.quoteDate(for: draft.currency) {
-            // A quote kept from an older sync says its own date, not the latest sync's time.
-            return quoted < synced.date ? Dates.monthDay(quoted) + " 的汇率" : CurrencySettings.syncTime(synced.fetchedAt, now: now) + " 同步"
-        }
-        return ""
-    }
-
-    /// Typing a rate for this entry: digits, one point, up to four decimals; ⌫ back to the synced one.
-    func pressRateKey(_ key: String) {
-        var text = draft.exchangeRate
-        switch key {
-        case "⌫": text = String(text.dropLast())
-        case ".": if !text.contains(".") { text = (text.isEmpty ? "0" : text) + "." }
-        case "+", "−": return
-        default:
-            for digit in key where digit.isNumber {
-                let decimals = text.split(separator: ".", omittingEmptySubsequences: false).dropFirst().first?.count ?? 0
-                guard text.count < 12, !(text.contains(".") && decimals >= 4) else { break }
-                text = text == "0" ? String(digit) : text + String(digit)
-            }
-        }
-        draft.exchangeRate = text
-    }
-
-    /// The reset under a typed rate names what it goes back to.
-    var rateResetTitle: String {
-        if let id = editingID, let entry = ledger.entries.first(where: { $0.id == id }), entry.originalCurrency == draft.currency {
-            return "用记下时的"
-        }
-        if FixedFlows.exchangeRate(for: draft.currency, in: ledger, now: now) != nil { return "用固定汇率" }
-        return "用同步的"
-    }
-
-    func pickCurrency(_ currency: BillCurrency) {
-        if draft.currency != currency { draft.exchangeRate = "" }
-        draft.currency = currency
-        drawer = nil
     }
 
     func save() -> Bool {
@@ -683,10 +585,6 @@ struct EntryCategoryState: Equatable {
         case .amount:
             amountPulse &+= 1
             AccessibilityNotification.Announcement("先输入金额").post()
-            return false
-        case .rate:
-            ratePulse &+= 1
-            AccessibilityNotification.Announcement("先填汇率").post()
             return false
         case .category:
             needsCategory = true
@@ -707,7 +605,7 @@ struct EntryCategoryState: Equatable {
         }
         let selection = selectedCategory ?? (draft.isRoute || editingID != nil ? nil : shownSuggestion)
         guard let input = input(category: selection) else {
-            failure = draft.accountID == nil ? "先选择一个账户。" : "请核对金额或汇率。"
+            failure = draft.accountID == nil ? "先选择一个账户。" : "请核对金额。"
             return false
         }
         let now = now
