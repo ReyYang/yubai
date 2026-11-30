@@ -215,9 +215,9 @@ struct CategorySettingsView: View {
                             }
                         },
                     ])
-                    .transition((reduced ? AnyTransition.opacity : .scale(scale: DSInteraction.floatScale).combined(with: .opacity))
-                        .animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
                 }
+                .transition((reduced ? AnyTransition.opacity : .scale(scale: DSInteraction.floatScale).combined(with: .opacity))
+                    .animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
             }
         }
         .onChange(of: segment) { open = nil }
