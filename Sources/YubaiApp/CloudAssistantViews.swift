@@ -44,7 +44,7 @@ struct CloudSendLogView: View {
                 if visible.isEmpty { EmptyState(.done, "没有没成功的记录", action: "查看全部", onAction: { onlyFailures = false }) }
             }
             Button("清空这份记录") { SendLog.shared.clear(); reload() }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("clearCloudSendLog")
-        }.amountPrivacy(store.preferences.hideAmounts).navigationTitle("发给云端的内容").yubaiNavigation()
+        }.amountPrivacy(store.ledger.preferences.hideAmounts).navigationTitle("发给云端的内容").yubaiNavigation()
             .onAppear(perform: reload)
             .onReceive(NotificationCenter.default.publisher(for: SendLog.didRecord).receive(on: RunLoop.main)) { _ in reload() }
     }
@@ -73,9 +73,9 @@ struct CloudSendLogView: View {
     private func groupRow(_ group: SendLogGroup) -> some View {
         HStack(spacing: YubaiSpace.gapGroup) {
             VStack(alignment: .leading, spacing: YubaiSpace.space4) {
-                Text(group.purpose + (store.preferences.hideAmounts || group.title == group.purpose ? "" : " · " + group.title)).yubaiFont(YubaiFont.row).foregroundStyle(YubaiColor.label)
+                Text(group.purpose + (store.ledger.preferences.hideAmounts || group.title == group.purpose ? "" : " · " + group.title)).yubaiFont(YubaiFont.row).foregroundStyle(YubaiColor.label)
                 Text(ImportStatementText.time(group.startedAt) + " · " + CloudLogText.metadata(group)).yubaiFont(YubaiFont.meta).foregroundStyle(YubaiColor.labelSecondary)
-                if group.hasFailure { Text(store.preferences.hideAmounts ? "这次没有成功" : group.failureReasons.joined(separator: "；")).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.amberInk) }
+                if group.hasFailure { Text(store.ledger.preferences.hideAmounts ? "这次没有成功" : group.failureReasons.joined(separator: "；")).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.amberInk) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if group.hasFailure { Circle().fill(YubaiColor.amberDot).frame(width: YubaiSize.marker, height: YubaiSize.marker).accessibilityHidden(true) }
             DSIconView(icon: .chevron, size: YubaiFont.body.size, color: YubaiColor.labelSecondary)
@@ -106,7 +106,7 @@ private struct CloudSendLogDetailView: View {
     @State private var rules: [String] = []
     @State private var rulesCharacters = 0
     @State private var steps: [SendLogTraceStep] = []
-    private var hidden: Bool { store.preferences.hideAmounts }
+    private var hidden: Bool { store.ledger.preferences.hideAmounts }
     var body: some View {
         Page(spacing: YubaiSpace.gapSection, topPadding: YubaiSpace.gapGroup) {
             if removed { Text("这份记录已清空或移出。").yubaiFont(YubaiFont.callout) }

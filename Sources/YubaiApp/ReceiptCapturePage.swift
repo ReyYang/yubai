@@ -48,18 +48,18 @@ struct ReceiptCapturePage: View {
     @State private var request: Task<Void, Never>?
     @State private var loaded = false
     private var allowed: Bool {
-        store.preferences.isAIEnabled(for: .receiptRecognition) && IntelligenceRuntime.isConfigured && IntelligenceRuntime.cloud.unavailableModel == nil
+        store.ledger.preferences.isAIEnabled(for: .receiptRecognition) && IntelligenceRuntime.isConfigured && IntelligenceRuntime.cloud.unavailableModel == nil
     }
     private var selectionKey: String {
         let assignments = choices.keys.sorted().map { "\($0)=\(choices[$0]?.path ?? "")" }.joined(separator: ";")
-        return mode + ":" + selected.sorted().map(String.init).joined(separator: ",") + ":\(accountID?.uuidString ?? ""):\(store.ledgerRevision):\(recognitionID):" + assignments
+        return mode + ":" + selected.sorted().map(String.init).joined(separator: ",") + ":\(accountID?.uuidString ?? ""):\(store.ledger.ledgerRevision):\(recognitionID):" + assignments
     }
 
     var body: some View {
         Group {
             if let target = editingCategory { categoryPicker(target) }
             else { captureOrReview }
-        }.paperBackground().amountPrivacy(store.preferences.hideAmounts).navigationTitle("拍小票").yubaiNavigation()
+        }.paperBackground().amountPrivacy(store.ledger.preferences.hideAmounts).navigationTitle("拍小票").yubaiNavigation()
             .accessibilityIdentifier("receiptCapturePage")
             #if os(iOS)
             .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(YubaiSize.sheet792), .large])
@@ -91,12 +91,12 @@ struct ReceiptCapturePage: View {
             }
             .task {
                 guard !loaded else { return }; loaded = true
-                accountID = ManualBookkeeping.defaultAccount(in: store.current)?.id
+                accountID = ManualBookkeeping.defaultAccount(in: store.ledger.current)?.id
                 if let imageData { start(imageData) } else { chooseImage() }
             }
             .task(id: selectionKey) { await prepare() }
             .onChange(of: allowed) { _, value in if !value { request?.cancel(); reading = false; prepared = [] } }
-            .onChange(of: store.current.id) { _, _ in request?.cancel(); dismiss() }
+            .onChange(of: store.ledger.current.id) { _, _ in request?.cancel(); dismiss() }
             .onDisappear { request?.cancel() }
     }
 
@@ -126,7 +126,7 @@ struct ReceiptCapturePage: View {
 
     private var review: some View {
         VStack(alignment: .leading, spacing: YubaiSpace.gapGroup) {
-            Text("认出 \(lines.count.formatted()) 笔，共 " + (store.preferences.hideAmounts ? "••••" : AmountLabel.text(total)) + "。")
+            Text("认出 \(lines.count.formatted()) 笔，共 " + (store.ledger.preferences.hideAmounts ? "••••" : AmountLabel.text(total)) + "。")
                 .yubaiFont(YubaiFont.lead).accessibilityIdentifier("receiptSummary")
             Text(shop + " · " + ImportStatementText.range(lines.map { $0.draft.date }))
                 .yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
@@ -137,7 +137,7 @@ struct ReceiptCapturePage: View {
                 categoryButton(id: -1, title: shop, income: lines.first?.draft.nature.categoryIncome ?? false, hint: shopHint)
             }
             if let availableAfter {
-                ResultBar(label: "记下后还能花", value: ResultBar.change(store.funds.available, availableAfter, hide: store.preferences.hideAmounts),
+                ResultBar(label: "记下后还能花", value: ResultBar.change(store.ledger.funds.available, availableAfter, hide: store.ledger.preferences.hideAmounts),
                           amber: availableAfter < 0, identifier: "receiptAvailableAfter")
             }
         }
@@ -156,7 +156,7 @@ struct ReceiptCapturePage: View {
                 let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: YubaiSpace.space4)) : AnyLayout(HStackLayout(spacing: YubaiSpace.space8))
                 layout {
                     Text(line.draft.title).yubaiFont(YubaiFont.row).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    AmountLabel(cents: line.draft.amount, hide: store.preferences.hideAmounts, sign: line.draft.nature.inflow ? .inflow : .outflow)
+                    AmountLabel(cents: line.draft.amount, hide: store.ledger.preferences.hideAmounts, sign: line.draft.nature.inflow ? .inflow : .outflow)
                 }
                 categoryButton(id: line.id, title: line.draft.title, income: line.draft.nature.categoryIncome, hint: line.hint)
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -182,7 +182,7 @@ struct ReceiptCapturePage: View {
         VStack(alignment: .leading, spacing: YubaiSpace.gapGroup) {
             let status = !IntelligenceRuntime.isConfigured ? "还没配密钥" : (IntelligenceRuntime.cloud.unavailableModel != nil ? "模型不可用" : "云端智能没开")
             Text(status).yubaiFont(YubaiFont.rowTitle)
-            Button("余白的 AI") { store.sheet = nil; store.tabRouteRequest = .aiSettings }
+            Button("余白的 AI") { store.navigation.sheet = nil; store.navigation.tabRouteRequest = .aiSettings }
                 .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("configureReceiptAI")
         }
     }
@@ -204,7 +204,7 @@ struct ReceiptCapturePage: View {
     @MainActor private func recognize(_ data: Data?, fixture: ReceiptCandidate? = nil) async {
         guard allowed else { return }
         reading = true; failure = nil; prepared = []; bytes = data
-        let ledger = store.current
+        let ledger = store.ledger.current
         defer { if !Task.isCancelled { reading = false } }
         do {
             let receipt: ReceiptCandidate
@@ -217,7 +217,7 @@ struct ReceiptCapturePage: View {
             guard let transport = store.assistantTransport(for: ledger, feature: .receiptRecognition) else { return }
             let recognized = try await ReceiptRecognition.read(receipt, transport: transport, redactor: Redactor(ledger: ledger), categories: ledger.categories, now: Dates.now)
             try Task.checkCancellation()
-            guard store.current.id == ledger.id, !store.locked, allowed else { return }
+            guard store.ledger.current.id == ledger.id, !store.ledger.locked, allowed else { return }
             recognitionID = UUID(); shop = recognized.shop; choices = [:]
             shopHint = CategoryGuesser.guess(recognized.shop, nature: recognized.lines.first?.nature ?? .expense, in: ledger)
             lines = recognized.lines.enumerated().map { index, draft in
@@ -244,7 +244,7 @@ struct ReceiptCapturePage: View {
         do {
             let checked = lines.filter { selected.contains($0.id) }
             var drafts = try ReceiptTextParser.entryDrafts(from: checked.map(\.draft), shopName: shop,
-                                                         mode: ReceiptEntryMode(rawValue: mode) ?? .separate, in: store.current, accountID: accountID)
+                                                         mode: ReceiptEntryMode(rawValue: mode) ?? .separate, in: store.ledger.current, accountID: accountID)
             for index in drafts.indices {
                 let choice = choices[mode == ReceiptEntryMode.merged.rawValue ? -1 : checked[index].id]
                 let hint = mode == ReceiptEntryMode.merged.rawValue ? shopHint : checked[index].hint
@@ -252,12 +252,12 @@ struct ReceiptCapturePage: View {
                 drafts[index].subcategory = choice?.subcategory ?? hint?.subcategory ?? drafts[index].subcategory
                 drafts[index].categoryUserEdited = choice != nil
             }
-            let ledger = store.current, revision = store.ledgerRevision, key = selectionKey, now = Dates.now
+            let ledger = store.ledger.current, revision = store.ledger.ledgerRevision, key = selectionKey, now = Dates.now
             let change = ChangeSet(source: "截图记", reason: "都记下", items: drafts.map { .addEntry($0) })
             let after: Int64?
             if drafts.isEmpty { after = nil }
             else { after = try await Task.detached(priority: .userInitiated) { try ManualBookkeeping.available(after: change, in: ledger, now: now) }.value }
-            guard !Task.isCancelled, preparationID == runID, revision == store.ledgerRevision, key == selectionKey else { return }
+            guard !Task.isCancelled, preparationID == runID, revision == store.ledger.ledgerRevision, key == selectionKey else { return }
             prepared = drafts; availableAfter = after; preparedKey = key
         } catch {
             if !Task.isCancelled, preparationID == runID { prepared = []; failure = error.localizedDescription }
@@ -309,7 +309,7 @@ private struct ReceiptEntryCategories: View {
     @State private var adding = false
     @State private var parent: String?
     @State private var managing = false
-    private var rows: [YubaiCore.Category] { store.current.orderedCategories(income: income) }
+    private var rows: [YubaiCore.Category] { store.ledger.current.orderedCategories(income: income) }
     var body: some View {
         Group {
             if adding {
@@ -351,7 +351,7 @@ private struct ReceiptEntryCategories: View {
                         }
                     }.listRowBackground(YubaiColor.paperSheet)
                 }.onMove(perform: move)
-                let hidden = store.current.orderedCategories(income: income, hidden: true)
+                let hidden = store.ledger.current.orderedCategories(income: income, hidden: true)
                 if !hidden.isEmpty {
                     Section("已隐藏") {
                         ForEach(hidden) { row in

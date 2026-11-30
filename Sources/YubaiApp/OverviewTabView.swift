@@ -15,8 +15,8 @@ struct OverviewTabView: View {
         let _ = OverviewRenderCounts.hit("overviewBody")
         VStack(spacing: .zero) {
             DSSegmented(options: OverviewSegment.allCases.map(\.rawValue), selection: Binding(
-                get: { store.overviewSegment.rawValue },
-                set: { if let segment = OverviewSegment(rawValue: $0) { store.overviewSegment = segment } }
+                get: { store.overview.segment.rawValue },
+                set: { if let segment = OverviewSegment(rawValue: $0) { store.overview.segment = segment } }
             ), identifierPrefix: "overviewSegment_")
                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .frame(height: DS.Size.tapMin)
@@ -24,7 +24,7 @@ struct OverviewTabView: View {
                 ScrollView {
                     VStack(spacing: .zero) {
                         Color.clear.frame(height: .zero).id("overviewTop").accessibilityHidden(true)
-                        switch store.overviewSegment {
+                        switch store.overview.segment {
                         case .review: ReviewView()
                         case .assets: AssetsView()
                         }
@@ -33,8 +33,8 @@ struct OverviewTabView: View {
                     .padding(.bottom, tabHeight)
                 }
                 .accessibilityIdentifier("overviewScroll")
-                .onChange(of: store.overviewSegment) { proxy.scrollTo("overviewTop", anchor: .top) }
-                .onChange(of: store.rootScrollRequest[.insights, default: 0]) {
+                .onChange(of: store.overview.segment) { proxy.scrollTo("overviewTop", anchor: .top) }
+                .onChange(of: store.navigation.rootScrollRequest[.insights, default: 0]) {
                     withAnimation(reduceMotion ? nil : DSMotion.smoothAnimation) { proxy.scrollTo("overviewTop", anchor: .top) }
                 }
             }

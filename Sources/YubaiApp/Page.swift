@@ -23,7 +23,7 @@ private struct RootPaperBackground: ViewModifier {
     @Environment(AppStore.self) private var store
     func body(content: Content) -> some View {
         content.environment(\.yubaiRootSurface, true)
-            .background { PaperCanvas(showsBamboo: true, bambooTrigger: store.entrySaveTrigger) }
+            .background { PaperCanvas(showsBamboo: true, bambooTrigger: store.entry.entrySaveTrigger) }
     }
 }
 

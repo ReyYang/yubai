@@ -180,18 +180,18 @@ struct EntryCategoryState: Equatable {
         categoryPanel = categoryOnly
         shouldReplacePrefill = editingID != nil
         if let prefill {
-            draft = EntrySheetDraft(prefill: prefill, ledger: store.current)
+            draft = EntrySheetDraft(prefill: prefill, ledger: store.ledger.current)
             if let participants = prefill.copiedEntry?.recoveryParticipants {
                 fixtureSplitNames = ["我"] + participants.map(\.name)
             }
-        } else if let retained = store.retainedEntryDraft {
+        } else if let retained = store.entry.retainedEntryDraft {
             draft = retained
         } else {
             draft = EntrySheetDraft()
             draft.date = HomeFixture.current?.now ?? Dates.now
-            draft.type = store.lastEntryType == .deposit ? .transfer : store.lastEntryType
-            if store.accounts.contains(where: { $0.id == store.lastEntryAccountID && !$0.archived }) {
-                draft.accountID = store.lastEntryAccountID
+            draft.type = store.entry.lastEntryType == .deposit ? .transfer : store.entry.lastEntryType
+            if store.ledger.accounts.contains(where: { $0.id == store.entry.lastEntryAccountID && !$0.archived }) {
+                draft.accountID = store.entry.lastEntryAccountID
             }
         }
         draft.adoptDepositType()
@@ -220,11 +220,11 @@ struct EntryCategoryState: Equatable {
         effect = input(category: selectedCategory).flatMap { EntrySaveMapper.effect(for: $0, in: fixtureLedger, now: now) }
     }
 
-    var ledger: Ledger { store?.current ?? fixtureLedger }
+    var ledger: Ledger { store?.ledger.current ?? fixtureLedger }
     var now: Date { fixtureNow ?? Dates.now }
     var hasReceipt: Bool { draft.screenshot != nil }
     var hidesKeypad: Bool { drawer == .purpose }
-    var hidesAmounts: Bool { store?.preferences.hideAmounts == true }
+    var hidesAmounts: Bool { store?.ledger.preferences.hideAmounts == true }
     var canRepeat: Bool {
         guard editingID == nil else { return false }
         return draft.originalNature == nil && (draft.type == .income || draft.type == .expense ||
@@ -596,7 +596,7 @@ struct EntryCategoryState: Equatable {
         }
         if let store, let editingID, categoryOnly {
             guard let selection = selectedCategory else { return false }
-            guard store.current.entries.contains(where: { $0.id == editingID && $0.deletedAt == nil }) else {
+            guard store.ledger.current.entries.contains(where: { $0.id == editingID && $0.deletedAt == nil }) else {
                 failure = "这笔账单已删除。"
                 return false
             }
@@ -631,9 +631,9 @@ struct EntryCategoryState: Equatable {
             if let store {
                 saved = store.update("记一笔", apply)
                 if saved {
-                    if !isPrefilled { store.retainedEntryDraft = nil }
-                    store.lastEntryType = draft.tab
-                    store.lastEntryAccountID = draft.accountID
+                    if !isPrefilled { store.entry.retainedEntryDraft = nil }
+                    store.entry.lastEntryType = draft.tab
+                    store.entry.lastEntryAccountID = draft.accountID
                 }
             } else {
                 try apply(&fixtureLedger)
@@ -669,6 +669,6 @@ struct EntryCategoryState: Equatable {
 
     func retainDraft() {
         guard let store, editingID == nil, !didSave, !isPrefilled || draft.hasContent else { return }
-        store.retainedEntryDraft = draft.hasContent ? draft : nil
+        store.entry.retainedEntryDraft = draft.hasContent ? draft : nil
     }
 }

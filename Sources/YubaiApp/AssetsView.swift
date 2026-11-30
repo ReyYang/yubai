@@ -7,8 +7,8 @@ struct AssetsView: View {
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("assetsBody")
-        let data = OverviewAnalytics.assets(in: store.current, now: store.financialNow)
-        let hidden = store.preferences.hideAmounts
+        let data = OverviewAnalytics.assets(in: store.ledger.current, now: store.ledger.financialNow)
+        let hidden = store.ledger.preferences.hideAmounts
         VStack(alignment: .leading, spacing: DS.Space.s20) {
             cash(data, hidden: hidden)
             accounts(data.accounts, hidden: hidden)
@@ -33,7 +33,7 @@ struct AssetsView: View {
                 cashLink("底线存款", amount: data.floorAmount, total: data.liquidCash, color: DS.Color.accentInk,
                          hidden: hidden, identifier: "overviewFloor") { store.present(.savingsFloor) }
                 cashLink("机动余钱", amount: data.reserveAmount, total: data.liquidCash, color: DS.Color.chart3,
-                         hidden: hidden, identifier: "overviewReserve") { store.tabRouteRequest = .reserve }
+                         hidden: hidden, identifier: "overviewReserve") { store.navigation.tabRouteRequest = .reserve }
             }.padding(.top, DS.Space.s12)
         }.dsFillWidth()
     }
@@ -62,7 +62,7 @@ struct AssetsView: View {
                 Text("账户").dsText(DS.Font.tBody).fontWeight(.semibold).foregroundStyle(DS.Color.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: .zero)
-                Button { store.settingsSheet = .accountAdd(nil, onboarding: false) } label: {
+                Button { store.navigation.settingsSheet = .accountAdd(nil, onboarding: false) } label: {
                     DSIconView(icon: .add, size: DS.Size.icon, color: DS.Color.accentInk)
                         .frame(width: DS.Size.tapMin, height: DS.Size.tapMin).contentShape(Rectangle())
                 }.dsPressStyle().accessibilityLabel("添加账户").accessibilityIdentifier("overviewAddAccount")
@@ -71,7 +71,7 @@ struct AssetsView: View {
                 VStack(spacing: .zero) {
                     ForEach(Array(balances.enumerated()), id: \.element.id) { index, balance in
                         let account = balance.account
-                        Button { store.tabRouteRequest = .accountDetail(account.id) } label: {
+                        Button { store.navigation.tabRouteRequest = .accountDetail(account.id) } label: {
                             HStack(spacing: DS.Space.s12) {
                                 DSIconView(icon: icon(account), size: DS.Size.icon, color: DS.Color.ink2)
                                 Text(account.name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(1)

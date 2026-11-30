@@ -15,7 +15,7 @@ final class CaptureNotificationDelegate: NSObject, UNUserNotificationCenterDeleg
             await store.waitForLedger()
             if response.actionIdentifier == "capture.undo" {
                 do { try store.captureUpdate("撤销这笔") { QuickCapture.undo(entryID: id, in: &$0) }; CaptureNotifications.remove(id: id) }
-                catch { store.error = error.localizedDescription }
+                catch { store.navigation.error = error.localizedDescription }
             } else if response.actionIdentifier != UNNotificationDismissActionIdentifier { store.requestCaptureSheet(.editEntry(id)) }
         }
     }

@@ -11,7 +11,7 @@ struct BillDetailRoute: View {
     var body: some View {
         DS.Color.bg.ignoresSafeArea()
             .overlay {
-                if let entry = store.current.entries.first(where: { $0.id == entryID }) {
+                if let entry = store.ledger.current.entries.first(where: { $0.id == entryID }) {
                     BillFloatingCardOverlay(entry: entry, onClose: { dismiss() })
                 }
             }
@@ -48,7 +48,7 @@ struct BillFloatingCardOverlay: View {
     }
 
     private var bill: some View {
-        BillCardContent(entry: entry, ledger: store.current, now: store.financialNow,
+        BillCardContent(entry: entry, ledger: store.ledger.current, now: store.ledger.financialNow,
                         menuInitiallyOpen: HomeFixture.current?.showBillMenu == true,
                         close: { close() },
                         edit: { openEditor(duplicate: false, categoryOnly: false) },
@@ -71,7 +71,7 @@ struct BillFloatingCardOverlay: View {
     private func openEditor(duplicate: Bool, categoryOnly: Bool) {
         close {
             if duplicate {
-                store.openEntrySheet(QuickEntryPrefill(copying: entry, date: store.financialNow))
+                store.openEntrySheet(QuickEntryPrefill(copying: entry, date: store.ledger.financialNow))
             } else {
                 store.openBillEditor(entry, categoryOnly: categoryOnly)
             }
@@ -83,12 +83,12 @@ struct BillFloatingCardOverlay: View {
     }
 
     private func receive(_ person: UUID?) {
-        guard let account = EntryRecovery.defaultAccount(for: entry, in: store.current, now: store.financialNow) else {
-            store.error = "请先添加收款账户。"
+        guard let account = EntryRecovery.defaultAccount(for: entry, in: store.ledger.current, now: store.ledger.financialNow) else {
+            store.navigation.error = "请先添加收款账户。"
             return
         }
         _ = store.update(person == nil ? "报销到账了" : "收到") {
-            try EntryRecovery.receive(originalID: entry.id, participantID: person, into: account.id, in: &$0, now: store.financialNow)
+            try EntryRecovery.receive(originalID: entry.id, participantID: person, into: account.id, in: &$0, now: store.ledger.financialNow)
         }
     }
 }

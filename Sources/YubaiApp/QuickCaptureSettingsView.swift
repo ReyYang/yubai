@@ -19,7 +19,7 @@ struct QuickCaptureSettingsView: View {
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("quickBody")
-        let stats = store.quickCaptureStats
+        let stats = store.ledger.quickCaptureStats
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "快速记账")
             ScrollView {
@@ -38,10 +38,10 @@ struct QuickCaptureSettingsView: View {
                     }
                     DSSettingsCard(leading: DS.Space.s16) {
                         link(.acctCredit, "卡对应的账户", "\(stats.cards.count.formatted()) 张", first: true, id: "openCaptureCardRules") {
-                            store.tabRouteRequest = .quickCards
+                            store.navigation.tabRouteRequest = .quickCards
                         }
-                        link(.recategorize, "商户记到哪个分类", "\(store.merchantRules.count.formatted()) 条", first: false, id: "openCaptureMerchantRules") {
-                            store.tabRouteRequest = .quickMerchants
+                        link(.recategorize, "商户记到哪个分类", "\(store.ledger.merchantRules.count.formatted()) 条", first: false, id: "openCaptureMerchantRules") {
+                            store.navigation.tabRouteRequest = .quickMerchants
                         }
                     }
                 }
@@ -157,15 +157,15 @@ struct QuickCardsView: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        let ledger = store.current
-        let cards = store.quickCaptureStats.cards
+        let ledger = store.ledger.current
+        let cards = store.ledger.quickCaptureStats.cards
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "卡对应的账户")
             List {
                 Color.clear.frame(height: DS.Space.s8).dsPlainRow()
                 ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
                     let account = card.accountID.flatMap { id in ledger.accounts.first { $0.id == id && !$0.archived } }
-                    Button { store.settingsSheet = .captureCard(card.card) } label: {
+                    Button { store.navigation.settingsSheet = .captureCard(card.card) } label: {
                         HStack(spacing: DS.Space.s8) {
                             VStack(alignment: .leading, spacing: .zero) {
                                 Text(card.card).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1)
@@ -192,7 +192,7 @@ struct QuickCardsView: View {
                     })
                 }
                 // A new card can be pointed at an account before its first Apple Pay bill.
-                Button { store.settingsSheet = .captureAddCard } label: {
+                Button { store.navigation.settingsSheet = .captureAddCard } label: {
                     HStack(spacing: DS.Space.s12) {
                         DSIconView(icon: .add, size: SettingsSpec.calendarArrow, color: DS.Color.accentInk)
                         Text("添加卡").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.accentInk).dsFillWidth()
@@ -229,7 +229,7 @@ struct QuickMerchantsView: View {
 
     var body: some View {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rules = store.merchantRules.filter { needle.isEmpty || $0.name.localizedCaseInsensitiveContains(needle) }
+        let rules = store.ledger.merchantRules.filter { needle.isEmpty || $0.name.localizedCaseInsensitiveContains(needle) }
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "商户记到哪个分类")
             List {
@@ -244,7 +244,7 @@ struct QuickMerchantsView: View {
                 .padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s8).padding(.bottom, DS.Space.s12)
                 .dsPlainRow()
                 ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
-                    Button { store.settingsSheet = .captureMerchant(rule.key) } label: {
+                    Button { store.navigation.settingsSheet = .captureMerchant(rule.key) } label: {
                         HStack(spacing: DS.Space.s8) {
                             Text(rule.name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1).dsFillWidth()
                             HStack(spacing: HomeSpec.gap6) {
@@ -339,7 +339,7 @@ struct CaptureCardSheet: View {
     @State private var name = ""
 
     var body: some View {
-        let ledger = store.current
+        let ledger = store.ledger.current
         let typed = card ?? name.trimmingCharacters(in: .whitespacesAndNewlines)
         let current = QuickCapture.account(forCard: typed, in: ledger)
         SettingsSheetFrame(title: card ?? "添加卡", identifier: "captureCardSheet") { close in
@@ -363,8 +363,8 @@ struct CaptureMerchantSheet: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        let ledger = store.current
-        let rule = store.merchantRules.first { $0.key == key }
+        let ledger = store.ledger.current
+        let rule = store.ledger.merchantRules.first { $0.key == key }
         let income = rule?.income ?? false
         SettingsSheetFrame(title: rule?.name ?? "", identifier: "captureMerchantSheet") { close in
             ScrollView {

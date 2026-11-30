@@ -122,7 +122,7 @@ private struct RootTabScroll: ViewModifier {
     #endif
     func body(content: Content) -> some View {
         #if os(iOS)
-        content.scrollPosition($position).onChange(of: store.rootScrollRequest[tab]) { _, _ in
+        content.scrollPosition($position).onChange(of: store.navigation.rootScrollRequest[tab]) { _, _ in
             withAnimation(YubaiMotion.layout(reduceMotion: reduceMotion)) { position.scrollTo(edge: .top) }
         }
         #else

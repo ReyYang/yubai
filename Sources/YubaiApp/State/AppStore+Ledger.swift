@@ -1,0 +1,366 @@
+import SwiftUI
+import LocalAuthentication
+import YubaiCore
+import YubaiDesignSystem
+#if os(iOS)
+import UIKit
+#endif
+
+/// Writing the ledger: every change goes through `update`/`apply`, which persist,
+/// swap the ledger in and start the entry motion and toast. Undo, restore and storage too.
+extension AppStore {
+
+    /// 升级后第一次：发薪日改成「确认到账才开新周期」，只对下一个发薪日起生效，当前周期不变。
+    func enablePaydayConfirmationIfNeeded() {
+        guard !ledger.locked, ledger.loadFailure == nil, !sync.switchingLedgerLocation, !sync.choosingSyncVersion,
+              ledger.current.paydayConfirmSince == nil, Finance.anchorPlan(in: ledger.current, now: Dates.now) != nil else { return }
+        _ = update("发薪确认", recordUndo: false, entryMotion: false, showToast: false) { Finance.enablePaydayConfirmation(&$0, now: Dates.now) }
+    }
+    /// 启动、解锁、回到前台后各一次。顺序固定：先开启发薪确认，再自动记账单，最后结算周期。
+    func runCycleMaintenance() {
+        enablePaydayConfirmationIfNeeded()
+        autoSettleFixedFlows()
+        closeSavingCycles()
+        runAutomaticBackupIfDue()
+    }
+    /// 在前台跨过预记账目的日期或午夜时，也刷新并重新关联。
+    func refreshAtPostingDates() async {
+        while !Task.isCancelled && !ledger.locked {
+            _ = ledger.fundsValue()
+            let next = ledger.cachedFunds?.expires ?? Dates.addDays(1, to: Dates.day(Dates.now))
+            do { try await Task.sleep(for: .seconds(max(1, next.timeIntervalSince(Dates.now)))) } catch { return }
+            guard !Task.isCancelled, !ledger.locked else { return }
+            ledger.refreshTimeDerived()
+            runCycleMaintenance()
+        }
+    }
+    func closeSavingCycles() {
+        guard !ledger.locked, ledger.loadFailure == nil else { return }
+        var next = ledger.current
+        Savings.closeCycles(&next)
+        guard next != ledger.current else { return }
+        _ = update("攒钱", recordUndo: false, entryMotion: false, showToast: false) { Savings.closeCycles(&$0) }
+    }
+    @discardableResult func update(_ reason: String, preservingUpdatedAt: Bool = false, preservingRecovery: Bool = true, undoSnapshot: Ledger? = nil, recordUndo: Bool = true, reportError: Bool = true, entryMotion: Bool = true, allowLockedCapture: Bool = false, showToast: Bool = true, recoveryReason: String? = nil, _ change: (inout Ledger) throws -> Void) -> Bool {
+        guard canEditLedger(allowLockedCapture: allowLockedCapture) else { return false }
+        guard ledger.loadFailure == nil else { navigation.error = "请先恢复账本，原文件将保持不变。"; return false }
+        let before = ledger.current; var next = before
+        do {
+            try change(&next)
+            ButlerSavings.synchronize(&next, now: Dates.now)
+            if next.entries.count > before.entries.count {
+                let oldIDs = Set(before.entries.map(\.id))
+                let addedIDs = Set(next.entries.lazy.filter { !oldIDs.contains($0.id) }.map(\.id))
+                if next.wishlist.contains(where: { $0.status == .thinking }) { Wishlist.autoLink(&next, addedEntryIDs: addedIDs, now: Dates.now) }
+                FixedFlows.autoLink(&next, addedEntryIDs: addedIDs, now: Dates.now)
+            }
+            if !preservingUpdatedAt { next.updatedAt = Date() }
+            next = try persist(next, reason: recoveryReason ?? reason, preservingRecovery: preservingRecovery)
+            let motion = MotionEntryChange(previous: before.entries.map(\.id), previousActive: before.activeEntries.map(\.id), currentActive: next.activeEntries.map(\.id))
+            if entryMotion && !motion.saved.isEmpty {
+                entry.freshEntryIDs = motion.saved; entry.pendingEntrySave = true
+                entry.pendingSavedEntryIDs.formUnion(motion.saved)
+            }
+            if entryMotion && !motion.deleted.isEmpty { entry.entryDeleteTrigger &+= 1 }
+            setLedger(next)
+            if allowLockedCapture { ledger.undoLedger = nil; ledger.undoLabel = nil; navigation.toast = nil }
+            if !recordUndo && !preservingUpdatedAt {
+                // A whole-ledger snapshot taken before this write would now roll it back too (分类…).
+                ledger.clearUndo()
+            }
+            if recordUndo {
+                navigation.unsortedUndo = nil
+                // Only a change the person sees replaces the delete bar; quiet background writes leave it.
+                if showToast { navigation.billUndo = nil }
+                ledger.undoLedger = undoSnapshot ?? before; ledger.undoLabel = reason
+                if showToast {
+                    if entryMotion && !motion.saved.isEmpty { entry.saveToastTask?.cancel(); entry.pendingSaveToast = resultToast(reason, before: before, after: next); navigation.toast = nil }
+                    else { navigation.toast = resultToast(reason, before: before, after: next) }
+                }
+            }
+            return true
+        } catch { if reportError { self.navigation.error = error.localizedDescription }; return false }
+    }
+    private func resultToast(_ reason: String, before: Ledger, after: Ledger) -> String {
+        let old = Dictionary(uniqueKeysWithValues: before.entries.map { ($0.id, $0) })
+        if after.entries.contains(where: { $0.deletedAt != nil && old[$0.id]?.deletedAt == nil }) { return "已删掉" }
+        let added = after.entries.filter { old[$0.id] == nil && $0.deletedAt == nil }.count
+        if added > 0 { return "已记下 \(added) 笔" }
+        if after.accounts.contains(where: { a in !before.accounts.contains { $0.id == a.id } }) { return "已加好" }
+        if after.plans.contains(where: { p in p.stoppedAt != nil && before.plans.first { $0.id == p.id }?.stoppedAt == nil }) { return "已停掉" }
+        if after.entries.contains(where: { old[$0.id]?.deletedAt != nil && $0.deletedAt == nil }) { return "已放回" }
+        if after.savingsTransfers.count > before.savingsTransfers.count { return reason == "拿出来用" ? "已拿出" : "已放回" }
+        if reason == "清掉最近删除" { return "已清掉最近删除" }
+        if reason.hasPrefix("删除") { return "已删掉" }
+        if reason.hasPrefix("添加") { return "已加好" }
+        return "已改好"
+    }
+    func purgeExpiredEntries() {
+        var next = ledger.current
+        guard RecentlyDeleted.purge(in: &next) > 0 else { return }
+        _ = update("清掉过期账目", recordUndo: false, entryMotion: false, showToast: false) { $0 = next }
+    }
+    /// Prepare the full import off the main actor, then publish one atomic update.
+    func commitImport(_ preview: ImportPreview?, data: Data?, confirmedNewCategories: Set<String> = []) async throws -> ImportBatch? {
+        let before = ledger.current
+        let now = Dates.now
+        let preparation = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            var next = before
+            let batch: ImportBatch?
+            if let preview, let data, !preview.selectedEntries.isEmpty {
+                batch = try BillImporter.commit(preview, data: data, confirmedNewCategories: confirmedNewCategories, to: &next, now: now)
+            } else { batch = nil }
+            try next.validate()
+            try Task.checkCancellation()
+            return (ledger: next, batch: batch)
+        }
+        let prepared = try await withTaskCancellationHandler {
+            try await preparation.value
+        } onCancel: { preparation.cancel() }
+        try Task.checkCancellation()
+        guard ledger.current == before, !ledger.locked else {
+            throw YubaiError.invalid("账本刚有变化，请重试这一步。")
+        }
+        guard update("导入账单", { $0 = prepared.ledger }) else { return nil }
+        return prepared.batch
+    }
+    @discardableResult func apply(_ changeSet: ChangeSet, label: String, silently: Bool = false, recordUndo: Bool = true, continuingImportOrganization: Bool = false, finishing: (inout Ledger) throws -> Void = { _ in }) -> Bool {
+        guard !continuingImportOrganization || organizer.execution != nil else { return false }
+        var skipped: [String] = []
+        let batchCapture = changeSet.items.count > 1 && changeSet.items.allSatisfy { if case .addEntry = $0 { return true }; return false }
+        let saved = update(label, preservingRecovery: !continuingImportOrganization,
+                           undoSnapshot: continuingImportOrganization ? organizer.execution?.before : nil, recordUndo: recordUndo, entryMotion: !silently,
+                           allowLockedCapture: ledger.locked && continuingImportOrganization && organizer.continuesInBackground,
+                           showToast: !silently, recoveryReason: batchCapture ? "批量记账" : nil) { ledger in
+            if !changeSet.items.isEmpty { skipped = try changeSet.apply(to: &ledger) }
+            else if changeSet.source != "导入整理" { try changeSet.validateStructure() }
+            try finishing(&ledger)
+            ledger.pendingChanges.removeAll { $0.id == changeSet.id }
+            for i in ledger.cards.indices where ledger.cards[i].action == .confirmChangeSet(changeSet.id) {
+                ledger.cards[i].dismissedAt = Dates.now
+            }
+        }
+        if saved, !silently, !skipped.isEmpty { navigation.toast = "已改好 · " + label + "；" + skipped.joined(separator: "；") }
+        return saved
+    }
+    func publishOrganizationCheckpoint(_ next: Ledger, pending: PendingImportOrganization, salary: SalaryCandidate?, day: Date, derived: LedgerDerivedSnapshot) {
+        if ledger.current != next {
+            ledger.prepare(derived: derived, pending: pending, salary: salary, day: day)
+            setLedger(next)
+        }
+        ledger.undoLedger = organizer.execution?.before; ledger.undoLabel = "导入整理"
+    }
+    func autoSettleFixedFlows() {
+        guard !ledger.locked, ledger.loadFailure == nil, sync.syncChoice == nil, !sync.switchingLedgerLocation, !sync.choosingSyncVersion else { return }
+        let now = Dates.now
+        let posted = Set(ledger.current.entries.filter { entry in
+            entry.deletedAt == nil && entry.date <= now && entry.recordedAt.map { $0 < entry.date } == true
+        }.map(\.id))
+        if !posted.isEmpty {
+            var next = ledger.current
+            FixedFlows.autoLink(&next, addedEntryIDs: posted, now: now)
+            if next != ledger.current { _ = update("固定账单", recordUndo: false, entryMotion: false, showToast: false) { $0 = next } }
+        }
+        guard let change = FixedFlows.autoSettle(in: ledger.current, now: now) else { return }
+        cancelEntrySaveMotion()
+        // Background bookkeeping: no undo snapshot, so it can neither be undone by accident nor undo a later 撤销.
+        if apply(change, label: "自动记下", silently: true, recordUndo: false) { navigation.toast = nil }
+    }
+
+    func undo() {
+        if let notice = navigation.unsortedUndo { _ = undoUnsorted(notice.id); return }
+        if let notice = navigation.billUndo { undoBillDeletion(notice.id); return }
+        guard canEditLedger(), let previous = ledger.undoLedger else { return }
+        do {
+            setLedger(try persist(previous, reason: "撤销"))
+            cancelEntrySaveMotion()
+            entry.undoTrigger &+= 1; ledger.undoLedger = nil; ledger.undoLabel = nil; navigation.toast = "已撤销"
+        } catch { self.navigation.error = error.localizedDescription }
+    }
+    func present(_ sheet: AppSheet, from source: String? = nil) {
+        switch sheet {
+        case .addEntry: requestCaptureSheet(.addEntry)
+        case .editEntry: requestCaptureSheet(sheet)
+        case .prefilledEntry: requestCaptureSheet(sheet)
+        default: navigation.sheetSource = source; self.navigation.sheet = sheet
+        }
+    }
+
+    func openEntrySheet(_ prefill: QuickEntryPrefill? = nil) {
+        if let current = entry.entrySheet {
+            guard prefill != nil else { return }
+            current.retainDraft()
+        }
+        navigation.sheet = nil
+        navigation.sheetSource = nil
+        entry.entrySheet = EntrySheetViewModel(store: self, prefill: prefill)
+    }
+
+    func openBillEditor(_ entry: Entry, categoryOnly: Bool = false) {
+        navigation.sheet = nil
+        navigation.sheetSource = nil
+        self.entry.entrySheet = EntrySheetViewModel(store: self, prefill: QuickEntryPrefill(copying: entry, date: entry.date, keepLink: true),
+                                         editingID: entry.id, categoryOnly: categoryOnly)
+    }
+
+    func closeEntrySheet(_ id: UUID) {
+        guard let model = entry.entrySheet, model.id == id else { return }
+        entry.entrySheet = nil
+        finishEntrySaveMotion(showToastImmediately: model.didSave)
+        entry.homeEntrySession = false
+    }
+    func setEntrySaveToast(_ message: String) {
+        if entry.pendingEntrySave { entry.pendingSaveToast = message }
+        else if entry.homeEntrySession && !entry.receiptEntryIDs.isEmpty && entry.freshEntryIDs.isSubset(of: entry.receiptEntryIDs) { return }
+        else { navigation.toast = message }
+    }
+    func cancelEntrySaveMotion() { entry.cancelSaveMotion() }
+    func finishEntrySaveMotion(showToastImmediately: Bool = false) {
+        guard entry.pendingEntrySave, navigation.sheet == nil, entry.entrySheet == nil, !ledger.locked else { return }
+        entry.pendingEntrySave = false
+        entry.entrySaveTrigger &+= 1
+        let message = entry.pendingSaveToast; entry.pendingSaveToast = nil
+        let trigger = entry.entrySaveTrigger
+        entry.saveToastTask?.cancel()
+        let feedback = HomeEntryFeedback.make(savedIDs: entry.pendingSavedEntryIDs, fromHome: entry.homeEntrySession, ledger: ledger.current, now: Dates.now)
+        entry.pendingSavedEntryIDs = []
+        if !feedback.highlightedIDs.isEmpty {
+            entry.receiptEntryIDs = feedback.highlightedIDs; entry.receiptFeedbackTrigger &+= 1
+        }
+        if showToastImmediately, let message {
+            navigation.toast = message
+            return
+        }
+        if !feedback.needsToast { return }
+        entry.saveToastTask = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(YubaiMotion.saveToastDelay)) } catch { return }
+            guard !Task.isCancelled, entry.entrySaveTrigger == trigger, !ledger.locked, navigation.sheet == nil, entry.entrySheet == nil, navigation.toast == nil else { return }
+            navigation.toast = message
+        }
+    }
+    func openSavingPage() {
+        if ledger.loadingLedger || ledger.locked { navigation.pendingSavingPage = true; return }
+        navigation.sheet = nil; navigation.settingsSheet = .saving
+    }
+    @discardableResult func restore(_ restored: Ledger) -> Bool {
+        guard canEditLedger() else { return false }
+        do { let saved = try persist(restored, reason: "恢复前", restoring: true); cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; ledger.undoLedger = nil; ledger.undoLabel = nil; navigation.billUndo = nil; navigation.toast = "账本已恢复，原账本已保留"; return true }
+        catch { self.navigation.error = error.localizedDescription; return false }
+    }
+    @discardableResult func recover(_ recovery: Recovery) -> Bool {
+        guard canEditLedger() else { return false }
+        let revision = ledger.ledgerRevision, repository = sync.localRepository
+        let read = ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try repository.readRecovery(recovery) }
+        Task { @MainActor in
+            do {
+                let restored = try await read.value
+                guard ledger.ledgerRevision == revision else { throw YubaiError.invalid("账本刚有变化，请重试这一步。") }
+                let saved = try persist(restored, reason: "恢复版本", restoring: true)
+                cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; navigation.billUndo = nil
+                ledger.clearUndo(); navigation.toast = "已恢复到所选版本"; navigation.sheet = nil
+            } catch { self.navigation.error = error.localizedDescription }
+        }
+        return true
+    }
+    func adoptPersistedPayloads(_ next: Ledger) { setLedger(next) }
+    func adoptSyncedLedger(_ next: Ledger) {
+        cancelEntrySaveMotion(); setLedger(next); ledger.loadFailure = nil; ledger.undoLedger = nil; ledger.undoLabel = nil; navigation.billUndo = nil
+    }
+    func recordSuccessfulBackup(of ledgerID: UUID, at date: Date) {
+        guard ledger.current.id == ledgerID else { return }
+        if update("记录备份时间", preservingUpdatedAt: true, recordUndo: false, entryMotion: false, showToast: false, { LedgerBackup.recordDone(in: &$0.preferences, now: date) }) {
+            // Undoing the preceding edit must not forget a successfully exported backup.
+            if var previous = ledger.undoLedger {
+                LedgerBackup.recordDone(in: &previous.preferences, now: date)
+                ledger.undoLedger = previous
+            }
+        }
+    }
+    @discardableResult func deleteOldScreenshots(months: Int, now: Date) async -> Bool {
+        guard canEditLedger(), ledger.loadFailure == nil else { return false }
+        guard !sync.syncBusy, !sync.checkingCloudAvailability else { return false }
+        guard organizer.execution == nil, !organizer.preparing else { return false }
+        let count = StorageAttachments.oldScreenshots(in: ledger.current, months: months, now: now).count
+        guard count > 0 else { return false }
+        ledger.storageBusy = true
+        defer { finishStorageOperation() }
+        await flushPersistence()
+        guard ledger.loadFailure == nil else { return false }
+        let repository = sync.localRepository, snapshot = ledger.current, location = sync.ledgerLocation
+        do {
+            let saved = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) {
+                let wasPending = repository.hasPendingSync
+                do {
+                    if location == .iCloud { try repository.markPendingSync(true) }
+                    return try repository.deleteOldScreenshots(from: snapshot, months: months, now: now)
+                } catch {
+                    if !wasPending { try? repository.markPendingSync(false) }
+                    throw error
+                }
+            }.value
+            cancelEntrySaveMotion(); setLedger(saved); ledger.clearUndo()
+            if location == .iCloud { sync.pendingUpload = saved; sync.pendingUploadPreservingRecovery = true; sync.pendingUploadRecoveryReason = "删除旧截图"; Task { await synchronizeLedger() } }
+            navigation.toast = "已删掉 \(count) 张截图"
+            return true
+        } catch { self.navigation.error = error.localizedDescription; return false }
+    }
+    @discardableResult func clearStorageHistory() async -> Bool {
+        guard canEditLedger() else { return false }
+        guard !sync.syncBusy else { navigation.error = "请等同步完成后再清除恢复历史。"; return false }
+        guard organizer.execution == nil, !organizer.preparing else { return false }
+        ledger.storageBusy = true
+        defer { finishStorageOperation() }
+        await flushPersistence()
+        let repository = sync.localRepository
+        do {
+            try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try repository.clearRecoveryHistory() }.value
+            ledger.clearUndo(); navigation.toast = "已清除恢复历史"; return true
+        } catch { self.navigation.error = error.localizedDescription; return false }
+    }
+    @discardableResult func eraseAllDeviceData() async -> Bool {
+        guard canEditLedger() else { return false }
+        guard !sync.syncBusy, !sync.checkingCloudAvailability else { navigation.error = "请等同步完成后再抹掉本机数据。"; return false }
+        ledger.storageBusy = true
+        defer { finishStorageOperation() }
+        do {
+            stopOrganizingImports()
+            await organizer.pendingTask?.value
+            await organizer.importTask?.value
+            try await eraseLocalStorageAndResetLocation()
+            cancelEntrySaveMotion(); setLedger(Ledger()); ledger.clearUndo()
+            ledger.loadFailure = nil; ledger.locked = false; navigation.importedURL = nil; navigation.sheet = nil; navigation.sheetSource = nil; navigation.pendingQuickSheet = nil
+            navigation.destination = .ledger; navigation.toast = nil; organizer.errors.removeAll(); overview.reviewPeriodSheet = nil; overview.accountValuationTarget = nil; navigation.ledgerPreset = nil
+            return true
+        } catch { self.navigation.error = error.localizedDescription; return false }
+    }
+    func flushBeforeSuspension() {
+        #if os(iOS)
+        let assertion = UIApplication.shared.beginBackgroundTask(withName: "保存账本", expirationHandler: nil)
+        Task { @MainActor in
+            await flushPersistence()
+            await ledger.ledgerWriter.flush()
+            if assertion != .invalid { UIApplication.shared.endBackgroundTask(assertion) }
+        }
+        #else
+        Task { await flushPersistence(); await ledger.ledgerWriter.flush() }
+        #endif
+    }
+    private func finishStorageOperation() {
+        ledger.storageBusy = false
+        if sync.syncAvailabilityNeedsRefresh { Task { await configureSync() } }
+    }
+    func unlock(useBiometrics: Bool = true) async {
+        let context = LAContext()
+        context.localizedFallbackTitle = "用设备密码"
+        let policy: LAPolicy = useBiometrics ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
+        var failure: NSError?
+        let available = context.canEvaluatePolicy(policy, error: &failure)
+        do {
+            if try await context.evaluatePolicy(available ? policy : .deviceOwnerAuthentication, localizedReason: "解锁你的余白账本") {
+                ledger.locked = false; if sync.syncChoice != nil { navigation.sheet = .syncVersions }
+            }
+        } catch let error as LAError where error.code == .userFallback { await unlock(useBiometrics: false) }
+        catch { self.navigation.error = "未能解锁。可以重试 Face ID、Touch ID 或设备密码。" }
+    }
+}

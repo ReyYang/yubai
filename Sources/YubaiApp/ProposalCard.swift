@@ -31,7 +31,7 @@ struct ProposalCard: View {
     }
     private var actions: some View {
         Group {
-            if store.preferences.hideAmounts {
+            if store.ledger.preferences.hideAmounts {
                 Button("显示金额") { store.update("显示金额", recordUndo: false) { $0.preferences.hideAmounts = false } }
                     .buttonStyle(PrimaryButtonStyle(compact: true)).accessibilityHint("显示金额后可核对并确认修改")
             } else {

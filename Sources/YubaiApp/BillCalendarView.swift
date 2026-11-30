@@ -10,7 +10,7 @@ struct BillBrandIcon: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var scheme
     private var icon: DS.Icon {
-        store.current.categories.first { $0.name == category && $0.income == inflow }.map(\.entryIcon) ?? .catOther
+        store.ledger.current.categories.first { $0.name == category && $0.income == inflow }.map(\.entryIcon) ?? .catOther
     }
     var body: some View {
         Group {
@@ -29,11 +29,11 @@ struct BillCalendarRow: View {
     @Environment(\.dynamicTypeSize) private var textSize
     let row: FixedFlowOccurrence
     var includesDate = false
-    private var plan: Plan? { store.plans.first { $0.id == row.planID } }
+    private var plan: Plan? { store.ledger.plans.first { $0.id == row.planID } }
     var body: some View {
         Group {
             if let plan {
-                Button { store.sheet = .editPlan(plan.id) } label: { summary }
+                Button { store.navigation.sheet = .editPlan(plan.id) } label: { summary }
                     .buttonStyle(PressButtonStyle()).accessibilityIdentifier("editFixedFlow_" + plan.id.uuidString)
             } else { summary }
         }.opacity(row.state == .paid ? 0.45 : 1).accessibilityElement(children: .contain)
@@ -59,14 +59,14 @@ struct BillCalendarRow: View {
     private var schedule: String {
         var value = plan.map { FixedFlowArrangement.schedule($0.frequency, date: $0.dueDate, monthlyDay: $0.monthlyDay).replacingOccurrences(of: " 日", with: " 号") } ?? FixedFlowPresentation.monthDay(row.date)
         if includesDate {
-            let date = ManualBookkeeping.dayLabel(row.date, now: store.financialNow)
+            let date = ManualBookkeeping.dayLabel(row.date, now: store.ledger.financialNow)
             if date != value { value = date + " · " + value }
         }
         if row.state == .paid { value += row.inflow ? " · 已收到" : " · 已付" }
         return value
     }
     private var amounts: some View {
-        AmountLabel(cents: row.amount, hide: store.preferences.hideAmounts, role: .amount,
+        AmountLabel(cents: row.amount, hide: store.ledger.preferences.hideAmounts, role: .amount,
                     sign: row.inflow ? .inflow : .outflow, ink: row.inflow ? YubaiColor.brandInk : YubaiColor.label)
     }
 }

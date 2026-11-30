@@ -20,13 +20,13 @@ struct QuickRepeatMenu: View {
         : nil
 
     var body: some View {
-        let hide = store.preferences.hideAmounts
+        let hide = store.ledger.preferences.hideAmounts
         OftenMenuCard(rows: items.map { ($0.id, $0.purpose, HomeDisplay.money($0.amount, hidden: hide)) },
                       onRow: { index in record(items[index]) },
-                      onEdit: { dismiss(); store.sheetSource = nil; store.sheet = .frequentEntries })
-            .task(id: store.ledgerRevision) {
+                      onEdit: { dismiss(); store.navigation.sheetSource = nil; store.navigation.sheet = .frequentEntries })
+            .task(id: store.ledger.ledgerRevision) {
                 guard QuickRepeatMenu.fixtureItems == nil else { return }
-                let ledger = store.current, now = Dates.now
+                let ledger = store.ledger.current, now = Dates.now
                 let value = await Task.detached(priority: .userInitiated) { EntryHistory.repeats(in: ledger, now: now, limit: HomeSpec.oftenRows) }.value
                 guard !Task.isCancelled else { return }
                 items = value.map { Item(id: $0.id, purpose: $0.purpose, amount: $0.amount, entry: $0) }
@@ -38,7 +38,7 @@ struct QuickRepeatMenu: View {
         defer { dismiss() }
         guard let entry = item.entry else { return }
         let now = Dates.now
-        let usable = store.accounts.first { $0.id == entry.accountID && !$0.archived } ?? ManualBookkeeping.defaultAccount(in: store.current)
+        let usable = store.ledger.accounts.first { $0.id == entry.accountID && !$0.archived } ?? ManualBookkeeping.defaultAccount(in: store.ledger.current)
         guard let account = usable else { return }
         do {
             var change = try ManualBookkeeping.change(amount: entry.amount, nature: .expense, accountID: account.id, day: now,
@@ -57,7 +57,7 @@ struct QuickRepeatMenu: View {
             guard saved else { return }
             store.setEntrySaveToast("已记下 1 笔")
             store.finishEntrySaveMotion()
-        } catch { store.error = error.localizedDescription }
+        } catch { store.navigation.error = error.localizedDescription }
     }
 }
 
@@ -104,7 +104,7 @@ struct QuickRepeatOverlay: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            if store.oftenMenu {
+            if store.navigation.oftenMenu {
                 DS.Color.scrim.ignoresSafeArea().contentShape(Rectangle())
                     .onTapGesture(perform: close).accessibilityHidden(true)
                     .transition(.opacity)
@@ -114,9 +114,9 @@ struct QuickRepeatOverlay: View {
                     .transition(reduceMotion ? .opacity : .scale(scale: DSInteraction.floatScale, anchor: .bottom).combined(with: .opacity))
             }
         }.ignoresSafeArea(.container, edges: .bottom)
-            .animation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation, value: store.oftenMenu)
-            .sensoryFeedback(.impact(weight: .medium), trigger: store.oftenMenu) { _, open in open }
+            .animation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.snappyAnimation, value: store.navigation.oftenMenu)
+            .sensoryFeedback(.impact(weight: .medium), trigger: store.navigation.oftenMenu) { _, open in open }
     }
 
-    private func close() { store.oftenMenu = false }
+    private func close() { store.navigation.oftenMenu = false }
 }

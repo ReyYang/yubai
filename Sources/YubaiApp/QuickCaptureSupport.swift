@@ -41,29 +41,29 @@ struct QuickEntryPrefill {
 extension AppStore {
     /// 记一笔 on a ledger with no account yet: prepare the default account first.
     func beginFirstEntry() {
-        homeEntrySession = destination == .ledger
+        entry.homeEntrySession = navigation.destination == .ledger
         guard update("开始记账", recordUndo: false, entryMotion: false, showToast: false, {
             FirstUse.prepareForEntry(&$0, now: Dates.now)
         }) else { return }
         openEntrySheet()
     }
     func requestCaptureSheet(_ next: AppSheet) {
-        if loadingLedger || locked { pendingQuickSheet = next }
+        if ledger.loadingLedger || ledger.locked { navigation.pendingQuickSheet = next }
         else {
-            if accounts.isEmpty || !preferences.onboardingComplete { _ = update("开始记账", recordUndo: false, entryMotion: false, showToast: false) { FirstUse.prepareForEntry(&$0, now: Dates.now) } }
+            if ledger.accounts.isEmpty || !ledger.preferences.onboardingComplete { _ = update("开始记账", recordUndo: false, entryMotion: false, showToast: false) { FirstUse.prepareForEntry(&$0, now: Dates.now) } }
             switch next {
             case .addEntry: openEntrySheet()
             case .prefilledEntry(let prefill): openEntrySheet(prefill)
             case .ask(let text): openAsk(text, send: !text.isEmpty)
             case .editEntry(let id):
-                if let entry = current.entries.first(where: { $0.id == id && $0.deletedAt == nil }) { openBillEditor(entry) }
-                else { error = "找不到账单。" }
-            default: sheetSource = nil; sheet = next
+                if let entry = ledger.current.entries.first(where: { $0.id == id && $0.deletedAt == nil }) { openBillEditor(entry) }
+                else { navigation.error = "找不到账单。" }
+            default: navigation.sheetSource = nil; navigation.sheet = next
             }
         }
     }
     func handleCaptureURL(_ url: URL) {
-        if loadingLedger { pendingOpenURL = url; return }
+        if ledger.loadingLedger { navigation.pendingOpenURL = url; return }
         guard url.scheme?.lowercased() == "yubai", let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
         func value(_ name: String) -> String? { parts.queryItems?.first { $0.name == name }?.value }
         switch url.host?.lowercased() {
@@ -79,7 +79,7 @@ extension AppStore {
     }
     /// App Intents 只在 App target 执行，和界面共用 MainActor、AppStore 及持久化／冲突检查。
     @discardableResult func captureUpdate<T>(_ reason: String, _ operation: (inout Ledger) throws -> T) throws -> T {
-        guard !syncBusy, syncChoice == nil, !switchingLedgerLocation, !choosingSyncVersion else { throw YubaiError.invalid("账本正在同步，请稍后再记。") }
+        guard !sync.syncBusy, sync.syncChoice == nil, !sync.switchingLedgerLocation, !sync.choosingSyncVersion else { throw YubaiError.invalid("账本正在同步，请稍后再记。") }
         var result: T?; var failure: Error?
         let saved = update(reason, recordUndo: false, reportError: false, entryMotion: false, allowLockedCapture: true) { ledger in
             do { result = try operation(&ledger) } catch { failure = error; throw error }

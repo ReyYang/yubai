@@ -11,15 +11,15 @@ struct RecurringView: View {
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("recurringBody")
-        let ledger = store.current, now = store.financialNow
-        let hidden = store.preferences.hideAmounts
+        let ledger = store.ledger.current, now = store.ledger.financialNow
+        let hidden = store.ledger.preferences.hideAmounts
         let total = SettingsSummary.monthlyFixed(in: ledger, now: now)
         let subscriptions = SettingsSummary.subscriptions(in: ledger, now: now)
         let shown = month ?? store.settingsFixture?.calendarMonth ?? Dates.calendar.dateInterval(of: .month, for: now)!.start
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "固定收支", add: {
-                store.subscriptionDraft = SubscriptionDraft(day: Dates.calendar.component(.day, from: now))
-                store.settingsSheet = .subAdd
+                store.navigation.subscriptionDraft = SubscriptionDraft(day: Dates.calendar.component(.day, from: now))
+                store.navigation.settingsSheet = .subAdd
             }, addLabel: "添加订阅")
             ScrollView {
                 VStack(alignment: .leading, spacing: .zero) {
@@ -58,8 +58,8 @@ struct RecurringView: View {
         let schedule = plan.frequency == .yearly ? "每年 " + SettingsDisplay.monthDay(due)
             : "每月 \(plan.monthlyDay ?? Dates.calendar.component(.day, from: plan.dueDate)) 日"
         let detail = [OverviewDisplay.money(plan.amount, hidden: hidden),
-                      schedule, plan.accountID.map { store.accountName($0) }].compactMap { $0 }.joined(separator: " · ")
-        return Button { store.sheet = .editPlan(plan.id) } label: {
+                      schedule, plan.accountID.map { store.ledger.accountName($0) }].compactMap { $0 }.joined(separator: " · ")
+        return Button { store.navigation.sheet = .editPlan(plan.id) } label: {
             HStack(spacing: DS.Space.s12) {
                 DSBrandTile(name: plan.title, slug: plan.iconSlug, size: SettingsSpec.rowTile)
                 VStack(alignment: .leading, spacing: .zero) {
@@ -188,9 +188,9 @@ struct CategorySettingsView: View {
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("categoriesBody")
-        let categories = store.current.orderedCategories(income: income)
+        let categories = store.ledger.current.orderedCategories(income: income)
         VStack(spacing: .zero) {
-            OverviewNavigationBar(title: "分类", add: { store.settingsSheet = .addCategory(income: income) }, addLabel: "添加分类")
+            OverviewNavigationBar(title: "分类", add: { store.navigation.settingsSheet = .addCategory(income: income) }, addLabel: "添加分类")
             DSSegmented(options: ["支出", "收入"], selection: $segment, width: SettingsSpec.segmentWidth, identifierPrefix: "categoriesDirection_")
                 .padding(.top, SettingsSpec.headerTop)
             ScrollView {
@@ -209,7 +209,7 @@ struct CategorySettingsView: View {
                 ZStack {
                     DS.Color.scrim.opacity(.zero).contentShape(Rectangle()).onTapGesture { self.menu = nil }.ignoresSafeArea()
                     DSActionMenu(items: [
-                        .init(title: "改名") { self.menu = nil; store.settingsSheet = .renameSubcategory(category: menu.category, sub: menu.sub, income: income) },
+                        .init(title: "改名") { self.menu = nil; store.navigation.settingsSheet = .renameSubcategory(category: menu.category, sub: menu.sub, income: income) },
                         .init(title: "删除", warning: true) {
                             self.menu = nil
                             store.update("删除小类") { try CategoryModel.removeSubcategory(menu.sub, from: menu.category, income: income, in: &$0) }
@@ -268,10 +268,10 @@ struct CategorySettingsView: View {
                             .contentShape(Rectangle())
                             .onLongPressGesture { menu = (category.name, sub) }
                             .accessibilityAddTraits(.isButton)
-                            .accessibilityAction(named: "改名") { store.settingsSheet = .renameSubcategory(category: category.name, sub: sub, income: income) }
+                            .accessibilityAction(named: "改名") { store.navigation.settingsSheet = .renameSubcategory(category: category.name, sub: sub, income: income) }
                             .accessibilityIdentifier("subcategory_" + sub)
                     }
-                    Button { store.settingsSheet = .addSubcategory(category: category.name, income: income) } label: {
+                    Button { store.navigation.settingsSheet = .addSubcategory(category: category.name, income: income) } label: {
                         HStack(spacing: HomeSpec.gap6) {
                             DSIconView(icon: .add, size: SettingsSpec.addIcon, color: DS.Color.accentInk)
                             Text("添加小类").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.accentInk)
@@ -322,7 +322,7 @@ struct AISettingsView: View {
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("aiBody")
-        let preferences = store.preferences
+        let preferences = store.ledger.preferences
         let share = preferences.cloudShareSettings
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "余白的 AI")
@@ -356,7 +356,7 @@ struct AISettingsView: View {
                         }
                     }
                     DSSettingsCard {
-                        Button { store.settingsSheet = .apiKey(enabling: false) } label: {
+                        Button { store.navigation.settingsSheet = .apiKey(enabling: false) } label: {
                             DSSettingsRow(icon: nil, name: "密钥", accessory: .link(keyHint), separator: false)
                         }.dsPressStyle().accessibilityIdentifier("openCloudKey")
                         HStack(spacing: DS.Space.s8) {
@@ -368,10 +368,10 @@ struct AISettingsView: View {
                         }
                         .padding(.trailing, DS.Space.s12).frame(minHeight: SettingsSpec.row)
                         .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
-                        Button { store.tabRouteRequest = .memories } label: {
-                            DSSettingsRow(icon: nil, name: "余白记得的", accessory: .link("\(store.settingsSummary.memoryCount.formatted()) 条"))
+                        Button { store.navigation.tabRouteRequest = .memories } label: {
+                            DSSettingsRow(icon: nil, name: "余白记得的", accessory: .link("\(store.ledger.settingsSummary.memoryCount.formatted()) 条"))
                         }.dsPressStyle().accessibilityIdentifier("openMemories")
-                        Button { store.settingsSheet = .weeklyTime } label: {
+                        Button { store.navigation.settingsSheet = .weeklyTime } label: {
                             DSSettingsRow(icon: nil, name: "每周回顾", accessory: .link(SettingsDisplay.reviewTime(preferences.reviewTime)))
                         }.dsPressStyle().accessibilityIdentifier("openWeeklyTime")
                     }.padding(.top, SettingsSpec.groupGap)
@@ -397,7 +397,7 @@ struct AISettingsView: View {
 
     /// Whether a key is saved, through the same provider the router uses; no request is sent.
     private func keyAvailable() async -> Bool {
-        var preferences = store.preferences
+        var preferences = store.ledger.preferences
         preferences.cloudAIEnabled = true
         if let fixture = store.settingsFixture {
             return await DeepSeekProvider.configured(preferences: preferences, feature: .answers,
@@ -410,7 +410,7 @@ struct AISettingsView: View {
     }
 
     private func setCloud(_ on: Bool) {
-        if on && !available { store.settingsSheet = .apiKey(enabling: true); return }
+        if on && !available { store.navigation.settingsSheet = .apiKey(enabling: true); return }
         store.update("云端 AI", entryMotion: false, showToast: false) { $0.preferences.cloudAIEnabled = on }
     }
 }
@@ -425,26 +425,26 @@ struct AccountEditView: View {
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("accountEditBody")
-        if let account = store.accounts.first(where: { $0.id == accountID }) {
-            let hidden = store.preferences.hideAmounts
+        if let account = store.ledger.accounts.first(where: { $0.id == accountID }) {
+            let hidden = store.ledger.preferences.hideAmounts
             let type = AccountType.of(account)
             VStack(spacing: .zero) {
                 OverviewNavigationBar(title: "编辑账户")
                 ScrollView {
                     VStack(spacing: SettingsSpec.groupGap) {
                         DSSettingsCard(leading: DS.Space.s16) {
-                            row("名称", account.name, first: true, id: "editAccountName") { store.settingsSheet = .accountName(accountID) }
-                            row("类型", type.title, id: "editAccountType") { store.settingsSheet = .accountType(accountID) }
+                            row("名称", account.name, first: true, id: "editAccountName") { store.navigation.settingsSheet = .accountName(accountID) }
+                            row("类型", type.title, id: "editAccountType") { store.navigation.settingsSheet = .accountType(accountID) }
                         }
                         if account.kind == .credit {
                             DSSettingsCard(leading: DS.Space.s16) {
-                                row("额度", OverviewDisplay.money(account.creditLimit, hidden: hidden), first: true, id: "editAccountLimit") { store.settingsSheet = .accountLimit(accountID) }
-                                row("账单日", account.creditStatementDay.map { "每月 \($0) 日" } ?? "未设", id: "editAccountStatement") { store.settingsSheet = .accountDay(accountID, statement: true) }
-                                row("还款日", account.creditPaymentDay.map { "每月 \($0) 日" } ?? "未设", id: "editAccountPayment") { store.settingsSheet = .accountDay(accountID, statement: false) }
+                                row("额度", OverviewDisplay.money(account.creditLimit, hidden: hidden), first: true, id: "editAccountLimit") { store.navigation.settingsSheet = .accountLimit(accountID) }
+                                row("账单日", account.creditStatementDay.map { "每月 \($0) 日" } ?? "未设", id: "editAccountStatement") { store.navigation.settingsSheet = .accountDay(accountID, statement: true) }
+                                row("还款日", account.creditPaymentDay.map { "每月 \($0) 日" } ?? "未设", id: "editAccountPayment") { store.navigation.settingsSheet = .accountDay(accountID, statement: false) }
                             }
                         }
                         DSSettingsCard(leading: DS.Space.s16) {
-                            row(account.kind == .investment ? "现值" : "余额", OverviewDisplay.money(store.balance(account), hidden: hidden), first: true, ink: true, id: "editAccountBalance") {
+                            row(account.kind == .investment ? "现值" : "余额", OverviewDisplay.money(store.ledger.balance(account), hidden: hidden), first: true, ink: true, id: "editAccountBalance") {
                                 store.openAccountValuation(account.kind == .investment ? .invest(accountID) : .reconcile(accountID))
                             }
                         }
@@ -464,7 +464,7 @@ struct AccountEditView: View {
                     SettingsConfirm(consequence: "归档后不再出现在资产和记一笔里，账目保留。", action: "归档",
                                     cancel: { confirmingArchive = false }) {
                         confirmingArchive = false
-                        if store.update("归档账户", entryMotion: false, { try Accounts.archive(accountID, in: &$0, now: store.financialNow) }) { dismiss() }
+                        if store.update("归档账户", entryMotion: false, { try Accounts.archive(accountID, in: &$0, now: store.ledger.financialNow) }) { dismiss() }
                     }
                 }
             }
@@ -533,14 +533,14 @@ struct WishesHubView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        let ledger = store.current
+        let ledger = store.ledger.current
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "心愿与回顾")
             ScrollView {
                 DSSettingsCard {
-                    row(.heart, "心愿单", "\(WishesHub.wishCount(in: ledger)) 件", first: true, id: "openWishlist") { store.tabRouteRequest = .wishlist }
-                    row(.mail, "每周来信", WishesHub.lastLetter(in: ledger).map(SettingsDisplay.monthDay) ?? "", id: "openWeekly") { store.tabRouteRequest = .weekly(nil) }
-                    row(.compass, "消费观", "\(WishesHub.valueCount(in: ledger)) 条", id: "openProfile") { store.tabRouteRequest = .profile }
+                    row(.heart, "心愿单", "\(WishesHub.wishCount(in: ledger)) 件", first: true, id: "openWishlist") { store.navigation.tabRouteRequest = .wishlist }
+                    row(.mail, "每周来信", WishesHub.lastLetter(in: ledger).map(SettingsDisplay.monthDay) ?? "", id: "openWeekly") { store.navigation.tabRouteRequest = .weekly(nil) }
+                    row(.compass, "消费观", "\(WishesHub.valueCount(in: ledger)) 条", id: "openProfile") { store.navigation.tabRouteRequest = .profile }
                 }.padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s4)
             }.scrollIndicators(.hidden)
         }

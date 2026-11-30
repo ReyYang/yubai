@@ -10,14 +10,14 @@ struct SavingsFloorSheet: View {
     var body: some View {
         AmountEntrySheet(title: "想一直留着", keypad: $keypad, primaryTitle: "好", primaryIdentifier: "saveSavingsFloor",
                          canSave: keypad.amount != nil, save: { save(keypad.resolve()) }) {
-            if store.current.profile.floorAmount != nil {
+            if store.ledger.current.profile.floorAmount != nil {
                 Button("清掉") { save(nil) }.buttonStyle(SecondaryButtonStyle())
                     .accessibilityIdentifier("clearSavingsFloor")
             }
         }.accessibilityIdentifier("savingsFloorSheet")
     }
     private func save(_ amount: Int64?) {
-        if store.update("想一直留着", entryMotion: false, { try Reserve.setFloor(amount, in: &$0, now: store.financialNow) }) { dismiss() }
+        if store.update("想一直留着", entryMotion: false, { try Reserve.setFloor(amount, in: &$0, now: store.ledger.financialNow) }) { dismiss() }
     }
 }
 

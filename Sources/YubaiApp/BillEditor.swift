@@ -21,8 +21,8 @@ struct FixedFlowEditor: View {
     @State private var initialized = false
     @State private var initialSignature = ""
     @State private var confirmingDiscard = false
-    private var accounts: [Account] { store.accounts.filter { !$0.archived || $0.id == accountID } }
-    private var saved: Plan? { store.plans.first { $0.id == planID } }
+    private var accounts: [Account] { store.ledger.accounts.filter { !$0.archived || $0.id == accountID } }
+    private var saved: Plan? { store.ledger.plans.first { $0.id == planID } }
     private var cents: Int64? { try? Money.parse(amount) }
     private var canSave: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (cents ?? 0) > 0 &&
@@ -38,7 +38,7 @@ struct FixedFlowEditor: View {
             amountCard
             scheduleCard
             moreCard
-        }.amountPrivacy(store.preferences.hideAmounts)
+        }.amountPrivacy(store.ledger.preferences.hideAmounts)
             .entryDiscardGuard(dirty: initialized && signature != initialSignature, amount: cents ?? 0, confirming: $confirmingDiscard)
             .onAppear(perform: load)
             .onChange(of: inflow) { _, value in
@@ -72,13 +72,13 @@ struct FixedFlowEditor: View {
                     }.buttonStyle(PressButtonStyle()).accessibilityLabel(frequency == .yearly ? "几月几号" : "哪一天")
                         .accessibilityIdentifier("fixedFlowDate")
                 }
-                if pickingDate { EntryCalendarView(selection: $date, today: store.financialNow, identifier: "fixedFlowCalendar") }
+                if pickingDate { EntryCalendarView(selection: $date, today: store.ledger.financialNow, identifier: "fixedFlowCalendar") }
                 EntryFormDivider()
                 EntryFormRow(title: inflow ? "收到哪里" : "从哪付") {
                     Menu {
                         Button("未指定") { accountID = nil; autoPay = false }
                         ForEach(accounts) { account in Button(account.name) { accountID = account.id } }
-                    } label: { Text(store.accountName(accountID)).yubaiFont(YubaiFont.row).lineLimit(1) }
+                    } label: { Text(store.ledger.accountName(accountID)).yubaiFont(YubaiFont.row).lineLimit(1) }
                         .accessibilityIdentifier("fixedFlowAccount")
                 }
             }
@@ -111,7 +111,7 @@ struct FixedFlowEditor: View {
                     if planID == nil { Toggle("要收", isOn: $inflow).frame(minHeight: YubaiSize.buttonHeight) }
                     EntryFormRow(title: "分类") {
                         Picker("分类", selection: $category) {
-                            ForEach(FixedFlows.categories(inflow: inflow, in: store.current), id: \.self) { Text(Classification.displayCategory($0)).tag($0) }
+                            ForEach(FixedFlows.categories(inflow: inflow, in: store.ledger.current), id: \.self) { Text(Classification.displayCategory($0)).tag($0) }
                         }.labelsHidden().accessibilityIdentifier("fixedFlowCategory")
                     }
                     Toggle("金额会变", isOn: Binding(get: { estimated }, set: { value in estimated = value; if value { autoPay = false } })).frame(minHeight: YubaiSize.buttonHeight).accessibilityIdentifier("fixedFlowEstimated")
@@ -126,18 +126,18 @@ struct FixedFlowEditor: View {
     }
     private func load() {
         guard !initialized else { return }
-        if let saved, let edit = FixedFlows.edit(planID: saved.id, in: store.current, now: store.financialNow) {
+        if let saved, let edit = FixedFlows.edit(planID: saved.id, in: store.ledger.current, now: store.ledger.financialNow) {
             title = edit.title; amount = Money.editableText(edit.amount)
             frequency = edit.frequency; date = edit.date; accountID = edit.accountID; category = edit.category
             inflow = edit.inflow; autoPay = edit.autoPay; estimated = edit.estimated
             intoFixedSavings = edit.intoFixedSavings; installments = edit.installments
-        } else { date = store.financialNow; accountID = ManualBookkeeping.defaultAccount(in: store.current)?.id }
+        } else { date = store.ledger.financialNow; accountID = ManualBookkeeping.defaultAccount(in: store.ledger.current)?.id }
         initialSignature = signature; initialized = true
     }
     private func cancel() { if signature != initialSignature { confirmingDiscard = true } else { dismiss() } }
     private func save() {
         guard canSave, let amount = cents else { return }
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines), now = store.financialNow
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines), now = store.ledger.financialNow
         if store.update(planID == nil ? "加上账单" : "改账单", entryMotion: false, { ledger in
             if let planID {
                 do {

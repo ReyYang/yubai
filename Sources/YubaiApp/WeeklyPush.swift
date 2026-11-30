@@ -30,19 +30,19 @@ import YubaiDesignSystem
 
 @MainActor extension AppStore {
     func setWeeklyLetterPush(_ enabled: Bool) async {
-        guard !updatingWeeklyPush else { return }
-        let id = current.id
-        updatingWeeklyPush = true
-        defer { updatingWeeklyPush = false }
+        guard !navigation.updatingWeeklyPush else { return }
+        let id = ledger.current.id
+        navigation.updatingWeeklyPush = true
+        defer { navigation.updatingWeeklyPush = false }
         if enabled {
             do {
                 let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
                 guard allowed else { return }
-            } catch { self.error = "暂时无法开启每周来信提醒。"; return }
+            } catch { self.navigation.error = "暂时无法开启每周来信提醒。"; return }
         }
-        guard current.id == id, !locked else { return }
+        guard ledger.current.id == id, !ledger.locked else { return }
         if update("保存每周来信提醒", { $0.preferences.weeklyLetterPush = enabled }) {
-            await WeeklyPush.sync(enabled: enabled, time: preferences.reviewTime)
+            await WeeklyPush.sync(enabled: enabled, time: ledger.preferences.reviewTime)
         }
     }
 }
@@ -53,9 +53,9 @@ struct WeeklyLetterReminder: View {
     @State private var denied = false
     var body: some View {
         VStack(alignment: .leading, spacing: YubaiSpace.space8) {
-            Toggle("每周来信提醒", isOn: Binding(get: { store.preferences.weeklyLetterPush }, set: { value in
+            Toggle("每周来信提醒", isOn: Binding(get: { store.ledger.preferences.weeklyLetterPush }, set: { value in
                 Task { await store.setWeeklyLetterPush(value); await refresh() }
-            })).tint(YubaiColor.toggleOn).disabled(store.updatingWeeklyPush).frame(minHeight: YubaiSize.rowSingle)
+            })).tint(YubaiColor.toggleOn).disabled(store.navigation.updatingWeeklyPush).frame(minHeight: YubaiSize.rowSingle)
             if denied {
                 HStack(spacing: YubaiSpace.space8) {
                     Text("通知没开").yubaiFont(YubaiFont.caption)

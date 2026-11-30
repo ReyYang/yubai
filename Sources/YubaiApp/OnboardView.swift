@@ -60,7 +60,7 @@ struct OnboardView: View {
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("onboardBody")
-        let draft = store.onboarding
+        let draft = store.navigation.onboarding
         ZStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: .zero) {
                 topBar(step: draft.step)
@@ -71,9 +71,9 @@ struct OnboardView: View {
                     .contentTransition(.opacity)
                 Group {
                     switch draft.step {
-                    case 1: OnboardPayday(draft: draft, now: store.financialNow)
-                    case 2: OnboardSaving(draft: draft, hidden: store.preferences.hideAmounts)
-                    default: OnboardAccounts(draft: draft, hidden: store.preferences.hideAmounts)
+                    case 1: OnboardPayday(draft: draft, now: store.ledger.financialNow)
+                    case 2: OnboardSaving(draft: draft, hidden: store.ledger.preferences.hideAmounts)
+                    default: OnboardAccounts(draft: draft, hidden: store.ledger.preferences.hideAmounts)
                     }
                 }
                 .id(draft.step)
@@ -134,14 +134,14 @@ struct OnboardView: View {
         let accounts = draft.accounts.filter(\.selected).map {
             Accounts.Draft(name: $0.name, kind: $0.type.kind, balance: ($0.type == .credit ? -1 : 1) * ($0.amount ?? 0))
         }
-        let day = draft.day, takeHome = draft.takeHome, saving = draft.saving, floor = draft.floor, now = store.financialNow
+        let day = draft.day, takeHome = draft.takeHome, saving = draft.saving, floor = draft.floor, now = store.ledger.financialNow
         _ = store.update("开始用余白", recordUndo: false, entryMotion: false, showToast: false) { ledger in
             try Onboarding.finish(day: day, takeHome: takeHome, saving: saving, floor: floor, accounts: accounts, in: &ledger, now: now)
         }
     }
 
     private func back() {
-        let draft = store.onboarding
+        let draft = store.navigation.onboarding
         guard draft.step > 1 else { return }
         move(to: draft.step - 1, draft)
     }
@@ -253,7 +253,7 @@ private struct OnboardSaving: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { draft.focusSaving = true }
-            Button { store.settingsSheet = .onboardFloor } label: {
+            Button { store.navigation.settingsSheet = .onboardFloor } label: {
                 HStack(spacing: DS.Space.s8) {
                     Text("底线存款").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
                     Spacer(minLength: DS.Space.s8)
@@ -287,7 +287,7 @@ private struct OnboardAccounts: View {
                 ForEach(draft.accounts) { account in tile(account) }
                 Button {
                     draft.editing = nil
-                    store.settingsSheet = .accountAdd(.debit, onboarding: true)
+                    store.navigation.settingsSheet = .accountAdd(.debit, onboarding: true)
                 } label: {
                     VStack(alignment: .leading, spacing: .zero) {
                         DSIconView(icon: .add, size: SettingsSpec.typeIcon, color: DS.Color.accentInk)
@@ -323,7 +323,7 @@ private struct OnboardAccounts: View {
                 draft.accounts[index].selected = true
             } else if account.amount == nil {
                 draft.editing = account.id
-                store.settingsSheet = .accountAdd(account.type, onboarding: true)
+                store.navigation.settingsSheet = .accountAdd(account.type, onboarding: true)
             } else if let index = draft.accounts.firstIndex(where: { $0.id == account.id }) {
                 draft.accounts[index].selected = false
             }

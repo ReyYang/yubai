@@ -18,10 +18,10 @@ struct BudgetDetailView: View {
 
     var body: some View {
         ZStack {
-            BudgetPage(period: Finance.spendableBreakdown(store.current, now: store.financialNow),
-                   budgets: HomeBudgets(in: store.current, now: store.financialNow),
-                   leftover: store.current.savingHistory.last(where: { $0.cycleEnd < store.financialNow })?.leftover ?? 0,
-                   hidden: store.preferences.hideAmounts, editing: editing, back: { dismiss() },
+            BudgetPage(period: Finance.spendableBreakdown(store.ledger.current, now: store.ledger.financialNow),
+                   budgets: HomeBudgets(in: store.ledger.current, now: store.ledger.financialNow),
+                   leftover: store.ledger.current.savingHistory.last(where: { $0.cycleEnd < store.ledger.financialNow })?.leftover ?? 0,
+                   hidden: store.ledger.preferences.hideAmounts, editing: editing, back: { dismiss() },
                    toggleEdit: {
                        withAnimation(reduceMotion ? DSMotion.reduceMotionAnimation : DSMotion.standardAnimation) { editOverride = !editing }
                    }, edit: { target = $0 }, move: move, openFormulaSource: openFormulaSource)
@@ -40,7 +40,7 @@ struct BudgetDetailView: View {
                 guard !loaded else { return }
                 loaded = true
                 if let category = initialCategory {
-                    let current = HomeBudgets(in: store.current, now: store.financialNow).ordered
+                    let current = HomeBudgets(in: store.ledger.current, now: store.ledger.financialNow).ordered
                         .first { $0.categories.contains(category) }
                     target = current.map(BudgetAmountTarget.init) ?? BudgetAmountTarget(category: category)
                 }
@@ -53,10 +53,10 @@ struct BudgetDetailView: View {
             if let id = row.entryIDs.first { store.requestCaptureSheet(.editEntry(id)) }
         case .income, .spent, .deposit, .balanceGap:
             store.resetRootNavigation()
-            store.ledgerPreset = LedgerPreset(mode: .detail, interval: period.interval, entryIDs: Set(row.entryIDs))
-        case .saving: store.tabRouteRequest = .savingRule
-        case .bills: store.tabRouteRequest = .cycleBills
-        case .carry, .withdrawal: store.tabRouteRequest = .reserve
+            store.navigation.ledgerPreset = LedgerPreset(mode: .detail, interval: period.interval, entryIDs: Set(row.entryIDs))
+        case .saving: store.navigation.tabRouteRequest = .savingRule
+        case .bills: store.navigation.tabRouteRequest = .cycleBills
+        case .carry, .withdrawal: store.navigation.tabRouteRequest = .reserve
         }
     }
 
@@ -69,7 +69,7 @@ struct BudgetDetailView: View {
 
     private func commit(_ amount: Int64?, target: BudgetAmountTarget) -> Bool {
         store.update("调整预算", entryMotion: false, showToast: false) {
-            try HomeBudgets.set(amount, id: target.id, category: target.category, in: &$0, now: store.financialNow)
+            try HomeBudgets.set(amount, id: target.id, category: target.category, in: &$0, now: store.ledger.financialNow)
         }
     }
 }
