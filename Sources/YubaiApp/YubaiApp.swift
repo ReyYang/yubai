@@ -177,6 +177,23 @@ private struct RootCoveredByOverlay: ViewModifier {
     }
 }
 
+/// Loading the ledger: nothing for the first 300 ms, then the page background alone. No spinner, no text.
+private struct LedgerLoadingPlaceholder: View {
+    @Environment(AppStore.self) private var store
+    @State private var shows = false
+
+    var body: some View {
+        ZStack { if shows { DS.Color.bg.ignoresSafeArea() } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityHidden(true)
+            .task {
+                guard (try? await Task.sleep(for: HomeSpec.loadingPlaceholderDelay)) != nil,
+                      store.ledger.loadingLedger else { return }
+                shows = true
+            }
+    }
+}
+
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var phase
@@ -201,7 +218,7 @@ struct RootView: View {
         // the tab stacks, including while their root pages are off screen.
         ZStack {
             ZStack {
-                if store.ledger.loadingLedger { ProgressView() }
+                if store.ledger.loadingLedger { LedgerLoadingPlaceholder() }
                 else if store.ledger.locked { lockedView }
                 else if let failure = store.ledger.loadFailure { recoveryView(failure) }
                 else if store.ledger.needsOnboarding { OnboardView().transition(.opacity) }
