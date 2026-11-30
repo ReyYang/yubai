@@ -149,16 +149,64 @@ public struct DailySpending: Equatable, Sendable {
 }
 
 public extension Ledger {
+    /// Every term must match one of: the bill's words (title, purpose, note, category, subcategory),
+    /// its account's name, its amount, or its day.
     func searchBills(_ query: String, now: Date) -> [Entry] {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !terms.isEmpty else { return [] }
         let lookup = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        let accountNames = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.name) })
         return activeEntries.filter { entry in
             guard entry.date <= now else { return false }
             let assignment = normalizedCategory(for: entry, entriesByID: lookup)
             let fields = [entry.title, entry.purpose ?? "", entry.category, entry.subcategory ?? "", entry.note,
-                          assignment.category, assignment.subcategory ?? "", Classification.displayCategory(assignment.category)]
-            return terms.allSatisfy { term in fields.contains { $0.localizedStandardContains(term) } }
+                          assignment.category, assignment.subcategory ?? "", Classification.displayCategory(assignment.category),
+                          accountNames[entry.accountID] ?? "", entry.otherAccountID.flatMap { accountNames[$0] } ?? ""]
+            return terms.allSatisfy { term in
+                fields.contains { $0.localizedStandardContains(term) }
+                    || BillSearchTerm.matchesAmount(term, cents: entry.amount)
+                    || BillSearchTerm.matchesDay(term, date: entry.date)
+            }
         }.sorted(by: HomeBillList.newestFirst)
+    }
+}
+
+/// How a typed term matches a bill's amount or day.
+public enum BillSearchTerm {
+    /// 「35」 finds 35.00–35.99; 「243.8」 finds 243.80–243.89; 「243.82」 finds exactly that.
+    /// A leading ¥, −, + or grouping commas are ignored. Anything that is not a plain number matches nothing.
+    public static func matchesAmount(_ term: String, cents: Int64) -> Bool {
+        var text = term.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: "，", with: "")
+        while let first = text.first, "¥￥-−+".contains(first) { text.removeFirst() }
+        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...2).contains(parts.count), let whole = parts.first, !whole.isEmpty,
+              whole.allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
+        let decimals = parts.count == 2 ? String(parts[1]) : ""
+        guard decimals.count <= 2, decimals.allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
+        if parts.count == 2, decimals.isEmpty { return false }
+        let amount = abs(cents)
+        guard let typedWhole = Int64(whole), typedWhole == amount / 100 else { return false }
+        return String(format: "%02d", Int(amount % 100)).hasPrefix(decimals)
+    }
+
+    /// 「11月28日」「11月28」「11.28」「11-28」「11/28」 find that day in any year; 「11月」 finds the month.
+    public static func matchesDay(_ term: String, date: Date) -> Bool {
+        let parts = Dates.calendar.dateComponents([.month, .day], from: date)
+        guard let month = parts.month, let day = parts.day else { return false }
+        var text = term
+        if text.hasSuffix("日") || text.hasSuffix("号") { text.removeLast() }
+        for separator in ["月", ".", "-", "/"] {
+            let pieces = text.components(separatedBy: separator)
+            guard pieces.count == 2, let typedMonth = number(pieces[0]) else { continue }
+            if pieces[1].isEmpty { return separator == "月" && typedMonth == month }
+            guard let typedDay = number(pieces[1]) else { continue }
+            return typedMonth == month && typedDay == day
+        }
+        return false
+    }
+
+    private static func number(_ text: String) -> Int? {
+        guard (1...2).contains(text.count), text.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return Int(text)
     }
 }
