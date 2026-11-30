@@ -39,7 +39,7 @@ enum TabRoute: Hashable {
     case entryDetail(UUID)
     case assets, accountDetail(UUID), overviewBills(Set<String>, DateInterval, Set<UUID>)
     case cycleBills
-    case recurring, categorySettings, aiSettings, currency, notices, accountEdit(UUID), wishesHub
+    case recurring, categorySettings, aiSettings, notices, accountEdit(UUID), wishesHub
 }
 
 struct TabNavigationLink<Content: View, Label: View>: View {
@@ -103,11 +103,6 @@ enum AppSheet: Identifiable {
                 resetRootNavigation()
             }
             if oldValue != ledger {
-                // Before `invalidateDerived`, which publishes the widget snapshot in the new main currency.
-                if oldValue.preferences != ledger.preferences, DisplayCurrency.configure(ledger, synced: rateSync.rates, now: Dates.now) {
-                    moneyDisplay = DisplayCurrency.current
-                }
-                if rateSync.rates == nil, ledger.preferences.legacySyncedRates != nil { rateSync.adoptLegacy(ledger.preferences.legacySyncedRates) }
                 invalidateDerived()
                 // The long-press menu never outlives its bill (synced away, swiped, deleted by a shortcut).
                 if let id = billMenu?.entryID, !ledger.entries.contains(where: { $0.id == id && $0.deletedAt == nil }) {
@@ -465,15 +460,6 @@ enum AppSheet: Identifiable {
         cachedEntryTimeline = (month, search, filter, allMonths, calendar, value)
         return value
     }
-    /// What `DisplayCurrency` holds, observed: pages that show amounts read it to redraw on a new rate.
-    private(set) var moneyDisplay = MoneyDisplay.cny
-    /// The rate behind the main currency changed with no ledger change: redraw what shows amounts.
-    /// Only the observed display and the widget: no ledger revision moves, so a write in flight is never
-    /// mistaken for a stale one.
-    func displayCurrencyChanged() {
-        moneyDisplay = DisplayCurrency.current
-        CaptureSnapshotBridge.publish(ledger)
-    }
     private func invalidateDerived() {
         // Here rather than in `ledger`'s didSet: fixtures set the ledger in init, where didSet does not run.
         CategoryIcons.configure(ledger.categories)
@@ -593,10 +579,6 @@ enum AppSheet: Identifiable {
     var askRequest: AskRequest?
     /// The bill whose long-press menu is open.
     var billMenu: BillMenuRequest?
-    /// A rate fetch is in flight (主币种与汇率 · 去更新 turns while it runs).
-    var rateSyncRunning = false
-    /// This device's synced rates and sync attempts (not in the ledger, not on iCloud).
-    var rateSync = RateSyncStore.load() { didSet { if rateSync != oldValue { rateSyncChanged() } } }
     /// The last home deletion's 撤销 bar. Survives the lock screen; ends at its own deadline.
     var billUndo: BillUndoNotice?
     @ObservationIgnored var billUndoExpiry: Task<Void, Never>?
@@ -732,8 +714,6 @@ enum AppSheet: Identifiable {
             settingsSheet = seed.sheet
             subscriptionDraft = seed.draft
             if let draft = seed.onboarding { onboarding = draft }
-            rateSync = seed.rateSync
-            DisplayCurrency.configure(ledger, synced: rateSync.rates, now: Dates.now)
             loadingLedger = false
             invalidateDerived()
             return
@@ -864,7 +844,7 @@ enum AppSheet: Identifiable {
             ledger = next
             if allowLockedCapture { undoLedger = nil; undoLabel = nil; toast = nil }
             if !recordUndo && !preservingUpdatedAt {
-                // A whole-ledger snapshot taken before this write would now roll it back too (主币种, 分类…).
+                // A whole-ledger snapshot taken before this write would now roll it back too (分类…).
                 clearUndo()
             }
             if recordUndo {
@@ -1164,8 +1144,6 @@ enum AppSheet: Identifiable {
         do {
             if try await context.evaluatePolicy(available ? policy : .deviceOwnerAuthentication, localizedReason: "解锁你的余白账本") {
                 locked = false; if syncChoice != nil { sheet = .syncVersions }
-                // A foreground return that found the ledger locked skipped the rate check; catch up now (backoff applies).
-                Task { await syncExchangeRatesIfNeeded() }
             }
         } catch let error as LAError where error.code == .userFallback { await unlock(useBiometrics: false) }
         catch { self.error = "未能解锁。可以重试 Face ID、Touch ID 或设备密码。" }
@@ -1181,12 +1159,6 @@ enum AppSheet: Identifiable {
     @NSApplicationDelegateAdaptor(LedgerTerminationDelegate.self) private var terminationDelegate
     #endif
     @State private var store = AppStore.shared
-    init() {
-        #if os(iOS)
-        // Background handlers must be registered before launch finishes.
-        RateRefreshTask.register(store: AppStore.shared)
-        #endif
-    }
     private var colorScheme: ColorScheme? {
         switch store.preferences.appearance {
         case "dark": .dark
@@ -1374,17 +1346,10 @@ struct RootView: View {
         #endif
         .onChange(of: phase) { _, newValue in
             guard !store.loadingLedger, !store.isDesignFixture else { return }
-            if newValue == .background {
-                store.flushBeforeSuspension()
-                #if os(iOS)
-                // Keeps a daily rate refresh queued for when the app is not opened.
-                RateRefreshTask.schedule()
-                #endif
-            }
+            if newValue == .background { store.flushBeforeSuspension() }
             if newValue == .active {
                 store.purgeExpiredEntries(); store.ask.expireIfNeeded(ledgerID: store.current.id); store.refreshTimeDerived(); IntelligenceRuntime.cloud.refresh()
-                // Rates after iCloud has settled (skipped while it is busy).
-                Task { await store.configureSync(); store.runCycleMaintenance(); await store.syncExchangeRatesIfNeeded() }
+                Task { await store.configureSync(); store.runCycleMaintenance() }
             }
             if newValue == .background && store.preferences.lockEnabled {
                 store.cancelEntrySaveMotion(); store.sheet = nil; store.entrySheet = nil; store.billCardID = nil; store.billMenu = nil; store.retainedEntryDraft = nil; store.reviewPeriodSheet = nil; store.accountValuationTarget = nil; store.settingsSheet = nil; store.askRequest = nil; store.ask.cancel(); store.toast = nil; store.locked = true
@@ -1403,7 +1368,6 @@ struct RootView: View {
             if !store.locked, store.pendingSavingPage { store.pendingSavingPage = false; store.openSavingPage() }
             if !store.locked, let pending = store.pendingQuickSheet { store.pendingQuickSheet = nil; store.requestCaptureSheet(pending) }
             await store.configureSync(); store.runCycleMaintenance()
-            await store.syncExchangeRatesIfNeeded()
         }
         .modifier(RootBackgroundTasks())
         .overlay(alignment: .top) {
@@ -1592,7 +1556,6 @@ struct RootView: View {
         case .recurring: RecurringView()
         case .categorySettings: CategorySettingsView()
         case .aiSettings: AISettingsView()
-        case .currency: CurrencyView()
         case .notices: NoticeSettingsView()
         case .wishesHub: WishesHubView()
         case .accountEdit(let id): AccountEditView(accountID: id)

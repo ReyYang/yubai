@@ -18,7 +18,6 @@ struct DSListRow: View {
     var tag: DSInlineTag? = nil
     var separator = true
 
-    var detailAmount: String? = nil
     var amountColor = DS.Color.ink
 
     struct Inline {
@@ -53,16 +52,13 @@ struct DSListRow: View {
                 Text(amount).dsText(DS.Font.nSpine).foregroundStyle(amountColor)
                     .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
             }
-            if detail != nil || detailAmount != nil {
-                HStack(spacing: DS.Space.s8) {
-                    Text(detail ?? "").lineLimit(1)
-                    Spacer(minLength: 0)
-                    if let detailAmount { Text(detailAmount).monospacedDigit().fixedSize() }
-                }.dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
+            if let detail {
+                Text(detail).lineLimit(1)
+                    .dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
                     .padding(.leading, DS.Size.icon + DS.Space.s12)
             }
         }
-        .frame(minHeight: detail == nil && detailAmount == nil ? DS.Size.rowBill : DS.Size.rowBill2)
+        .frame(minHeight: detail == nil ? DS.Size.rowBill : DS.Size.rowBill2)
         .dsFillWidth()
         .overlay(alignment: .top) {
             if separator {
@@ -654,7 +650,6 @@ struct DSFloatingCard: View {
     var amountColor = DS.Color.ink
     var effectValue = ""
     var effectTail = ""
-    var foreign = false
     var route: (Route, Route)?
     var recovery: AnyView?
     var recategorizationEnabled = true
@@ -683,14 +678,14 @@ struct DSFloatingCard: View {
                 }
                 if !impact.isEmpty {
                     HStack(spacing: DS.Space.s4) {
-                        Text(impact).foregroundStyle(foreign ? DS.Color.ink3 : DS.Color.accentInk)
+                        Text(impact)
                         if !effectValue.isEmpty { Text(effectValue).fontWeight(.semibold) }
                         if !effectTail.isEmpty { Text(effectTail) }
                     }.dsText(DS.Font.tLabel).monospacedDigit()
-                        .foregroundStyle(foreign ? DS.Color.ink : DS.Color.accentInk)
+                        .foregroundStyle(DS.Color.accentInk)
                         .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                         .padding(.horizontal, DS.Space.s12).frame(minHeight: HomeSpec.effectHeight)
-                        .dsPill(foreign ? DS.Color.surface : DS.Color.accentSoft).padding(.top, HomeSpec.formulaTop)
+                        .dsPill(DS.Color.accentSoft).padding(.top, HomeSpec.formulaTop)
                 }
             }.padding(.horizontal, HomeSpec.billCenterInset)
             if let recovery { recovery.padding(.horizontal, DS.Space.s16).padding(.top, HomeSpec.recoveryTop) }

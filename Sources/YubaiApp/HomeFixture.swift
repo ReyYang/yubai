@@ -168,8 +168,6 @@ enum HomeFixture: Equatable {
                 _ = add("吃饭", 126_400, "吃饭", Self.day(22), source: Self.dailySource)
             case .reimburse:
                 entry = add("便利店", 15_580, "吃饭", Self.day(21, time: "21:10"), account: credit) {
-                    $0.originalCurrency = .jpy
-                    $0.originalAmount = 328_000
                     $0.pendingRecovery = .reimbursement
                     $0.note = "东京出差"
                 }
@@ -218,8 +216,6 @@ enum HomeFixture: Equatable {
                 spend("星巴克臻选上海烘焙工坊（南京西路店）", 6_800, "咖啡", now, reimbursable: true, source: Self.stressSource)
                 spend("iPhone", 1_299_900, "数码与电子产品", now.addingTimeInterval(-1), on: credit, source: Self.stressSource)
                 _ = add("成田机场免税店", 750_500, "购物", now.addingTimeInterval(-2), account: credit, source: Self.stressSource) {
-                    $0.originalCurrency = .jpy
-                    $0.originalAmount = 15_800_000
                     $0.pendingRecovery = .split
                     $0.personalExpense = 375_250
                 }
@@ -235,10 +231,7 @@ enum HomeFixture: Equatable {
                     _ = add("基金定投", 100_000, "内部移动", Self.day(22, time: "08:00"), nature: .investBuy, destination: fund) {
                         $0.intoFixedSavings = false
                     }
-                    _ = add("便利店", 2_755, "吃饭", Self.day(21, time: "21:00"), account: credit) {
-                        $0.originalCurrency = .jpy
-                        $0.originalAmount = 58_000
-                    }
+                    _ = add("便利店", 2_755, "吃饭", Self.day(21, time: "21:00"), account: credit)
                     spend("Apple One", 6_800, "订阅", Self.day(21, time: "20:00"), on: credit)
                     spend("晚饭", 9_600, "吃饭", Self.day(21, time: "19:00"), on: wechat)
                 }

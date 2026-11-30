@@ -64,22 +64,9 @@ struct BillCalendarRow: View {
         if row.state == .paid { value += row.inflow ? " · 已收到" : " · 已付" }
         return value
     }
-    @ViewBuilder private var amounts: some View {
-        if let plan, plan.currency != .cny {
-            VStack(alignment: .trailing, spacing: YubaiSpace.space2) {
-                Text(plan.currency.amountText(plan.amount, hidden: store.preferences.hideAmounts)).yubaiFont(YubaiFont.amount)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text((row.state == .paid ? "实付 " : "约 ") + amount2(row.amount, hide: store.preferences.hideAmounts))
-                    .yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if row.state != .paid, FixedFlows.lastActual(planID: plan.id, in: store.current, now: store.financialNow) != nil {
-                    Text("上次实付").yubaiFont(YubaiFont.meta).foregroundStyle(YubaiColor.labelSecondary)
-                }
-            }
-        } else {
-            AmountLabel(cents: row.amount, hide: store.preferences.hideAmounts, role: .amount,
-                        sign: row.inflow ? .inflow : .outflow, ink: row.inflow ? YubaiColor.brandInk : YubaiColor.label)
-        }
+    private var amounts: some View {
+        AmountLabel(cents: row.amount, hide: store.preferences.hideAmounts, role: .amount,
+                    sign: row.inflow ? .inflow : .outflow, ink: row.inflow ? YubaiColor.brandInk : YubaiColor.label)
     }
 }
 

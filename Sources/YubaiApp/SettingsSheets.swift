@@ -10,7 +10,6 @@ enum SettingsSheet: Hashable, Identifiable {
     case subAdd, subIcon
     case addCategory(income: Bool), addSubcategory(category: String, income: Bool)
     case renameSubcategory(category: String, sub: String, income: Bool)
-    case rate(BillCurrency), mainCurrency(BillCurrency)
     case captureCard(String), captureMerchant(String), captureAddCard
     case accountAdd(AccountType?, onboarding: Bool)
     case accountName(UUID), accountType(UUID), accountLimit(UUID), accountDay(UUID, statement: Bool)
@@ -99,8 +98,6 @@ struct SettingsSheetHost: View {
         case let .renameSubcategory(category, sub, income): TextEntrySheet(title: "改名", placeholder: sub, initial: sub, identifier: "subcategoryName") { name, ledger in
             try CategoryModel.renameSubcategory(sub, in: category, to: name, income: income, ledger: &ledger)
         }
-        case .rate(let currency): RateSheet(currency: currency)
-        case .mainCurrency(let currency): MainCurrencyConfirm(currency: currency)
         case .captureCard(let card): CaptureCardSheet(card: card)
         case .captureMerchant(let key): CaptureMerchantSheet(key: key)
         case .captureAddCard: CaptureCardSheet(card: nil)
@@ -507,59 +504,6 @@ struct TextEntrySheet: View {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, clean != initial else { return }
         if store.update(title, entryMotion: false, showToast: false, { try save(clean, &$0) }) { close() }
-    }
-}
-
-// MARK: 币种
-
-struct RateSheet: View {
-    let currency: BillCurrency
-    @Environment(AppStore.self) private var store
-    @State private var text = ""
-    @State private var replace = true
-    @State private var loaded = false
-
-    private var value: Decimal? { Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")).flatMap { $0 > 0 ? $0 : nil } }
-
-    var body: some View {
-        SettingsSheetFrame(title: currency.unit, identifier: "rateSheet") { close in
-            KeypadSheetLayout(cta: "完成", enabled: value != nil, onKey: press, action: {
-                guard let value else { return }
-                let rate = ManualExchangeRate(currency: currency, cnyPerUnit: value, updatedAt: store.financialNow)
-                if store.update("汇率", entryMotion: false, showToast: false, { try FixedFlows.setRate(rate, in: &$0) }) { close() }
-            }) {
-                SettingsAmountBox(label: "1 " + currency.rawValue + " =", value: text.isEmpty ? "0" : text)
-                // Spec-Currency 设置 › 主币种与汇率: a fixed rate can go back to the daily synced one.
-                // Hidden while a 固定收支 bills in this currency: it needs the fixed rate.
-                if FixedFlows.exchangeRate(for: currency, in: store.current, now: store.financialNow) != nil,
-                   !store.current.plans.contains(where: { $0.currency == currency && $0.active }),
-                   let synced = store.rateSync.rates?.rate(for: currency) {
-                    Button {
-                        if store.update("汇率", entryMotion: false, showToast: false, { try FixedFlows.removeRate(currency, in: &$0) }) { close() }
-                    } label: {
-                        Text("用同步的 " + CurrencySettings.rateText(synced)).dsText(DS.Font.tLabelStrong).monospacedDigit()
-                            .foregroundStyle(DS.Color.accentInk).frame(maxWidth: .infinity, minHeight: DS.Size.tapMin, alignment: .trailing)
-                    }.dsPressStyle().accessibilityIdentifier("useSyncedRate")
-                }
-            }
-        }
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            text = FixedFlows.exchangeRate(for: currency, in: store.current, now: store.financialNow)?.valueText ?? ""
-        }
-    }
-
-    private func press(_ key: String) {
-        if replace { text = ""; replace = false }
-        switch key {
-        case "⌫": text = String(text.dropLast())
-        case ".": if !text.contains(".") { text = (text.isEmpty ? "0" : text) + "." }
-        default:
-            let decimals = text.split(separator: ".", omittingEmptySubsequences: false).dropFirst().first?.count ?? 0
-            guard text.count < 12, !(text.contains(".") && decimals >= 4) else { return }
-            text = text == "0" ? key : text + key
-        }
     }
 }
 

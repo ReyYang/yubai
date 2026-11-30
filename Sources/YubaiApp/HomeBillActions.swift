@@ -35,7 +35,6 @@ struct BillMenuRequest: Equatable {
     let name: String
     let amount: String
     let detail: String?
-    let detailAmount: String?
     let amountColor: Color
 }
 
@@ -174,7 +173,7 @@ struct HomeBillMenuOverlay: View {
 
     private var lifted: some View {
         DSListRow(icon: request.icon, name: request.name, amount: request.amount, detail: request.detail,
-                  separator: false, detailAmount: request.detailAmount, amountColor: request.amountColor)
+                  separator: false, amountColor: request.amountColor)
             .padding(.horizontal, DS.Space.s16)
             .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
             .dsShadow(DS.Shadow.float)

@@ -194,7 +194,7 @@ public enum Payday {
         if oldDay != day { plan.dueDate = paidThisMonth ? nextMonth : thisMonth }
         else if Dates.day(plan.dueDate) > thisMonth { plan.dueDate = thisMonth }
         plan.title = "工资"; plan.category = category; plan.amount = amount; plan.accountID = accountID
-        plan.monthlyDay = day; plan.autoPay = false; plan.estimated = false; plan.currency = .cny
+        plan.monthlyDay = day; plan.autoPay = false; plan.estimated = false
         let index: Int
         if let existing, let found = next.plans.firstIndex(where: { $0.id == existing.id }) {
             plan = try FixedFlows.replacement(plan, replacing: existing, amountChanged: amount != existing.amount, in: next, now: now)

@@ -77,7 +77,7 @@ final class EntrySheetLogicTests: XCTestCase {
         XCTAssertEqual(expr.evaluatedCents, 50_000)
     }
 
-    func testSaveMapperCoversExpenseReserveSplitReimbursementAndForeignCurrency() throws {
+    func testSaveMapperCoversExpenseReserveSplitAndReimbursement() throws {
         var ledger = makeLedger()
         let credit = ledger.accounts[2]
 
@@ -121,12 +121,10 @@ final class EntrySheetLogicTests: XCTestCase {
         XCTAssertEqual(beforeAA.available - afterAA.available, 7800)
         XCTAssertEqual(Finance.spendingAmount(savedAA, ledger: ledger), 2600)
 
-        // 3. Foreign currency reimbursement
-        let jpyInput = EntrySaveInput(
+        // 3. Reimbursement
+        let reimburseInput = EntrySaveInput(
             type: .expense,
-            amountCents: 328_000, // 3,280 JPY
-            currency: .jpy,
-            exchangeRate: Decimal(string: "0.0475"),
+            amountCents: 15_580,
             purpose: "出差 · 便利店",
             category: "餐饮",
             subcategory: "零食水果",
@@ -134,15 +132,13 @@ final class EntrySheetLogicTests: XCTestCase {
             date: now,
             exception: .reimbursement
         )
-        let jpyChange = try EntrySaveMapper.makeChange(jpyInput, in: ledger, now: now)
-        try jpyChange.apply(to: &ledger)
-        let savedJPY = try XCTUnwrap(ledger.entries.last)
-        XCTAssertEqual(savedJPY.amount, 15_580)
-        XCTAssertEqual(savedJPY.originalCurrency, .jpy)
-        XCTAssertEqual(savedJPY.originalAmount, 328_000)
-        XCTAssertEqual(savedJPY.pendingRecovery, .reimbursement)
-        let afterJPY = Finance.spendableBreakdown(ledger, now: now)
-        XCTAssertEqual(afterAA.available - afterJPY.available, 15_580)
+        let reimburseChange = try EntrySaveMapper.makeChange(reimburseInput, in: ledger, now: now)
+        try reimburseChange.apply(to: &ledger)
+        let savedReimburse = try XCTUnwrap(ledger.entries.last)
+        XCTAssertEqual(savedReimburse.amount, 15_580)
+        XCTAssertEqual(savedReimburse.pendingRecovery, .reimbursement)
+        let afterReimburse = Finance.spendableBreakdown(ledger, now: now)
+        XCTAssertEqual(afterAA.available - afterReimburse.available, 15_580)
     }
 
     func testCountsFromCycleStartExcludesCurrentCycleAndIncludesNextCycle() throws {
@@ -273,8 +269,6 @@ final class EntrySheetLogicTests: XCTestCase {
         let legacyEntry = try JSONDecoder().decode(Entry.self, from: legacyJSON)
         XCTAssertNil(legacyEntry.pendingRecovery)
         XCTAssertNil(legacyEntry.countsFromCycleStart)
-        XCTAssertNil(legacyEntry.originalCurrency)
-        XCTAssertNil(legacyEntry.originalAmount)
     }
     func testInvestmentPlanPostsBothLegsOnFutureManualAndAutomaticPayments() throws {
         var ledger = makeLedger()
@@ -361,7 +355,7 @@ final class EntrySheetLogicTests: XCTestCase {
         XCTAssertEqual(ledger.fixedSavingsTotal(now: nextCycle), 100_000)
     }
 
-    func testImportMergePreservesManualRecoveryDeferredIncomeAndCurrency() throws {
+    func testImportMergePreservesManualRecoveryAndDeferredIncome() throws {
         let account = try XCTUnwrap(makeLedger().accounts.first)
         let deferred = Dates.addDays(3, to: now)
         for nature in [Nature.expense, .income] {
@@ -370,8 +364,6 @@ final class EntrySheetLogicTests: XCTestCase {
             manual.recordedAt = now
             if nature == .expense { manual.pendingRecovery = .split; manual.personalExpense = 10_000 }
             if nature == .income { manual.countsFromCycleStart = deferred }
-            manual.originalCurrency = .usd
-            manual.originalAmount = 3_500
 
             let imported = Entry(date: Dates.addDays(1, to: now), amount: manual.amount, nature: nature,
                                  accountID: account.id, title: "导入", category: Classification.pendingCategory)
@@ -382,8 +374,6 @@ final class EntrySheetLogicTests: XCTestCase {
             XCTAssertEqual(merged.pendingRecovery, nature == .expense ? .split : nil)
             XCTAssertEqual(merged.personalExpense, nature == .expense ? 10_000 : nil)
             XCTAssertEqual(merged.countsFromCycleStart, nature == .income ? deferred : nil)
-            XCTAssertEqual(merged.originalCurrency, .usd)
-            XCTAssertEqual(merged.originalAmount, 3_500)
         }
     }
 
@@ -437,9 +427,7 @@ final class EntrySheetLogicTests: XCTestCase {
         XCTAssertEqual(effect(input)?.text, "待收回 52.00")
         XCTAssertTrue(effect(input)?.warning == true)
         input.exception = .reimbursement
-        input.currency = .jpy
-        input.exchangeRate = Decimal(string: "0.0475")
-        input.amountCents = 328_000
+        input.amountCents = 15_580
         XCTAssertEqual(effect(input)?.text, "待收回 155.80")
         XCTAssertTrue(effect(input)?.warning == true)
 

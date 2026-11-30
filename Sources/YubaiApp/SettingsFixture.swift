@@ -4,8 +4,8 @@ import YubaiCore
 /// Canvas data for the settings, account and first-open boards. Debug launch arguments only.
 enum SettingsFixture: Equatable {
     case main, mainEnd, cycle, recurring, categories, ai, aiKey, aiKeySaved, aiKeyDelete, hub
-    case accountAdd, accountEdit, saving, floor, subAdd, subIcon, currency, export
-    case currencyConfirm, syncFail, quick, quickCards, quickMerchants
+    case accountAdd, accountEdit, saving, floor, subAdd, subIcon, export
+    case quick, quickCards, quickMerchants
     case onboard(Int)
 
     static let current: Self? = {
@@ -32,9 +32,6 @@ enum SettingsFixture: Equatable {
         case "floor": return .floor
         case "sub-add": return .subAdd
         case "sub-icon": return .subIcon
-        case "currency": return .currency
-        case "currency-confirm": return .currencyConfirm
-        case "sync-fail": return .syncFail
         case "quick": return .quick
         case "quick-cards": return .quickCards
         case "quick-merchants": return .quickMerchants
@@ -60,7 +57,6 @@ enum SettingsFixture: Equatable {
 
     #if DEBUG
     struct Seed {
-        var rateSync = RateSyncState()
         var ledger: Ledger
         var route: [TabRoute] = []
         var sheet: SettingsSheet?
@@ -124,20 +120,6 @@ enum SettingsFixture: Equatable {
             plan.monthlyDay = day; plan.accountID = account; plan.iconSlug = slug
             ledger.plans.append(plan)
         }
-        // canvas Main.dc.html 主币种与汇率: CAD from the daily sync, USD fixed by hand.
-        ledger.preferences.billExchangeRates = [
-            ManualExchangeRate(currency: .usd, cnyPerUnit: Decimal(string: "7.2")!, updatedAt: Self.date("2026-11-20")),
-        ]
-        let fetched = self == .syncFail ? Self.date("2026-11-15 08:00") : Self.date("2026-11-23 08:00")
-        let rates = SyncedExchangeRates(
-            date: Self.date("2026-11-22"), fetchedAt: fetched,
-            cnyPerUnit: ["CAD": Decimal(string: "5.1012")!, "USD": Decimal(string: "7.1103")!, "JPY": Decimal(string: "0.0471")!,
-                         "HKD": Decimal(string: "0.9134")!, "EUR": Decimal(string: "7.6518")!, "GBP": Decimal(string: "8.9930")!,
-                         "SGD": Decimal(string: "5.3021")!, "AUD": Decimal(string: "4.6702")!])
-        let rateSync = RateSyncState(rates: rates, lastAttempt: self == .syncFail ? Self.date("2026-11-23 08:00") : fetched,
-                                     lastSuccess: fetched, failures: self == .syncFail ? 3 : 0,
-                                     lastError: self == .syncFail ? "网络连不上" : nil)
-        ledger.preferences.lastBillCurrency = .cad
         // canvas 快速记账: two cards seen, one more given an account; six remembered merchants.
         for (index, (merchant, card)) in [("瑞幸咖啡", "招行 尾号 6214"), ("美团外卖", "招行 尾号 6214"), ("滴滴出行", "招行信用卡 尾号 0938")].enumerated() {
             _ = try? QuickCapture.applePay(merchant: merchant, amount: "¥\(18 + index * 7).00", card: card,
@@ -176,7 +158,6 @@ enum SettingsFixture: Equatable {
         spend(1_284 - 86 - 112, from: "2025-01-01", days: 600)
 
         var seed = Seed(ledger: ledger)
-        seed.rateSync = rateSync
         switch self {
         case .main, .mainEnd: seed.route = [.settings]
         case .cycle: seed.route = [.settings]; seed.sheet = .cycle
@@ -194,8 +175,6 @@ enum SettingsFixture: Equatable {
         case .subIcon:
             seed.route = [.settings, .recurring]; seed.sheet = .subIcon
             seed.draft = SubscriptionDraft(name: "Apple One", amount: 6_800, day: 12, yearly: false, slug: nil)
-        case .currency, .syncFail: seed.route = [.settings, .currency]
-        case .currencyConfirm: seed.route = [.settings, .currency]; seed.sheet = .mainCurrency(.usd)
         case .quick: seed.route = [.settings, .quickCapture]
         case .quickCards: seed.route = [.settings, .quickCapture, .quickCards]
         case .quickMerchants: seed.route = [.settings, .quickCapture, .quickMerchants]
