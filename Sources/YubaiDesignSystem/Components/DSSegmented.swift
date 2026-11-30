@@ -11,6 +11,7 @@ public struct DSSegmented<Value: Hashable>: View {
     public var compact = false
     @Namespace private var thumb
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.dsAnimationsEnabled) private var enabled
 
@@ -24,7 +25,7 @@ public struct DSSegmented<Value: Hashable>: View {
         // At accessibility sizes the text outgrows the 34 pt track: track and segments grow from the 44 pt target.
         let large = typeSize.isAccessibilitySize
         let height = large ? DS.Size.tapMin : compact ? SettingsSpec.toneHeight : DS.Size.pillH
-        DSSegmentedLayout(forceStacked: forceStacked, inset: inset, trackHeight: large ? nil : height) {
+        DSSegmentedLayout(forceStacked: forceStacked, inset: inset, trackHeight: large ? nil : height, scale: displayScale) {
             RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).fill(DS.Color.surface)
             ForEach(choices.indices, id: \.self) { index in
                 segment(choices[index].0, title: choices[index].1, inset: inset, height: height)

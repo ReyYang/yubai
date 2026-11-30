@@ -8,6 +8,8 @@ struct DSSegmentedLayout: Layout {
     var forceStacked: Bool
     var inset: CGFloat
     var trackHeight: CGFloat?
+    /// Segment edges snap to whole pixels, as a stack's would.
+    var scale: CGFloat = 1
 
     struct Arrangement {
         var stacked: Bool
@@ -35,8 +37,10 @@ struct DSSegmentedLayout: Layout {
         }
         let heights = segments.map { $0.sizeThatFits(ProposedViewSize(width: share, height: nil)).height }
         let height = heights.max() ?? .zero
+        func snap(_ x: CGFloat) -> CGFloat { (x * scale).rounded() / scale }
         for index in segments.indices.map({ $0 - segments.startIndex }) {
-            frames.append(CGRect(x: inset + CGFloat(index) * share, y: .zero, width: share, height: height))
+            let minX = snap(inset + CGFloat(index) * share), maxX = snap(inset + CGFloat(index + 1) * share)
+            frames.append(CGRect(x: minX, y: .zero, width: maxX - minX, height: height))
         }
         return Arrangement(stacked: false, size: CGSize(width: content + 2 * inset, height: height), frames: frames)
     }
