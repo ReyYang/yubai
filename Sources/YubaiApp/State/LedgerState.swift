@@ -118,10 +118,11 @@ import YubaiDesignSystem
     // MARK: Replacing the ledger
     /// Swap in `next`; derived values are rebuilt when it differs. Cross-object effects
     /// (navigation reset on a new ledger id, the bill menu) belong to `AppStore.setLedger`.
-    func replace(with next: Ledger) {
+    @discardableResult func replace(with next: Ledger) -> Bool {
         let changed = ledger != next
         ledger = next
         if changed { invalidateDerived() }
+        return changed
     }
     /// Startup and fixtures: install a ledger and always rebuild derived values.
     func install(_ next: Ledger) {

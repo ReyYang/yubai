@@ -149,9 +149,9 @@ import YubaiDesignSystem
             ask.reset(); ask.request = nil; navigation.billUndo = nil
             resetRootNavigation()
         }
-        ledger.replace(with: next)
+        let changed = ledger.replace(with: next)
         ask.questionsLedgerID = ledger.current.id
-        if previous != next, let id = navigation.billMenu?.entryID,
+        if changed, let id = navigation.billMenu?.entryID,
            !next.entries.contains(where: { $0.id == id && $0.deletedAt == nil }) {
             navigation.billMenu = nil
         }
@@ -161,16 +161,16 @@ import YubaiDesignSystem
         overview.reset()
         entry.reset()
     }
-    /// The batches being organized feed the home tasks; both change together.
+    /// The batches being organized feed the home tasks; the ledger state holds the only copy.
     func setOrganizingBatches(_ ids: Set<UUID>) {
-        organizer.setOrganizingImportBatchIDs(ids)
         ledger.setOrganizingBatches(ids)
     }
     func openAsk(_ text: String = "", send: Bool = false) {
         guard !ledger.locked else { return }
         ask.request = AskRequest(text: text, send: send)
     }
-    var accountBeingValued: Account? { overview.accountBeingValued(in: ledger.accounts) }
+    // Read the target first so a closed sheet never observes the account list.
+    var accountBeingValued: Account? { overview.accountValuationTarget == nil ? nil : overview.accountBeingValued(in: ledger.accounts) }
     var showsOverviewOverlay: Bool { overview.reviewPeriodSheet != nil || accountBeingValued != nil || navigation.settingsSheet != nil }
 
     func openAccountValuation(_ target: AccountValuationTarget) {

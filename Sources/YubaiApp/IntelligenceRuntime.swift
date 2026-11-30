@@ -355,7 +355,7 @@ private struct FeatureCloudTransport: ChatTransport {
         let id = UUID()
         let execution = ImportOrganizationExecution(id: id, before: ledger.current, progress: progress) { [weak self] in
             guard let self, self.organizer.execution?.id == id else { return }
-            for batchID in self.organizer.organizingImportBatchIDs {
+            for batchID in self.ledger.organizingBatchIDs {
                 self.organizer.errors[batchID] = ImportOrganizer.failureMessage(ImportOrganizer.Failure.backgroundExpired)
             }
             self.stopOrganizingImports()
@@ -367,7 +367,7 @@ private struct FeatureCloudTransport: ChatTransport {
     private func finishImportOrganization() {
         let complete = organizer.progress.map { $0.completed == $0.total } ?? false
         organizer.execution?.finish(success: complete && !Task.isCancelled &&
-            organizer.organizingImportBatchIDs.allSatisfy { organizer.errors[$0] == nil })
+            ledger.organizingBatchIDs.allSatisfy { organizer.errors[$0] == nil })
         organizer.execution = nil
         organizer.continuesInBackground = false
         setOrganizingBatches([])
@@ -381,7 +381,7 @@ private struct FeatureCloudTransport: ChatTransport {
         guard !Task.isCancelled, !ledger.locked || organizer.continuesInBackground,
               ledger.loadFailure == nil, ledger.preferences.isAIEnabled(for: .importClassification) else { return }
         let ids = ledger.current.imports.filter {
-            $0.needsOrganization == true && $0.undoneAt == nil && (organizer.execution == nil || organizer.organizingImportBatchIDs.contains($0.id))
+            $0.needsOrganization == true && $0.undoneAt == nil && (organizer.execution == nil || ledger.organizingBatchIDs.contains($0.id))
         }.map(\.id)
         if organizer.execution == nil, !(await beginImportOrganization(batchIDs: ids)) { return }
         organizer.organizingPendingImports = true
@@ -441,7 +441,7 @@ private struct FeatureCloudTransport: ChatTransport {
                 navigation.toast = nil
                 return
             }
-            if self.organizer.organizingPendingImports, self.organizer.organizingImportBatchIDs.contains(where: { self.organizer.errors[$0] != nil }) { return }
+            if self.organizer.organizingPendingImports, self.ledger.organizingBatchIDs.contains(where: { self.organizer.errors[$0] != nil }) { return }
             let skipped = ledger.current.imports.first { $0.id == batchID }?.organization?.skipped ?? []
             navigation.toast = skipped.isEmpty ? "导入整理完成" : "整理完成；" + skipped.joined(separator: "；")
         } catch is CancellationError { }
@@ -465,7 +465,7 @@ private struct FeatureCloudTransport: ChatTransport {
             try Task.checkCancellation()
             let before = ledger.current, revision = ledger.ledgerRevision, repository = sync.localRepository
             let diskRevision = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { repository.revision }.value
-            let location = sync.ledgerLocation, batches = organizer.organizingImportBatchIDs
+            let location = sync.ledgerLocation, batches = ledger.organizingBatchIDs
             let preparation = Task.detached(priority: .userInitiated) {
                 try Task.checkCancellation()
                 let prepared = try result.preparingCheckpoint(entryIDs: completedIDs, snapshot: snapshot, current: before, batchID: batchID)
