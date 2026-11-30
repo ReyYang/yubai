@@ -13,48 +13,18 @@ struct SettingsView: View {
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("settingsBody")
-        let ledger = store.ledger.current, now = store.ledger.financialNow
-        let hidden = store.ledger.preferences.hideAmounts
+        let sections = SettingsHome.entries(input)
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "设置")
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: SettingsSpec.groupGap) {
-                        DSSettingsCard {
-                            link(.cycle, "周期起始日", SettingsDisplay.cycleDay(CycleStart.day(in: ledger, now: now)), brand: true, first: true, id: "settingsCycle") { store.navigation.settingsSheet = .cycle }
-                            link(.saveFirst, "先攒", SettingsDisplay.money(store.ledger.settingsSummary.savingTarget, hidden: hidden), brand: true, id: "settingsSaving") { store.navigation.settingsSheet = .saving }
-                            link(.floor, "底线存款", store.ledger.profile.floorAmount.map { SettingsDisplay.money($0, hidden: hidden) } ?? "未设", brand: true, id: "settingsFloor") { store.navigation.settingsSheet = .floor }
-                        }
-                        DSSettingsCard {
-                            link(.subscription, "固定收支", "每月 " + SettingsDisplay.money(store.ledger.settingsSummary.monthlyFixed, hidden: hidden), first: true, id: "settingsRecurring") { store.navigation.tabRouteRequest = .recurring }
-                            link(.catAll, "分类", "\(ledger.orderedCategories(income: false).count) 个", id: "openCategories") { store.navigation.tabRouteRequest = .categorySettings }
-                            link(.acctDebit, "账户", "\(store.ledger.accounts.filter { !$0.archived }.count.formatted()) 个", id: "settingsAccounts") { store.navigation.tabRouteRequest = .settingsAccounts }
-                        }
-                        DSSettingsCard {
-                            link(.bolt, "快速记账", "近 7 天 \(store.ledger.quickCaptureStats.recent.formatted()) 笔", brand: true, first: true, id: "openQuickCapture") { store.navigation.tabRouteRequest = .quickCapture }
-                        }
-                        DSSettingsCard {
-                            link(.ai, "余白的 AI", cloudAI ? "DeepSeek" : "未开", first: true, id: "openIntelligencePrivacy") { store.navigation.tabRouteRequest = .aiSettings }
-                            link(.memory, "余白记得的", "\(store.ledger.settingsSummary.memoryCount.formatted()) 条", id: "openMemories") { store.navigation.tabRouteRequest = .memories }
-                            link(.heart, "心愿与回顾", "\(WishesHub.wishCount(in: ledger)) 件心愿", id: "openWishesHub") { store.navigation.tabRouteRequest = .wishesHub }
-                            link(.bell, "通知", "\(SettingsDisplay.noticeCount(store.ledger.preferences)) 项", id: "openNoticeSettings") { store.navigation.tabRouteRequest = .notices }
-                        }
-                        DSSettingsCard {
-                            DSSettingsRow(icon: .lock, name: unlockName, accessory: .toggle(Binding(get: { store.ledger.preferences.lockEnabled }, set: setLock)), separator: false)
-                                .accessibilityIdentifier("settingsLock")
-                            if SettingsDisplay.iCloudAvailable {
-                                DSSettingsRow(icon: .cloud, name: "iCloud 同步", accessory: .toggle(Binding(get: { store.sync.ledgerLocation == .iCloud }, set: { on in
-                                    Task { await store.switchLedgerLocation(to: on ? .iCloud : .local) }
-                                })))
-                                .accessibilityIdentifier("settingsICloud")
+                        ForEach(sections) { section in
+                            DSSettingsCard {
+                                ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
+                                    SettingsEntryRow(row: row, first: index == 0, perform: perform)
+                                }
                             }
-                            link(.half, "外观", SettingsDisplay.appearance(store.ledger.preferences.appearance), id: "settingsAppearance") { store.navigation.settingsSheet = .appearance }
-                        }
-                        DSSettingsCard {
-                            link(.clock, "备份与恢复", store.ledger.preferences.lastBackupAt.map(SettingsDisplay.monthDay) ?? "未备份", first: true, id: "openBackup") { store.navigation.tabRouteRequest = .backup }
-                            link(.inbox, "导入记录", store.ledger.imports.filter { $0.undoneAt == nil }.map(\.importedAt).max().map(SettingsDisplay.monthDay) ?? "", id: "openImportHistory") { store.navigation.tabRouteRequest = .importHistory }
-                            link(.export, "导出账单", "CSV", id: "settingsExport") { store.navigation.settingsSheet = .export }
-                            link(.disk, "存储空间", storageSize ?? "", id: "openStorage") { store.navigation.tabRouteRequest = .storage }
                         }
                         Text("余白 " + SettingsDisplay.version).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
                             .frame(maxWidth: .infinity).id("settingsEnd")
@@ -76,11 +46,31 @@ struct SettingsView: View {
         #endif
     }
 
-    private func link(_ icon: DS.Icon, _ name: String, _ value: String, brand: Bool = false, first: Bool = false,
-                      id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            DSSettingsRow(icon: icon, name: name, tint: brand ? DS.Color.accentInk : DS.Color.ink2, accessory: .link(value), separator: !first)
-        }.dsPressStyle().accessibilityIdentifier(id)
+    /// The values the page shows, read from the store.
+    private var input: SettingsHome.Input {
+        let ledger = store.ledger.current, now = store.ledger.financialNow
+        let summary = store.ledger.settingsSummary
+        return SettingsHome.Input(
+            cycleDay: CycleStart.day(in: ledger, now: now), savingTarget: summary.savingTarget,
+            floorAmount: store.ledger.profile.floorAmount, monthlyFixed: summary.monthlyFixed,
+            expenseCategoryCount: ledger.orderedCategories(income: false).count,
+            activeAccountCount: store.ledger.accounts.filter { !$0.archived }.count,
+            quickCaptureRecent: store.ledger.quickCaptureStats.recent, cloudAIAvailable: cloudAI,
+            memoryCount: summary.memoryCount, wishCount: WishesHub.wishCount(in: ledger),
+            noticeCount: SettingsDisplay.noticeCount(store.ledger.preferences), lockName: unlockName,
+            lockEnabled: store.ledger.preferences.lockEnabled, iCloudAvailable: SettingsDisplay.iCloudAvailable,
+            iCloudOn: store.sync.ledgerLocation == .iCloud, appearance: store.ledger.preferences.appearance,
+            lastBackupAt: store.ledger.preferences.lastBackupAt, lastImportAt: SettingsHome.Input.lastImport(in: store.ledger.current),
+            storageSize: storageSize, hideAmounts: store.ledger.preferences.hideAmounts)
+    }
+
+    /// Every tap on the page, in one place.
+    private func perform(_ action: SettingsAction, on: Bool) {
+        switch action {
+        case .toggle(.lock): setLock(on)
+        case .toggle(.iCloud): Task { await store.switchLedgerLocation(to: on ? .iCloud : .local) }
+        default: SettingsActions.perform(action, store: store)
+        }
     }
 
     private func setLock(_ enabled: Bool) {
@@ -111,7 +101,7 @@ struct SettingsView: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
     }
 
-    static func money(_ cents: Int64, hidden: Bool) -> String { OverviewDisplay.money(cents, hidden: hidden) }
+    static func money(_ cents: Int64, hidden: Bool) -> String { SettingsFormat.money(cents, hidden: hidden) }
     /// What a keypad sheet starts from.
     static func inputMoney(_ cents: Int64) -> String { Money.text(cents, currency: false) }
     /// A keypad box: 「¥」 and what is typed.
@@ -126,26 +116,15 @@ struct SettingsView: View {
         return (cents < 0 ? "−" : cents > 0 ? "+" : "") + cny(abs(cents), hidden: false, symbol: true)
     }
 
-    static func cycleDay(_ day: Int) -> String { day == CycleStart.lastDay ? "每月最后一天" : "每月 \(day) 日" }
+    static func cycleDay(_ day: Int) -> String { SettingsFormat.cycleDay(day) }
 
-    static func monthDay(_ date: Date) -> String {
-        let parts = Dates.calendar.dateComponents([.month, .day], from: date)
-        return "\(parts.month ?? 0)." + String(format: "%02d", parts.day ?? 0)
-    }
+    static func monthDay(_ date: Date) -> String { SettingsFormat.monthDay(date) }
 
     static func range(_ start: Date, _ end: Date) -> String { monthDay(start) + " – " + monthDay(end) }
 
-    static func appearance(_ value: String) -> String {
-        switch value {
-        case "light": "浅色"
-        case "dark": "深色"
-        default: "跟随系统"
-        }
-    }
+    static func appearance(_ value: String) -> String { SettingsFormat.appearance(value) }
 
-    static func noticeCount(_ preferences: Preferences) -> Int {
-        [preferences.weeklyLetterPush].filter { $0 }.count
-    }
+    static func noticeCount(_ preferences: Preferences) -> Int { SettingsFormat.noticeCount(preferences) }
 
     static func reviewTime(_ time: WeeklyReviewTime) -> String {
         "周" + ["一", "二", "三", "四", "五", "六", "日"][max(0, min(6, time.weekday - 1))] + " " + String(format: "%02d:%02d", time.hour, time.minute)

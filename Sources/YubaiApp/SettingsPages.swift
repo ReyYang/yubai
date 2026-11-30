@@ -426,26 +426,20 @@ struct AccountEditView: View {
     var body: some View {
         let _ = SettingsRenderCounts.hit("accountEditBody")
         if let account = store.ledger.accounts.first(where: { $0.id == accountID }) {
-            let hidden = store.ledger.preferences.hideAmounts
-            let type = AccountType.of(account)
             VStack(spacing: .zero) {
                 OverviewNavigationBar(title: "编辑账户")
                 ScrollView {
                     VStack(spacing: SettingsSpec.groupGap) {
-                        DSSettingsCard(leading: DS.Space.s16) {
-                            row("名称", account.name, first: true, id: "editAccountName") { store.navigation.settingsSheet = .accountName(accountID) }
-                            row("类型", type.title, id: "editAccountType") { store.navigation.settingsSheet = .accountType(accountID) }
-                        }
-                        if account.kind == .credit {
+                        ForEach(AccountEditEntries.entries(AccountEditEntries.Input(
+                            accountID: accountID, name: account.name, typeTitle: AccountType.of(account).title, kind: account.kind,
+                            creditLimit: account.creditLimit, statementDay: account.creditStatementDay, paymentDay: account.creditPaymentDay,
+                            balance: store.ledger.balance(account), hideAmounts: store.ledger.preferences.hideAmounts))) { section in
                             DSSettingsCard(leading: DS.Space.s16) {
-                                row("额度", OverviewDisplay.money(account.creditLimit, hidden: hidden), first: true, id: "editAccountLimit") { store.navigation.settingsSheet = .accountLimit(accountID) }
-                                row("账单日", account.creditStatementDay.map { "每月 \($0) 日" } ?? "未设", id: "editAccountStatement") { store.navigation.settingsSheet = .accountDay(accountID, statement: true) }
-                                row("还款日", account.creditPaymentDay.map { "每月 \($0) 日" } ?? "未设", id: "editAccountPayment") { store.navigation.settingsSheet = .accountDay(accountID, statement: false) }
-                            }
-                        }
-                        DSSettingsCard(leading: DS.Space.s16) {
-                            row(account.kind == .investment ? "现值" : "余额", OverviewDisplay.money(store.ledger.balance(account), hidden: hidden), first: true, ink: true, id: "editAccountBalance") {
-                                store.openAccountValuation(account.kind == .investment ? .invest(accountID) : .reconcile(accountID))
+                                ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, entry in
+                                    row(entry.title, entry.value ?? "", first: index == 0, ink: entry.emphasizedValue, id: entry.id) {
+                                        SettingsActions.perform(entry.action, store: store)
+                                    }
+                                }
                             }
                         }
                         if !account.archived {
@@ -533,15 +527,17 @@ struct WishesHubView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        let ledger = store.ledger.current
+        let sections = WishesHubEntries.entries(WishesHubEntries.Input(store.ledger.current))
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "心愿与回顾")
             ScrollView {
-                DSSettingsCard {
-                    row(.heart, "心愿单", "\(WishesHub.wishCount(in: ledger)) 件", first: true, id: "openWishlist") { store.navigation.tabRouteRequest = .wishlist }
-                    row(.mail, "每周来信", WishesHub.lastLetter(in: ledger).map(SettingsDisplay.monthDay) ?? "", id: "openWeekly") { store.navigation.tabRouteRequest = .weekly(nil) }
-                    row(.compass, "消费观", "\(WishesHub.valueCount(in: ledger)) 条", id: "openProfile") { store.navigation.tabRouteRequest = .profile }
-                }.padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s4)
+                ForEach(sections) { section in
+                    DSSettingsCard {
+                        ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
+                            SettingsEntryRow(row: row, first: index == 0) { action, _ in SettingsActions.perform(action, store: store) }
+                        }
+                    }.padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s4)
+                }
             }.scrollIndicators(.hidden)
         }
         .background(DS.Color.bg.ignoresSafeArea())
@@ -550,12 +546,6 @@ struct WishesHubView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-    }
-
-    private func row(_ icon: DS.Icon, _ name: String, _ value: String, first: Bool = false, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            DSSettingsRow(icon: icon, name: name, accessory: .link(value), separator: !first)
-        }.dsPressStyle().accessibilityIdentifier(id)
     }
 }
 
