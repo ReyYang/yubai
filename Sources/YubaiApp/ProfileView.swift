@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 private enum ProfileSheet: Identifiable {
     case area(ProfileArea, ProfileStance), principle(String?)

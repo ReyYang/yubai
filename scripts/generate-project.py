@@ -40,8 +40,10 @@ dependency = add("core-dependency", f'isa = XCSwiftPackageProductDependency; pac
 framework = add("core-link", f'isa = PBXBuildFile; productRef = {dependency};')
 watchdog_dependency = add("watchdog-dependency", f'isa = XCSwiftPackageProductDependency; package = {package}; productName = CUITestWatchdog;')
 watchdog_framework = add("watchdog-link", f'isa = PBXBuildFile; productRef = {watchdog_dependency};')
+design_dependency = add("design-system-dependency", f'isa = XCSwiftPackageProductDependency; package = {package}; productName = YubaiDesignSystem;')
+design_framework = add("design-system-link", f'isa = PBXBuildFile; productRef = {design_dependency};')
 sources = add("sources", f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({",".join(builds)},); runOnlyForDeploymentPostprocessing = 0;')
-frameworks = add("frameworks", f'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ({framework},{watchdog_framework},); runOnlyForDeploymentPostprocessing = 0;')
+frameworks = add("frameworks", f'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ({framework},{design_framework},{watchdog_framework},); runOnlyForDeploymentPostprocessing = 0;')
 resources = add("resources", f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({asset_build},{privacy_build},); runOnlyForDeploymentPostprocessing = 0;')
 settings = '''ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
     CODE_SIGN_STYLE = Automatic;
@@ -65,7 +67,7 @@ for name in ["Debug", "Release"]:
     optimization = '-Onone' if name == 'Debug' else '-O'
     configs.append(add("target-config:" + name, f'isa = XCBuildConfiguration; baseConfigurationReference = {config_ref}; buildSettings = {{{settings} ONLY_ACTIVE_ARCH = {"YES" if name == "Debug" else "NO"}; SWIFT_ACTIVE_COMPILATION_CONDITIONS = {quote("$(inherited) DEBUG" if name == "Debug" else "$(inherited)")}; SWIFT_OPTIMIZATION_LEVEL = {quote(optimization)}; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; }}; name = {name};'))
 config_list = add("target-configs", f'isa = XCConfigurationList; buildConfigurations = ({",".join(configs)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;')
-target = add("target", f'isa = PBXNativeTarget; buildConfigurationList = {config_list}; buildPhases = ({sources},{frameworks},{resources},); buildRules = (); dependencies = (); name = Yubai; packageProductDependencies = ({dependency},{watchdog_dependency},); productName = Yubai; productReference = {product}; productType = "com.apple.product-type.application";')
+target = add("target", f'isa = PBXNativeTarget; buildConfigurationList = {config_list}; buildPhases = ({sources},{frameworks},{resources},); buildRules = (); dependencies = (); name = Yubai; packageProductDependencies = ({dependency},{design_dependency},{watchdog_dependency},); productName = Yubai; productReference = {product}; productType = "com.apple.product-type.application";')
 project_configs = [add("project-config:" + name, f'isa = XCBuildConfiguration; buildSettings = {{CLANG_ENABLE_MODULES = YES; SWIFT_VERSION = 5.0; ENABLE_USER_SCRIPT_SANDBOXING = YES; ENABLE_TESTABILITY = {"YES" if name == "Debug" else "NO"};}}; name = {name};') for name in ['Debug', 'Release']]
 project_config_list = add("project-configs", f'isa = XCConfigurationList; buildConfigurations = ({",".join(project_configs)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;')
 project_id = add("project", f'isa = PBXProject; attributes = {{BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2640; }}; buildConfigurationList = {project_config_list}; compatibilityVersion = "Xcode 16.0"; developmentRegion = "zh-Hans"; hasScannedForEncodings = 0; knownRegions = (en, "zh-Hans", Base,); mainGroup = {group}; packageReferences = ({package},); productRefGroup = {products}; projectDirPath = ""; projectRoot = ""; targets = ({target},);')
@@ -76,7 +78,7 @@ for file in sorted((root / "Tests/YubaiUITests").glob("*.swift")):
     ref = add("ui-test-file" + suffix, f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quote(file.relative_to(root))}; sourceTree = "<group>";')
     ui_refs.append(ref)
     ui_builds.append(add("ui-test-file-build" + suffix, f'isa = PBXBuildFile; fileRef = {ref};'))
-motion_ref = ident("Sources/YubaiApp/MotionState.swift")
+motion_ref = ident("Sources/YubaiApp/MotionEntryChange.swift")
 motion_ui_build = add("motion-ui-test-build", f'isa = PBXBuildFile; fileRef = {motion_ref};')
 objects[group] = objects[group].replace(f'{source_group},{config_ref},{signing_ref},{products},', f'{source_group},{config_ref},{signing_ref},{",".join(ui_refs)},{products},')
 ui_product = add("ui-test-product", 'isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = YubaiUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR;')
@@ -136,6 +138,9 @@ objects[group] = objects[group].replace(f'{source_group},', f'{source_group},{sn
 snapshot_product = add("snapshot-product", 'isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = YubaiDesignSystemTests.xctest; sourceTree = BUILT_PRODUCTS_DIR;')
 objects[products] = objects[products].replace(f'{product},', f'{product},{snapshot_product},')
 snapshot_sources = add("snapshot-sources", f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({",".join(snapshot_builds)},); runOnlyForDeploymentPostprocessing = 0;')
+# YubaiDesignSystem is not a dependency here: the host app links it once. A
+# second consumer in the same process makes Xcode wrap it in a dynamic framework
+# that carries its own copy of YubaiCore. The test imports the host's module.
 snapshot_frameworks = add("snapshot-frameworks", f'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ({snapshot_link},); runOnlyForDeploymentPostprocessing = 0;')
 snapshot_proxy = add("snapshot-proxy", f'isa = PBXContainerItemProxy; containerPortal = {project_id}; proxyType = 1; remoteGlobalIDString = {target}; remoteInfo = Yubai;')
 snapshot_host_dependency = add("snapshot-host-dependency", f'isa = PBXTargetDependency; target = {target}; targetProxy = {snapshot_proxy};')
@@ -151,13 +156,13 @@ LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@load
 snapshot_config_list = add("snapshot-configs", f'isa = XCConfigurationList; buildConfigurations = ({",".join(snapshot_configs)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug;')
 snapshot_target = add("snapshot-target", f'isa = PBXNativeTarget; buildConfigurationList = {snapshot_config_list}; buildPhases = ({snapshot_sources},{snapshot_frameworks},); buildRules = (); dependencies = ({snapshot_host_dependency},); name = YubaiDesignSystemTests; packageProductDependencies = ({snapshot_product_dependency},); productName = YubaiDesignSystemTests; productReference = {snapshot_product}; productType = "com.apple.product-type.bundle.unit-test";')
 objects[project_id] = objects[project_id].replace(f'packageReferences = ({package},);', f'packageReferences = ({package},{snapshot_package},);').replace(f'{core_test_target},);', f'{core_test_target},{snapshot_target},);')
-# 小组件只在 iOS 嵌入；两个共享源文件均不包含账本写入实现。
+# 小组件只在 iOS 嵌入；两个共享源文件均不包含账本写入实现，设计系统走 YubaiDesignSystem 包产品。
 widget_refs, widget_builds = [], []
 for file in sorted((root / "Sources/YubaiWidgets").glob("*.swift")):
     ref = add("widget-ref:" + file.name, f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quote(file.name)}; sourceTree = "<group>";')
     widget_refs.append(ref)
     widget_builds.append(add("widget-build:" + file.name, f'isa = PBXBuildFile; fileRef = {ref};'))
-for filename in ["CaptureWidgetSupport.swift", "CaptureControlIntent.swift", "DSTheme.swift", "DSIconView.swift"]:
+for filename in ["CaptureWidgetSupport.swift", "CaptureControlIntent.swift"]:
     ref = ident("Sources/YubaiApp/" + filename)
     widget_builds.append(add("widget-shared:" + filename, f'isa = PBXBuildFile; fileRef = {ref};'))
 for filename in ["Info.plist", "YubaiWidgets.entitlements"]:
@@ -171,7 +176,9 @@ objects[products] = objects[products].replace(f'{product},', f'{product},{widget
 widget_sources = add("widget-sources", f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({",".join(widget_builds)},); runOnlyForDeploymentPostprocessing = 0;')
 widget_core = add("widget-core", f'isa = XCSwiftPackageProductDependency; package = {package}; productName = YubaiCore;')
 widget_link = add("widget-link", f'isa = PBXBuildFile; productRef = {widget_core};')
-widget_frameworks = add("widget-frameworks", f'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ({widget_link},); runOnlyForDeploymentPostprocessing = 0;')
+widget_design = add("widget-design-system", f'isa = XCSwiftPackageProductDependency; package = {package}; productName = YubaiDesignSystem;')
+widget_design_link = add("widget-design-system-link", f'isa = PBXBuildFile; productRef = {widget_design};')
+widget_frameworks = add("widget-frameworks", f'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ({widget_link},{widget_design_link},); runOnlyForDeploymentPostprocessing = 0;')
 widget_configs = [add("widget-config:" + name, f'''isa = XCBuildConfiguration; baseConfigurationReference = {widget_config}; name = {name}; buildSettings = {{
 APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_STYLE = Automatic;
 CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 2.0.0; GENERATE_INFOPLIST_FILE = NO;
@@ -182,7 +189,7 @@ SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2";
 LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks");
 }};''') for name in ["Debug", "Release"]]
 widget_config_list = add("widget-configs", f'isa = XCConfigurationList; buildConfigurations = ({",".join(widget_configs)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;')
-widget_target = add("widget-target", f'isa = PBXNativeTarget; buildConfigurationList = {widget_config_list}; buildPhases = ({widget_sources},{widget_frameworks},); buildRules = (); dependencies = (); name = YubaiWidgets; packageProductDependencies = ({widget_core},); productName = YubaiWidgets; productReference = {widget_product}; productType = "com.apple.product-type.app-extension";')
+widget_target = add("widget-target", f'isa = PBXNativeTarget; buildConfigurationList = {widget_config_list}; buildPhases = ({widget_sources},{widget_frameworks},); buildRules = (); dependencies = (); name = YubaiWidgets; packageProductDependencies = ({widget_core},{widget_design},); productName = YubaiWidgets; productReference = {widget_product}; productType = "com.apple.product-type.app-extension";')
 widget_proxy = add("widget-proxy", f'isa = PBXContainerItemProxy; containerPortal = {project_id}; proxyType = 1; remoteGlobalIDString = {widget_target}; remoteInfo = YubaiWidgets;')
 widget_dependency = add("widget-dependency", f'isa = PBXTargetDependency; target = {widget_target}; targetProxy = {widget_proxy}; platformFilter = ios;')
 widget_embed = add("widget-embed", f'isa = PBXBuildFile; fileRef = {widget_product}; platformFilter = ios; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy,);}};')

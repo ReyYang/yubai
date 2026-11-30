@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 /// Shared with the import queue, including its three local reading stages.
 struct ImportReadingProgress: View {

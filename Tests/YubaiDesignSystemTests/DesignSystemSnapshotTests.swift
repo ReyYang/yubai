@@ -1,5 +1,6 @@
 #if os(iOS) && DEBUG
 import XCTest
+import YubaiDesignSystem
 import SwiftUI
 import UIKit
 import SnapshotTesting

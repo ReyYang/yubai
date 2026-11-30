@@ -1,5 +1,6 @@
 import XCTest
 import YubaiCore
+import YubaiDesignSystem
 @testable import YubaiApp
 
 /// 记一笔's rules: which 转账 is 存入, and when 记下 needs a category.

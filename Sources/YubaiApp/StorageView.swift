@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 struct StorageView: View {
     @Environment(AppStore.self) private var store

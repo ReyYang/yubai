@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 /// A route adapter for surfaces that already own a navigation link to a bill.
 struct BillDetailRoute: View {

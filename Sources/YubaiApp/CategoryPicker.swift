@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 /// The shared two-step picker. The caller commits additions and assignments in
 /// its own transaction, so quick sorting retains one save and one undo.

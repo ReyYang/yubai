@@ -9,9 +9,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Only the shared design system implements input, navigation and geometry.
 # Domain/fixture/page files receive no blanket exceptions.
-SHARED = 'DesignSystem.swift'
-DS_FILES = {'DSTheme.swift', 'DSMotion.swift', 'DSStyle.swift', 'DSComponents.swift', 'DesignSystemGalleryView.swift', 'DSIconView.swift', 'DSSettingsComponents.swift'}
+# The design-system module (Sources/YubaiDesignSystem) is checked by path,
+# e.g. 'YubaiDesignSystem/Tokens/DSTheme.swift'; app files by name.
+DS_MODULE = 'YubaiDesignSystem/'
+# Hex lives only in the generated tokens and the legacy palette.
+DS_HEX_FILES = {'Tokens/DSTheme.swift', 'Tokens/YubaiColor.swift', 'Tokens/YubaiShadow.swift'}
+# Design-system fields with their own native text input; every other module
+# input goes through RowTextInput / NativeRowInput.
+DS_INPUT_FILES = {'Components/DSAskField.swift', 'Components/DSHomeSearchField.swift', 'Components/DSInlineTextField.swift'}
+# Shared components that read AppStore or the root shell, so they stay in the
+# app. They keep the design-system rules they had inside DesignSystem.swift.
+SHARED_APP_FILES = {'AmountEntrySheet.swift', 'AppErrorPresenter.swift', 'ConfirmationSheet.swift', 'DestinationGlyph.swift',
+                    'EntryDateChip.swift', 'EntryRow.swift', 'LedgerCategoryIcon.swift', 'LocalSourcePill.swift',
+                    'MoneyInputRow.swift', 'Page.swift', 'ProposalCard.swift', 'SurfacePresentations.swift'}
+DS_FILES = {'DesignSystemGalleryView.swift', 'SettingsComponents.swift'}
 SPEC_FILES = {'AskSpec.swift', 'EntrySpec.swift', 'HomeSpec.swift', 'OverviewSpec.swift', 'SettingsSpec.swift'}
+# Sample names for the self-test.
+SHARED = DS_MODULE + 'Components/Example.swift'
+THEME = DS_MODULE + 'Tokens/DSTheme.swift'
 OLD_NAMES = ('\u6211\u7684\u6d88\u8d39\u89c2', '\u5e38\u8bb0\u7684\u51e0\u7b14', '\u8fdb\u51fa\u8bb0\u5f55',
              '\u85cf\u8d77\u6765\u7684', '\u5206\u4e00\u5206', '\u4e00\u4e2a\u4e2a\u5206', '\u6309\u5bf9\u65b9\u5206',
              '\u4f59\u767d\u60f3\u8fd9\u6837\u6539', '\u6574\u7406\u597d\u4e86', '\u5f85\u5904\u7406')
@@ -186,7 +201,8 @@ def violations(name, source):
         original = source.splitlines()[line]
         if not re.search(r'// ds-allow-blur:\s*\S.+', original):
             found.append(f'{name}:{line + 1}: arbitrary blur: use material or document decorative depth on this line')
-    if name in DS_FILES and name != 'DSTheme.swift':
+    module = name.startswith(DS_MODULE)
+    if (module and name.removeprefix(DS_MODULE) not in DS_HEX_FILES) or name in DS_FILES:
         reject(r'(?i)\b0x[0-9a-f]+\b', 'hex belongs only in generated DSTheme.swift')
         reject(r'#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b', 'hex belongs only in generated DSTheme.swift', comments)
     for old in OLD_NAMES:
@@ -200,7 +216,7 @@ def violations(name, source):
            'removed per-control viewport gate: bound the scroll view in layout')
     reject(r'\.buttonStyle\((?:PressButtonStyle|TextLinkStyle)\([^)]*\)\)\s*\.yubaiHitTarget\(',
            'external link hit target: put it inside the label or use TextLinkStyle')
-    if name == SHARED:
+    if (module and name.removeprefix(DS_MODULE) not in DS_INPUT_FILES) or name in SHARED_APP_FILES:
         # Card/search/chat must all reach the same full-height native editor.
         # A DS-only blanket exemption previously allowed a one-line AX node to
         # bypass the shared field row and its minimum hit area.
@@ -215,7 +231,7 @@ def violations(name, source):
             if not any(start <= match.start() < end for start, end in input_ranges):
                 found.append(f'{name}:{code.count(chr(10), 0, match.start()) + 1}: input bypasses shared RowTextInput')
         return found
-    if name in DS_FILES or name in SPEC_FILES:
+    if module or name in DS_FILES or name in SPEC_FILES:
         return found
     reject(r'\b(?:TextField|SecureField|TextEditor|UITextField|UITextView|DatePicker)\s*\(', 'raw input: use a DS control')
     reject(r'"(?:chevron\.left|arrow\.left)"|navigationBarBackButtonHidden|struct\s+\w*BackButton\b', 'hand-made back button', comments)
@@ -243,8 +259,8 @@ def self_test():
                'Button("全部") {}.buttonStyle(PressButtonStyle()).yubaiHitTarget()',
                'Text("标题").font(.system(design: .serif))', 'NowView()']
     for sample in invalid:
-        assert violations('Page.swift', sample), sample
-    assert not violations('Page.swift', '// TextField("sample", text: $name)\nVStack(spacing: YubaiSpace.gapGroup) { CardTextFieldRow(title: "名字", text: $name) }')
+        assert violations('ExamplePage.swift', sample), sample
+    assert not violations('ExamplePage.swift', '// TextField("sample", text: $name)\nVStack(spacing: YubaiSpace.gapGroup) { CardTextFieldRow(title: "名字", text: $name) }')
     assert violations(SHARED, 'TextField("", text: $text).frame(height: 52)')
     assert violations(SHARED, 'UITextView()')
     assert not violations(SHARED, 'private struct RowTextInput: View { TextField("", text: $text) }')
@@ -252,13 +268,13 @@ def self_test():
     for modifier in ('sheet', 'fullScreenCover', 'popover', 'confirmationDialog', 'alert', 'navigationDestination'):
         assert violations('Row.swift', f'struct ExampleRow: View {{ var body: some View {{ Button("x") {{}}.{modifier}(isPresented: $show) {{ Editor() }} }} }}')
         assert violations(SHARED, f'struct ExampleChip: View {{ var body: some View {{ Button("x") {{}}.{modifier}(isPresented: $show) {{ Editor() }} }} }}')
-        assert violations('Page.swift', f'List {{ ForEach(items) {{ item in Button("x") {{}}.{modifier}(isPresented: $show) {{ Editor() }} }} }}')
-    assert violations('Page.swift', 'struct BillRowMenuModifier: ViewModifier { content.sheet(isPresented: $show) { Editor() } }')
-    assert violations('Page.swift', 'struct BillRowMenuModifier: ViewModifier { content.modifier(FixedFlowStopConfirmation(isPresented: $show)) }')
-    assert violations('Page.swift', 'struct ProfileChatEntry: View { content.sheet(isPresented: $show) { Editor() } }')
-    assert not violations('Page.swift', 'List { ForEach(items) { ItemRow(item: $0) } }.sheet(item: $editing) { Editor() }')
-    assert not violations('Page.swift', 'struct ItemRow: View { Button("x") { presentations.presentSheet { Editor() } }.contextMenu { Button("x") { edit() } } }')
-    assert not violations('Page.swift', '// struct ItemRow { .sheet(isPresented: $show) {} }\nText(".popover(isPresented:)")')
+        assert violations('ExamplePage.swift', f'List {{ ForEach(items) {{ item in Button("x") {{}}.{modifier}(isPresented: $show) {{ Editor() }} }} }}')
+    assert violations('ExamplePage.swift', 'struct BillRowMenuModifier: ViewModifier { content.sheet(isPresented: $show) { Editor() } }')
+    assert violations('ExamplePage.swift', 'struct BillRowMenuModifier: ViewModifier { content.modifier(FixedFlowStopConfirmation(isPresented: $show)) }')
+    assert violations('ExamplePage.swift', 'struct ProfileChatEntry: View { content.sheet(isPresented: $show) { Editor() } }')
+    assert not violations('ExamplePage.swift', 'List { ForEach(items) { ItemRow(item: $0) } }.sheet(item: $editing) { Editor() }')
+    assert not violations('ExamplePage.swift', 'struct ItemRow: View { Button("x") { presentations.presentSheet { Editor() } }.contextMenu { Button("x") { edit() } } }')
+    assert not violations('ExamplePage.swift', '// struct ItemRow { .sheet(isPresented: $show) {} }\nText(".popover(isPresented:)")')
     for control in ('Button', 'Menu', 'NavigationLink', 'DisclosureGroup', 'MoreLink', 'HeaderIconButton', 'CategoryChoiceChip'):
         for modifier in ('.hidden()', '.opacity(visible ? 1 : 0)', '.opacity(0.0)',
                          '.frame(height: visible ? nil : 0)', '.frame(maxWidth: .zero)',
@@ -307,7 +323,7 @@ def self_test():
         'let inset = (DS.Size.icon + DS.Space.s12) * 2',
         'let radius = DS.Radius.s - DS.Size.segmentedInset + DS.Stroke.hairline',
     ]
-    for name in (SHARED, *sorted(DS_FILES), 'Page.swift'):
+    for name in (SHARED, *sorted(DS_FILES), 'ExamplePage.swift'):
         for sample in ds_invalid:
             assert violations(name, sample), (name, sample)
         assert not violations(name, 'RoundedRectangle(cornerRadius: max(DS.Radius.s, r), style: .continuous)')
@@ -330,11 +346,11 @@ def self_test():
             '/* DS.Size.buttonH * 2 + DS.Size.iconTile */',
         ):
             assert not violations(name, sample), (name, sample)
-    for name in DS_FILES - {'DSTheme.swift'}:
+    for name in (SHARED, *DS_FILES):
         assert violations(name, 'let color = 0xAABBCC')
         assert violations(name, 'let color = "#AABBCCDD"')
         assert not violations(name, 'VStack(spacing: 8) {}')
-    assert not violations('DSTheme.swift', 'let color = 0xAABBCC')
+    assert not violations(THEME, 'let color = 0xAABBCC')
     print('UI lint self-test: continuous shapes, spring-only motion, system fonts, annotated blur and generated hex enforced')
     print('UI lint self-test: token counts and unrelated arithmetic rejected; explicit layout relationships and fixture arrays accepted')
     print('UI lint self-test: raw inputs, back, toast, geometry rejected; tokens accepted')
@@ -357,13 +373,16 @@ def main():
         errors.append('Generated design tokens are stale: run python3 scripts/generate-design-tokens.py')
         if generated.stderr:
             errors.append(generated.stderr.strip())
+    module_files = sorted((ROOT / 'Sources' / DS_MODULE).rglob('*.swift'))
     for path in sorted((ROOT / 'Sources/YubaiApp').glob('*.swift')):
         errors.extend(violations(path.name, path.read_text()))
+    for path in module_files:
+        errors.extend(violations(str(path.relative_to(ROOT / 'Sources')), path.read_text()))
     # Apply the token rules to all other project Swift files as well. Build and
     # dependency output is not maintained source; App files were checked above.
     for path in sorted(ROOT.rglob('*.swift')):
         relative = path.relative_to(ROOT)
-        if path.parent == ROOT / 'Sources/YubaiApp' or {'.git', '.build', '.swiftpm', 'DerivedData'}.intersection(relative.parts):
+        if path.parent == ROOT / 'Sources/YubaiApp' or path in module_files or {'.git', '.build', '.swiftpm', 'DerivedData'}.intersection(relative.parts):
             continue
         code, _ = masks(path.read_text())
         errors.extend(design_token_violations(str(relative), code))
@@ -372,12 +391,12 @@ def main():
             code, _ = masks(path.read_text())
             if re.search(r'CashTimeline|PaceChart|LineMark|AreaMark|AnswerChart|ShowChartTool|show_chart|import\s+Charts', code):
                 errors.append(str(path.relative_to(ROOT)) + ': deleted chart reference')
-    ds = (ROOT / 'Sources/YubaiApp' / SHARED).read_text()
-    app_source = '\n'.join(p.read_text() for p in (ROOT / 'Sources/YubaiApp').glob('*.swift'))
+    ds = '\n'.join([p.read_text() for p in module_files] + [(ROOT / 'Sources/YubaiApp' / n).read_text() for n in sorted(SHARED_APP_FILES)])
+    app_source = '\n'.join([p.read_text() for p in module_files] + [p.read_text() for p in (ROOT / 'Sources/YubaiApp').glob('*.swift')])
     for symbol in ('CardTextFieldRow', 'MoneyInputRow', 'Toast', 'ManualSheetHeader', 'HeaderIconButton', 'ConfirmationSheet', 'KeypadSheet', 'AmountKeypad', 'EntryCalendarView', 'EntryDateChip', 'Segmented', 'CategoryChoiceChip', 'EmptyState', 'DestructiveButtonStyle', 'TextLinkStyle', 'RowToggleStyle'):
         if len(re.findall(r'\bstruct ' + symbol + r'\b', ds)) != 1 or len(re.findall(r'\bstruct ' + symbol + r'\b', app_source)) != 1:
             errors.append('Expected one DS definition: ' + symbol)
-    for path in (ROOT / 'Sources/YubaiApp').glob('*.swift'):
+    for path in [*module_files, *(ROOT / 'Sources/YubaiApp').glob('*.swift')]:
         code, literals = masks(path.read_text())
         if '我的消费观' in literals and path.name != 'YubaiTabView.swift':
             errors.append(str(path.relative_to(ROOT)) + ': use 消费观 outside the approved 余白 entry')

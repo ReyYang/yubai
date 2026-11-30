@@ -2,6 +2,7 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 import YubaiCore
+import YubaiDesignSystem
 #if os(iOS)
 import UIKit
 #endif

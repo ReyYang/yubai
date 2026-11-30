@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 import Vision
 import PhotosUI
 import YubaiCore
+import YubaiDesignSystem
 #if os(iOS)
 import UIKit
 #elseif os(macOS)

@@ -1,0 +1,124 @@
+import SwiftUI
+
+public enum YubaiSize {
+    static let bambooShadow = CGSize(width: 230, height: 299)
+    static let bambooVisibilitySample = CGSize(width: 32, height: 40)
+    static let toastExpandedMaximumHeight: CGFloat = 320
+    static let navigationCapsuleWidth: CGFloat = 244
+    static let navigationTabHeight: CGFloat = 48
+    public static let homeEntryPillHeight: CGFloat = 52
+    static let savingCardMinimum: CGFloat = 88
+    static let savingIcon: CGFloat = 40
+    static let receiptInset: CGFloat = 22
+    static let receiptSlotHeight: CGFloat = 10
+    static let receiptTearHeight: CGFloat = 7
+    static let receiptRowHeight: CGFloat = 32
+    static let receiptUndoWidth: CGFloat = 76
+    static let receiptLineDash: CGFloat = 5
+    static let firstOpenRule: CGFloat = 170
+    static let pageFadeTop: CGFloat = 24
+    static let pageFadeBottom: CGFloat = 40
+    static let firstOpenBottom: CGFloat = 128
+    public static let sidebarMinimumWidth: CGFloat = 180
+    public static let sidebarIdealWidth: CGFloat = 210
+    public static let sidebarMaximumWidth: CGFloat = 250
+    static let calendarCellLarge: CGFloat = 144
+    static let rowEstimate: CGFloat = 76
+    static let quickMenuWidth: CGFloat = 262
+    static let entryInlineHistory: CGFloat = 120
+    static let entryInlineHistoryLarge: CGFloat = 156
+    public static let entrySheet: CGFloat = 724
+    static let entrySheetBig: CGFloat = 792
+    static let entrySheetCompact: CGFloat = 648
+    static let entrySheetTransfer: CGFloat = 704
+    public static let sheetCorner: CGFloat = 28
+    public static let keypadHeight: CGFloat = 236
+    // Shared page, calendar and desktop geometry.
+    public static let separator: CGFloat = 1
+    public static let unknownDot: CGFloat = 6
+    static let smallGlyph: CGFloat = 18
+    static let smallBadge: CGFloat = 26
+    public static let trayChip: CGFloat = 34
+    public static let sourceRow: CGFloat = 60
+    public static let calendarCell: CGFloat = 62
+    public static let fieldMinimum: CGFloat = 64
+    public static let chipMinimum: CGFloat = 100
+    static let inlineListMaximum: CGFloat = 240
+    static let dateRowMaximum: CGFloat = 300
+    static let compactWindowMinimum: CGFloat = 340
+    static let calendarMinimumHeight: CGFloat = 350
+    static let editorMinimumHeight: CGFloat = 400
+    static let editorMinimumWidth: CGFloat = 460
+    static let editorIdealHeight: CGFloat = 520
+    public static let sheetMinimumWidth: CGFloat = 540
+    public static let sheetMinimumHeight: CGFloat = 600
+    public static let sheetIdealWidth: CGFloat = 620
+    public static let contentNarrow: CGFloat = 680
+    public static let sheetIdealHeight: CGFloat = 720
+    static let calendarWide: CGFloat = 750
+    static let contentMedium: CGFloat = 760
+    public static let desktopMinimumWidth: CGFloat = 920
+    public static let contentMaximum: CGFloat = 1080
+    public static let desktopIdealWidth: CGFloat = 1240
+    public static let desktopIdealHeight: CGFloat = 850
+    static let sheet300: CGFloat = 300
+    public static let sheet440: CGFloat = 440
+    static let sheet480: CGFloat = 480
+    public static let sheet520: CGFloat = 520
+    public static let sheet560: CGFloat = 560
+    static let sheet640: CGFloat = 640
+    static let sheet660: CGFloat = 660
+    static let sheet700: CGFloat = 700
+    public static let sheet792: CGFloat = 792
+
+    public static let tapMin: CGFloat = 44
+    public static let headerHeight: CGFloat = 48
+    public static let headerIcon: CGFloat = 20
+    public static let headerIconMax: CGFloat = 32
+    public static let iconButton: CGFloat = 40
+    public static let buttonHeight: CGFloat = 52
+    public static let chipHeight: CGFloat = 32
+    static let fieldLabel: CGFloat = 76
+    public static let rowSingle: CGFloat = 52
+    public static let rowDouble: CGFloat = 56
+    public static let rowIcon: CGFloat = 36
+    static let segmentedHeight: CGFloat = 40
+    static let segmentedPill: CGFloat = 32
+    static let segmentedHitOutset = (tapMin - segmentedHeight) / 2
+    static let swipeActionWidth: CGFloat = 78
+    static let swipeRevealDistance = swipeActionWidth + YubaiSpace.swipeActionInset + YubaiSpace.gapAction
+    public static let tabBarHeight: CGFloat = 66
+    static let tabSelectionHeight = tabBarHeight - YubaiSpace.space8 * 2
+    static let tabSelectionRadius = tabSelectionHeight / 2
+    static let tabAdd: CGFloat = 54
+    public static let tabIcon: CGFloat = 20
+    static let pageArrowGlyph: CGFloat = 12
+    static let pageArrowOutset = (tapMin - pageArrowGlyph) / 2
+    static let cardActionClearance = tapMin + YubaiSpace.space4
+    static let rowTextInset = rowIcon + YubaiSpace.gapGroup
+    public static let pillHeight: CGFloat = 28
+    public static let tagHeight: CGFloat = 22
+    static let tabbarHeight: CGFloat = 62
+    #if os(iOS)
+    public static let floatingTabbarHeight: CGFloat = 60
+    public static let floatingTabbarBottom: CGFloat = 0
+    #endif
+    public static let barMax: CGFloat = 24
+    public static let lineWidth: CGFloat = 2
+    public static let outline: CGFloat = 1.5
+    public static let marker: CGFloat = 8
+}
+
+extension YubaiSize {
+    static let sheetHeaderActionWidth: CGFloat = 96
+    static let waterHeight: CGFloat = 6
+    static let waterHeightAccessible: CGFloat = 10
+    static let waterTickHeight: CGFloat = 16
+    static let waterTickHeightAccessible: CGFloat = 24
+    static let waterTickWidth: CGFloat = 2
+    static let waterTickWidthAccessible: CGFloat = 3
+    static let waterLabelWidth: CGFloat = 24
+    static let savedPillHeight: CGFloat = 32
+    static let cashChartHeight: CGFloat = 120
+    static let categoryBarHeight: CGFloat = 4
+}

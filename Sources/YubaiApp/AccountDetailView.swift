@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 struct AccountDetailView: View {
     let accountID: UUID

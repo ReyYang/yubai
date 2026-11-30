@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 #if os(iOS)
 import UIKit
 #endif
@@ -109,12 +110,6 @@ private struct DismissAttempt: UIViewControllerRepresentable {
 extension View {
     func entryDiscardGuard(dirty: Bool, amount: Int64, confirming: Binding<Bool>) -> some View {
         modifier(EntryDiscardGuard(dirty: dirty, amount: amount, confirming: confirming))
-    }
-    func manualSheetNavigation() -> some View {
-        self.paperBackground().environment(\.yubaiFormSurface, true)
-            #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-            #endif
     }
 }
 

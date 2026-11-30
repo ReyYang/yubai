@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import YubaiCore
+import YubaiDesignSystem
 import os
 #if os(iOS)
 import BackgroundTasks

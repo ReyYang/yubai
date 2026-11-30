@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 enum OverviewSegment: String, CaseIterable {
     case review = "复盘", assets = "资产"

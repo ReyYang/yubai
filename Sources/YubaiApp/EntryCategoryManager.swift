@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 /// Canvas S-Cats / S-CatEdit: 分类管理, pushed from 全部分类 › 编辑. Back returns to the panel; the draft stays.
 /// One List per page, so large type grows the rows and a long list scrolls while a row is dragged.

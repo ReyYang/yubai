@@ -1,4 +1,5 @@
 import SwiftUI
+import YubaiDesignSystem
 #if DEBUG
 import OSLog
 #endif
@@ -198,29 +199,6 @@ struct EntrySheetPositionModifier: ViewModifier {
             await Task.yield()
             EntryRenderDiagnostics.mark("settled")
         }
-    }
-}
-
-struct EntryTactileButtonStyle: ButtonStyle {
-    var haptic = DSMotion.Press.haptic
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.modifier(EntryPressEffect(pressed: configuration.isPressed, haptic: haptic))
-    }
-}
-
-struct EntryPressEffect: ViewModifier {
-    let pressed: Bool
-    let haptic: SensoryFeedback
-    @Environment(\.accessibilityReduceMotion) private var reduced
-
-    func body(content: Content) -> some View {
-        content
-            .contentShape(Rectangle())
-            .scaleEffect(!reduced && pressed ? DSMotion.Press.scale : 1)
-            .opacity(reduced && pressed ? DSInteraction.reducedPressOpacity : 1)
-            .animation(reduced ? DSMotion.reduceMotionAnimation : DSMotion.Press.animation, value: pressed)
-            .sensoryFeedback(haptic, trigger: pressed) { _, pressed in pressed }
     }
 }
 

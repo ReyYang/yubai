@@ -1,6 +1,7 @@
 #if DEBUG
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 enum EntryFixture: String, CaseIterable {
     case expense, aa, income, transfer, move, deposit, large, fixed, time, cats

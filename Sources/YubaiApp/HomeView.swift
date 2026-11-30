@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 enum HomeDisplay {
     static func money(_ cents: Int64, hidden: Bool, currency: Bool = false) -> String {

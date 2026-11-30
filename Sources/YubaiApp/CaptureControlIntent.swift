@@ -1,5 +1,6 @@
 #if os(iOS) && canImport(AppIntents)
 import AppIntents
+import YubaiDesignSystem
 
 enum CaptureDestination: String, AppEnum {
     case add, screenshot

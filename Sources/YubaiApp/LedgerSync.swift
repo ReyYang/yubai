@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import YubaiCore
+import YubaiDesignSystem
 
 struct SyncChoice {
     var versions: [LedgerVersion]
