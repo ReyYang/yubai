@@ -47,7 +47,11 @@ public struct HomeBillList: Equatable, Sendable {
 
     /// Newest first; bills on the same date by when they were recorded, then by id so the order never flickers.
     public static func newestFirst(_ a: Entry, _ b: Entry) -> Bool {
-        (a.date, a.recordedAt ?? a.date, a.id.uuidString) > (b.date, b.recordedAt ?? b.date, b.id.uuidString)
+        // Same order as comparing (date, recorded, id) tuples; the id string is only built on a full tie.
+        if a.date != b.date { return a.date > b.date }
+        let recordedA = a.recordedAt ?? a.date, recordedB = b.recordedAt ?? b.date
+        if recordedA != recordedB { return recordedA > recordedB }
+        return a.id.uuidString > b.id.uuidString
     }
 
     /// Bills dated up to `now`, not deleted, passing `filter` and `include` (a demo ledger's hidden sample rows).
@@ -57,13 +61,24 @@ public struct HomeBillList: Equatable, Sendable {
             guard let filter else { return true }
             return filter.matches(entry) { ledger.normalizedCategory(for: entry).category }
         }.sorted(by: Self.newestFirst)
-        let grouped = Dictionary(grouping: rows, by: { Dates.day($0.date) })
-        var offset = 0
-        days = grouped.keys.sorted(by: >).map { day in
-            let entries = grouped[day] ?? []
-            defer { offset += entries.count }
-            return Day(day: day, entries: entries, net: Self.net(entries), offset: offset)
+        // Rows are already newest first, so a day is a run of rows; the calendar is asked once per day, not per row.
+        var result: [Day] = []
+        var offset = 0, start = 0
+        var day = Date.distantFuture, dayEnd = Date.distantFuture
+        func close(_ end: Int) {
+            guard end > start else { return }
+            let entries = Array(rows[start..<end])
+            result.append(Day(day: day, entries: entries, net: Self.net(entries), offset: offset))
+            offset += entries.count
         }
+        for (index, entry) in rows.enumerated() where !(entry.date >= day && entry.date < dayEnd) {
+            close(index)
+            start = index
+            day = Dates.day(entry.date)
+            dayEnd = Dates.addDays(1, to: day)
+        }
+        close(rows.count)
+        days = result
         count = rows.count
         net = Self.net(rows)
     }
@@ -88,11 +103,12 @@ public extension Ledger {
         }.map(\.id))
     }
 
-    /// Search inside a category drill-down: the same matches as `searchBills`, kept to the drill-down's
-    /// bills, dates and categories. Without a category set the scope does not narrow anything.
+    /// Search inside a drill-down (a category from 全景, a row of 还能花): the same matches as
+    /// `searchBills`, kept to the bills the drill-down shows.
     func searchBills(_ query: String, now: Date, scope: HomeBillFilter?) -> [Entry] {
         let results = searchBills(query, now: now)
-        guard let scope, scope.categories != nil else { return results }
+        guard let scope else { return results }
+        // The single `category` is a ledger-page leftover; inside search only the set counts.
         let within = HomeBillFilter(interval: scope.interval, categories: scope.categories, entryIDs: scope.entryIDs)
         return results.filter { entry in within.matches(entry) { normalizedCategory(for: entry).category } }
     }

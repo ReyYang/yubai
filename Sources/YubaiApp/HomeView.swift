@@ -74,7 +74,7 @@ struct HomeView: View {
         HomePage(ledger: store.ledger.current, now: store.ledger.financialNow, request: request, fixture: HomeFixture.current, scrollRequest: store.navigation.rootScrollRequest[.ledger, default: 0],
                  openBudget: { store.navigation.tabRouteRequest = .formula },
                  openSettings: { store.navigation.tabRouteRequest = .settings },
-                 openBill: { store.navigation.billCardID = $0 },
+                 openBill: { store.openBill($0) },
                  openAsk: { store.openAsk($0, send: true) },
                  openMenu: { store.navigation.billMenu = $0 },
                  deleteBill: { store.deleteBill($0) },
@@ -159,11 +159,11 @@ private struct HomePage: View {
             }
             .onChange(of: request, initial: true) { _, request in
                 guard let request else { return }
+                // Every preset is a filtered list, so it always comes with the search bar and its 取消;
+                // without it the hero stayed hidden with no way back (only a second tap on 首页).
                 preset = request
-                if !request.search.isEmpty || request.categories != nil {
-                    query = request.search
-                    searching = true
-                }
+                query = request.search
+                searching = true
             }
     }
 
@@ -298,7 +298,7 @@ private struct HomePage: View {
 
     @ViewBuilder private var searchResults: some View {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if needle.isEmpty, preset?.categories != nil {
+        if needle.isEmpty, preset != nil {
             billDays
         } else if !needle.isEmpty {
             let results = ledger.searchBills(needle, now: now, scope: preset?.billFilter)

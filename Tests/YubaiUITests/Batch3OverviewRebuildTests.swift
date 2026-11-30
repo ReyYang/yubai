@@ -31,8 +31,10 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
     private func openFirstBill() {
         let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "overviewBill_")).firstMatch
         tapControl(first, in: app)
-        XCTAssertTrue(element("billFloatingCard").waitForExistence(timeout: 5))
-        tap("closeBill")
+        // A bill opens straight into editing.
+        let amount = element("entryKeypadAmount")
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        dismissNativeSheet(in: app, closing: amount)
     }
 
     func testReviewPeriodsCustomCalendarAndQuickRanges() {

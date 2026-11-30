@@ -14,7 +14,7 @@ struct RecurringView: View {
         let ledger = store.ledger.current, now = store.ledger.financialNow
         let hidden = store.ledger.preferences.hideAmounts
         let total = SettingsSummary.monthlyFixed(in: ledger, now: now)
-        let subscriptions = SettingsSummary.subscriptions(in: ledger, now: now)
+        let subscriptions = SettingsSummary.fixedPlans(in: ledger, now: now)
         let shown = month ?? store.settingsFixture?.calendarMonth ?? Dates.calendar.dateInterval(of: .month, for: now)!.start
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "固定收支", add: {
@@ -57,7 +57,7 @@ struct RecurringView: View {
         let days = Dates.calendar.dateComponents([.day], from: Dates.day(now), to: due).day ?? 0
         let schedule = plan.frequency == .yearly ? "每年 " + SettingsDisplay.monthDay(due)
             : "每月 \(plan.monthlyDay ?? Dates.calendar.component(.day, from: plan.dueDate)) 日"
-        let detail = [OverviewDisplay.money(plan.amount, hidden: hidden),
+        let detail = [(plan.inflow && !hidden ? "+" : "") + OverviewDisplay.money(plan.amount, hidden: hidden),
                       schedule, plan.accountID.map { store.ledger.accountName($0) }].compactMap { $0 }.joined(separator: " · ")
         return Button { store.navigation.sheet = .editPlan(plan.id) } label: {
             HStack(spacing: DS.Space.s12) {
