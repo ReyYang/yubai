@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The one segmented control. At accessibility text sizes, choices with long labels
-/// stack and wrap instead of shrinking, keeping the font and the full hit target.
+/// The one segmented control. Choices whose labels do not fit their share of the row stack,
+/// one per line, and wrap instead of shrinking, keeping the font and the full hit target.
 public struct DSSegmented<Value: Hashable>: View {
     public let choices: [(Value, String)]
     @Binding public var selection: Value
@@ -14,7 +14,8 @@ public struct DSSegmented<Value: Hashable>: View {
     @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.dsAnimationsEnabled) private var enabled
 
-    private var stacked: Bool {
+    /// At accessibility sizes long labels stack even when they would squeeze into a row.
+    private var forceStacked: Bool {
         typeSize.isAccessibilitySize && choices.contains { $0.1.count > DSLayout.segmentedStackLabel }
     }
 
@@ -23,16 +24,11 @@ public struct DSSegmented<Value: Hashable>: View {
         // At accessibility sizes the text outgrows the 34 pt track: track and segments grow from the 44 pt target.
         let large = typeSize.isAccessibilitySize
         let height = large ? DS.Size.tapMin : compact ? SettingsSpec.toneHeight : DS.Size.pillH
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: .zero)) : AnyLayout(HStackLayout(spacing: .zero))
-        layout {
+        DSSegmentedLayout(forceStacked: forceStacked, inset: inset, trackHeight: large ? nil : height) {
+            RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).fill(DS.Color.surface)
             ForEach(choices.indices, id: \.self) { index in
                 segment(choices[index].0, title: choices[index].1, inset: inset, height: height)
             }
-        }
-        .padding(.horizontal, inset)
-        .background {
-            RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).fill(DS.Color.surface)
-                .frame(height: large ? nil : height)
         }
         .frame(width: large ? nil : width)
         .animation(enabled ? DSMotion.animation(.control, reduceMotion: reduceMotion) : nil, value: selection)
@@ -59,15 +55,10 @@ public struct DSSegmented<Value: Hashable>: View {
             .accessibilityIdentifier(identifier?(value) ?? "")
     }
 
-    @ViewBuilder private func label(_ title: String, on: Bool) -> some View {
-        let text = Text(title).dsText(compact ? DS.Font.tSub : DS.Font.tPill).fontWeight(on ? .semibold : .regular)
-        if stacked {
-            text.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, DS.Space.s8).padding(.vertical, DS.Space.s4)
-        } else {
-            text.lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-        }
+    /// One line whenever the layout keeps a row (it only does when the label fits); stacked, it wraps.
+    private func label(_ title: String, on: Bool) -> some View {
+        Text(title).dsText(compact ? DS.Font.tSub : DS.Font.tPill).fontWeight(on ? .semibold : .regular)
+            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
     }
 
     public init(choices: [(Value, String)], selection: Binding<Value>, width: CGFloat? = HomeSpec.segmentedWidth,
