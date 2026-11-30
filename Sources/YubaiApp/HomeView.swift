@@ -264,6 +264,9 @@ private struct HomePage: View {
         let amount = HomeDisplay.billAmount(entry, hidden: hide)
         let amountColor = entry.nature.inflow || entry.intoFixedSavings ? DS.Color.accentInk : DS.Color.ink
         let frames = frames
+        let spoken = BillSpeech.label([entry.displayTitle, category, account?.name,
+                                       hide ? nil : BillSpeech.amount(entry.amount, BillSpeech.direction(of: entry)),
+                                       tag?.title, HomeBillList.dayTitle(Dates.day(entry.date), now: now)])
         return HomeBillButton(onTap: {
             focused = false
             openBill(entry.id)
@@ -277,6 +280,7 @@ private struct HomePage: View {
                       amountColor: amountColor)
                 .contentShape(Rectangle())
         }
+            .accessibilityLabel(spoken)
             .accessibilityIdentifier("ledgerEntry_" + entry.id.uuidString)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.frames[entry.id] = $0 }
             .nativeSwipeActions(edge: .trailing, allowsFullSwipe: true) {

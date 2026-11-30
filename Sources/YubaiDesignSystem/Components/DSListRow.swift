@@ -39,12 +39,15 @@ public struct DSListRow: View {
         }
     }
 
+    /// From AX1 up: name and amount on line one, the amount at full size and never cut;
+    /// the name and the detail wrap, and the row grows with them.
     private var standardContent: some View {
-        VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
-            HStack(spacing: DS.Space.s12) {
+        let large = typeSize >= .accessibility1
+        return VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
+            HStack(alignment: large ? .firstTextBaseline : .center, spacing: DS.Space.s12) {
                 if let icon { DSIconView(icon: icon, size: DS.Size.icon, color: DS.Color.iconQuiet) }
-                HStack(spacing: HomeSpec.gap6) {
-                    Text(name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(1)
+                HStack(alignment: large ? .firstTextBaseline : .center, spacing: HomeSpec.gap6) {
+                    Text(name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(large ? nil : 1)
                     if let tag {
                         Text(tag.title).dsText(DS.Font.tTag)
                             .foregroundStyle(tag.tone == .warning ? DS.Color.warnInk : tag.tone == .positive ? DS.Color.accentInk : DS.Color.ink3)
@@ -53,15 +56,20 @@ public struct DSListRow: View {
                             .fixedSize()
                     }
                 }.dsFillWidth()
-                Text(amount).dsText(DS.Font.nSpine).foregroundStyle(amountColor)
-                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
+                if large {
+                    Text(amount).dsText(DS.Font.nSpine).foregroundStyle(amountColor).fixedSize()
+                } else {
+                    Text(amount).dsText(DS.Font.nSpine).foregroundStyle(amountColor)
+                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
+                }
             }
             if let detail {
-                Text(detail).lineLimit(1)
+                Text(detail).lineLimit(large ? nil : 1)
                     .dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
                     .padding(.leading, DS.Size.icon + DS.Space.s12)
             }
         }
+        .padding(.vertical, large ? DS.Space.s8 : .zero)
         .frame(minHeight: detail == nil ? DS.Size.rowBill : DS.Size.rowBill2)
         .dsFillWidth()
         .overlay(alignment: .top) {
