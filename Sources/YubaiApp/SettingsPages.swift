@@ -210,7 +210,7 @@ struct CategorySettingsView: View {
                         .init(title: "改名") { self.menu = nil; store.navigation.settingsSheet = .renameSubcategory(category: menu.category, sub: menu.sub, income: income) },
                         .init(title: "删除", warning: true) {
                             self.menu = nil
-                            withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
+                            _ = withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
                                 store.update("删除小类") { try CategoryModel.removeSubcategory(menu.sub, from: menu.category, income: income, in: &$0) }
                             }
                         },
