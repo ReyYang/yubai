@@ -54,7 +54,7 @@
 1. **先问用户为什么来这页。** 重点放最上面、最大；次级变小变浅；噪音删掉。
 2. **每个列表一根脊柱。** 只选用户最想扫的那一列用最大最重的字并严格对齐，其余信息变小变浅贴在旁边。
 3. **绿色只给下一步。** `accent` 实心一屏只有一个：首页是「记一笔」，记一笔里是「记下」。选中状态一律中性（`selected` 或 `accent-soft`）。
-4. **琥珀 = 要你看一眼。** 快花完、比上期多、待报销、待 AA。一屏最多一张琥珀卡。不用红色，不用负数惩罚（超了写「超 12.00」）。
+4. **琥珀 = 要你看一眼。** 快花完、比上期多、待报销、待 AA。提示类的琥珀卡一屏最多一张（预算页里快花完的几类各有一张，不受这条限制）。不用红色，不用负数惩罚（超了写「超 12.00」）。
 5. **记一笔要快。** 胶囊在原地弹出列表，选完即收；重复是时间的一部分；支出和收入必须有分类（余白猜的分类可以直接记下，转账不用选）。只有「全部分类 › 编辑」推进第二层。
 6. **看得出能点。** 能点的东西要像能点：胶囊、箭头、绿色文字按钮。
 7. **只显示 App 自己知道的数。** 银行才知道的（账单金额、最低还款、还款日）不出现；信用卡就是一个负余额的账户。系统不告诉 App 的信息（例如快捷指令加没加）不画成状态。
@@ -81,7 +81,7 @@
 | 底和块 | `bg`（全 App 唯一底色）· `surface`（一块）· `raised`（浮起一层）· `selected` |
 | 字 | `ink`（主文字、脊柱数字）· `ink-2`（名字）· `ink-3`（小字）· `icon-quiet` · `chevron` |
 | 下一步 | `accent` · `on-accent` · `accent-ink`（绿字）· `accent-soft`（选中、好消息） |
-| 看一眼 | `warn` · `warn-ink` · `warn-strong`（只给「先别买」）· `warn-soft` · `warn-track` |
+| 看一眼 | `warn` · `warn-ink` · `warn-strong`（最要紧的字：先别买、删除、去整理）· `warn-soft` · `warn-track` |
 | 条和图 | `track` · `fill-calm` · `chart-1` 到 `chart-5` |
 | 键盘 | `key` · `key-fn` · `tray` |
 | 弹层与线 | `grabber` · `scrim` · `separator` · `shadow-ink` |
@@ -121,7 +121,7 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 | 部件 | 一句话规则 |
 |---|---|
 | 列表行 ListRow | 脊柱规则。图标、名字、金额共用第一行，图标和名字居中对齐；分隔线从文字开始，不穿过图标；只读列表直接放在底色上，不装卡片。 |
-| 预算行与琥珀卡 BudgetRow | 脊柱是「还剩多少」。快花完的类做成琥珀卡放上面。预算是给某几类设的上限，不是把钱分完，不写「没分的」。 |
+| 预算行与琥珀卡 BudgetRow | 脊柱是「还剩多少」。已用 ≥ 85% 的类做成琥珀卡放上面。预算是给某几类设的上限，不是把钱分完，不写「没分的」。 |
 | 首页还能花 Hero | 主数字、每天、还剩几天、日线柱、最多三个首页预算。 |
 | 抽屉 Accordion | 收起的行都安静；只有展开的那一行有底色和绿色方块；一次只展开一个。 |
 | 底栏与问余白条 TabBar | 首页、记一笔、全景三样居中成组；首页的问余白条是进入问余白和搜账单的入口，问余白里的输入条只有文字和发送，没有麦克风。 |
@@ -152,7 +152,7 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 | `standard` | 1 · 130 · 14 | 原地换状态：颜色、展开收起、数字换位、柱子长出 |
 | `bouncy` | 1 · 180 · 12 | 完成和弹出反馈：记下成功、提示条、浮动卡出现 |
 
-**一个入口。** 状态变化引起的动画都在改状态的那一处写 `DSMotion.animation(.角色, reduceMotion:, property:)`（2026-11-30，#129、#130）。角色表在 `design-tokens.json` 的 `motion.roles`，用法见 [design-system skill「动效角色」](.claude/skills/design-system/SKILL.md)。同一件事只用一个角色：分段滑块都是 `.control`，展开收起都是 `.accordion`，菜单弹出都是 `.menu`。新的状态变化先找已有角色，都不像再加一个，且只能映射到四种弹簧之一。不走这个入口的例外是 Gallery 的弹簧演示，以及关键帧和循环（直接取四种弹簧），见 skill。
+**一个入口。** 状态变化引起的动画都在改状态的那一处写 `DSMotion.animation(.角色, reduceMotion:, property:)`（2026-11-30，#129、#130）。角色表在 `design-tokens.json` 的 `motion.roles`，用法见 [design-system skill「动效角色」](.claude/skills/design-system/SKILL.md)。同一件事只用一个角色：分段滑块都是 `.control`，展开收起都是 `.accordion`，菜单弹出都是 `.menu`。新的状态变化先找已有角色，都不像再加一个，且只能映射到四种弹簧之一。不走这个入口的例外是 Gallery 的弹簧演示、关键帧和循环，以及自绘半屏松手后的弹簧采样（要继承手指速度），都直接取四种弹簧，见 skill。
 
 **减弱动态效果只有一条规则**，也只在这个入口里决定：位移、缩放、旋转、尺寸、滚动、数字换位直接跳到终态；透明度、颜色、内容切换用 `smooth` 交叉淡化。改状态处一律按位移处理，要淡入淡出的视图把透明度动画挂在自己的 transition 上。只读合并后的 `\.dsReduceMotion`，不直接读系统值。
 
@@ -232,28 +232,20 @@ python3 -m unittest discover -s scripts/tests
 
 ## 十三、已知不一致
 
-写这一页时对照各处来源，加上合并前审查核对代码发现的出入（2026-11-30）。改之前不要照着错的那边做；涉及外观的由 owner 定改哪边。
+对照各处来源和代码发现的出入。2026-11-30 做过一轮清理：skill、token 说明、`docs/design-tokens.md`、网页设计系统和规格 v2 画布里过时的文字已经改掉，owner 定了三件事（琥珀阈值统一 85%；「一屏最多一张琥珀卡」只管提示卡，预算页不受限；`warn-strong` 可以用在删除这类最要紧的字上）。下面是还没解决的，都要动界面代码或先定设计，改之前不要照着错的那边做。
 
-| 哪里 | 出入 | 应以谁为准 |
+| 哪里 | 出入 | 怎么办 |
 |---|---|---|
-| design-system skill | 「CSS → SwiftUI」一节仍写「图标只用 SF Symbols、不画 SVG / Path 图标」「毛玻璃走 `.dsBarMaterial`」；命名表还引用已不存在的 `icon.symbols` 和 `DS.Icon.Weight`；`DSAskBar` 的签名还列着 `onVoice` | 图标以 Remix Icon 与 `DSIconView` 为准（#114）；底栏以自绘的 `bg` 底为准；问余白没有语音。skill 待改。 |
-| `design-tokens.json` 的 `material.bar` 与 `stroke.icon` 的说明；`docs/design-tokens.md` 的快照说明 | 仍描述 Liquid Glass 底栏、「iOS 换成 SF Symbols」和「TabBar 快照保留系统玻璃」 | 同上。底栏代码已经用 `DS.Color.bg`；这些描述和 `dsBarMaterial` 待清理。 |
-| 网页设计系统首页 | 写「圆角只有五档」「阴影只有两种」；token 里是六档圆角（多 `radius-xs`）、三种阴影（多 `shadow-key`） | token。 |
-| 网页设计系统的抽屉说明 | 箭头旋转写「240ms ease-out」 | 只用弹簧：代码是 `.chevronRotate`（snappy）。 |
-| 设计规格 v2 的动效表 | 类型标签的下划线写 `smooth` | #130 之后分段滑块统一是 `.control`（snappy）。 |
-| 琥珀阈值 | 预算行已用 ≥ 85% 变琥珀卡；规格 v2 的分类预算页写过 90% 琥珀 | 待 owner 定是否统一。 |
-| 琥珀卡的数量 | 原则写「一屏最多一张琥珀卡」；预算页的琥珀卡按设计两张并排，可以更多 | 待 owner 定：原则只管提示卡，还是预算页也收敛。 |
-| `warn-strong` | token 说明写「只给『先别买』」；代码里「删除」、全景的「N 笔还没分类 · 去整理」、分类管理和快速记账里的几处也用它 | 待 owner 定：改说明，或删除改用 `warn-ink`。 |
-| 重复的实现 | 记一笔胶囊：模块里有 `DSEntryPills`，实际用的是页面里的 `EntryPillsRowView`。分段：旧的 `Segmented` 和 `DSSegmented` 都在用 | 各合成一个。 |
-| 自绘半屏的松手弹簧 | 记一笔半屏松手时直接取 `DSMotion.smooth` 做弹簧采样，不经 `DSMotion.animation`；skill 和 `docs/design-tokens.md` 只写了 Gallery 一处例外 | 做法合理（要继承松手速度），文档待补这条例外。 |
-| 验收命令 | `docs/design-tokens.md` 用 `python3 -m unittest discover -s scripts/tests`，skill 写 `python3 -m pytest -q scripts/tests` | 统一成一个。 |
-| 手势数字 | 规格：⌫ 按住 0.4 秒后每 0.1 秒删一位；长按账单移动小于 8pt；分类排序按住 0.3 秒。实现：⌫ 380ms 后每 75ms；长按用系统按钮的按压判定；排序用原生 `.onMove` | 系统手势以系统为准；⌫ 的节奏待统一。 |
+| 重复的实现 | 记一笔胶囊：模块里有 `DSEntryPills`，实际用的是页面里的 `EntryPillsRowView`。分段：旧的 `Segmented` 和 `DSSegmented` 都在用 | 各合成一个，在 Mac 上边看边改。 |
+| 旧材质 | `DS.Material.bar` 和 `.dsBarMaterial` 已经没有界面在用，还留在模块里 | 在 Mac 上确认能编译后删掉，连同 token 的 `material`。 |
+| 手势数字 | 规格：⌫ 按住 0.4 秒后每 0.1 秒删一位；长按账单移动小于 8pt；分类排序按住 0.3 秒。实现：⌫ 380ms 后每 75ms；长按用系统按钮的按压判定；排序用原生 `.onMove` | 系统手势以系统为准，改规格；⌫ 的节奏待定。 |
 | 记一笔草稿 | 规格写保留 10 分钟；实现只在本次运行期间留着，没有计时 | 待定。 |
 | 记一笔金额 | 规格写最大 99,999,999.99、字号 54 → 40 → 32 三档；实现允许 9 位整数加 2 位小数，用连续缩放 | 待定。 |
-| 首页空态与加载 | 规格写空账本显示「0 笔」加「导入账单」，加载超过 300ms 才出静态占位；实现的加载是系统转圈，空态分支与规格不同 | 待按规格实现或改规格。 |
+| 首页空态与加载 | 规格写空账本显示「0 笔」加「导入账单」，加载超过 300ms 才出静态占位；实现的加载是系统转圈，空态分支与规格不同 | 按规格实现，或改规格。 |
 | 大字号与朗读 | 规格写账单行 AX1 起两行、主数字上限 1.35 倍、金额读「支出 32 元」；实现只有部分变体做了堆叠，朗读格式还没做 | 待实现。 |
-| 提高对比度 | 规格 v2 要求给 `separator`、`chevron`、`ink-3` 补高对比值 | token 里还没有这一组，待补。 |
+| 提高对比度 | 规格 v2 要求给 `separator`、`chevron`、`ink-3` 补高对比值 | token 里还没有这一组，先在设计系统里定值。 |
 | 旧一代样式 | 模块里还留着 `YubaiColor`、`YubaiFont` 和纸面、竹影等旧表面 | 新代码只用 `DS.*`；旧层的映射见 [docs/design-tokens.md](docs/design-tokens.md)。 |
+| 界面审计 | `scripts/ui_consistency.py` 在 main 上报一处：`QuickCaptureSettingsView.swift` 用了裸输入框，连带 `scripts/tests` 有一项不过 | 换成设计系统的输入行。 |
 
 ## 十四、沿革
 

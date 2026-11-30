@@ -86,7 +86,7 @@
     "warn-strong": {
       "light": "#5E3F17",
       "dark": "#F3DDB3",
-      "usage": "最重的琥珀字：只给「先别买」。"
+      "usage": "最重的琥珀字：先别买、删除、去整理这类最要紧的字。"
     },
     "warn-soft": {
       "light": "#EFE1C4",
@@ -403,7 +403,7 @@
     },
     "icon": {
       "value": 1.6,
-      "usage": "设计稿 SVG 图标线宽；iOS 端换成 SF Symbols 的 symbolWeight，见 icon。"
+      "usage": "旧设计稿线性图标的线宽。现在的图标是 Remix Icon 的填充轮廓，不描边，见 icon。"
     },
     "focus": {
       "value": 1.5,
@@ -465,7 +465,7 @@
     }
   },
   "material": {
-    "$comment": "毛玻璃只用系统档位。css 是网页预览的固定近似，不是可调参数。",
+    "$comment": "旧浮层留下的系统材质。底栏、问余白条和其他控件已全部自绘，新界面不用毛玻璃。",
     "bar": {
       "swift": "glassEffect",
       "fallback": "regularMaterial",
@@ -474,7 +474,7 @@
         "alpha": 0.84,
         "blur": 20
       },
-      "usage": "底栏和问余白条所在的浮层（iOS 26 Liquid Glass）。"
+      "usage": "旧浮层的系统材质；底栏和问余白条已改为自绘，不再用它。"
     }
   },
   "size": {
