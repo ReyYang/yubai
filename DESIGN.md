@@ -1,6 +1,6 @@
 # 余白 · 设计总览
 
-这一页把余白关于设计的全部约定收在一处：气质、原则、token、图标、组件、动效、手势、状态、无障碍、流程。它是索引和摘要，不是第二份规则。规则原文各有一个家，这里只链接，不抄写；两边不一致时以原文为准，并回来改这一页。
+这一页把余白关于设计的全部约定收在一处：气质、原则、token、图标、组件、动效、手势、状态、无障碍、流程。它是索引和摘要，不是第二份规则。规则原文各有一个家，这里只做摘要并指向原文；两边不一致时以原文为准，并回来改这一页。原文多数在仓库里；少数是 owner 给 Claude 定的项目说明（在仓库外），文中用到时会注明。
 
 ## 一、去哪看什么
 
@@ -20,7 +20,7 @@
 - **余白 · 全套高保真**（画布）：页面级依据，也是 owner 提意见的地方。
 - **余白 · 设计规格 v2**（画布）：设计稿交付的样板，含可点原型、状态板和规格页（问题对照、手势、动效、标注、状态清单、大字号与无障碍、算法）。
 
-三者的关系：`design-tokens.json` 生成 SwiftUI 的 `DSTheme.swift` / `DSMotion.swift`，网页设计系统读同一份 JSON；画布只引用设计系统里已有的 token 和组件；SwiftUI 照画布写。SwiftUI 和网页设计系统不一致时默认改 SwiftUI；画布本身不合理，先回头改画布；设计里有 SwiftUI 做不到的效果，由 owner 在两个原生替代方案里拍板。裁决的原文见 [AGENTS.md「冲突仲裁」与「每轮交付闭环」](AGENTS.md)。
+三者的关系：`design-tokens.json` 生成 SwiftUI 的 `DSTheme.swift` / `DSMotion.swift`，网页设计系统读同一份 JSON；画布只引用设计系统里已有的 token 和组件；SwiftUI 照画布写。SwiftUI 和网页设计系统不一致时默认改 SwiftUI（项目说明）；画布本身不合理，先回头改画布；设计里有 SwiftUI 做不到的效果，由 owner 在两个原生替代方案里拍板。裁决的原文见 [AGENTS.md「冲突仲裁」与「每轮交付闭环」](AGENTS.md)。
 
 这一页写的是设计意图。第四、九、十节的数字来自画布规格，个别地方实现还没跟上或另有取舍，已知的出入列在第十三节。
 
@@ -114,7 +114,7 @@
 
 ## 七、组件
 
-每种部件只应有一个实现。新页面只用设计系统已有的组件拼；缺组件先在网页设计系统补上，owner 确认后再写 SwiftUI。SwiftUI 比网页多出来的东西先问 owner：补进网页，或从 SwiftUI 删掉。
+每种部件只应有一个实现。项目说明里还有两条：新页面只用设计系统已有的组件拼，缺组件先在网页设计系统补上、owner 确认后再写 SwiftUI；SwiftUI 比网页多出来的东西先问 owner，补进网页或从 SwiftUI 删掉。
 
 SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 从单文件拆出，#125），只依赖 YubaiCore，不 import 任何页面或 `AppStore`。子目录：`Tokens`、`Specs`、`Components`、`Modifiers`、`Styles`、`Layouts`、`Surfaces`、`Gestures`、`Input`、`Icons`、`Motion`、`Environment`、`Extensions`、`Diagnostics`、`Testing`，各自放什么见[模块说明](Sources/YubaiDesignSystem/CLAUDE.md)。`Components/` 里一个文件一个主类型，文件名就是类型名。组件签名见 [design-system skill](.claude/skills/design-system/SKILL.md)。
 
@@ -152,7 +152,7 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 | `standard` | 1 · 130 · 14 | 原地换状态：颜色、展开收起、数字换位、柱子长出 |
 | `bouncy` | 1 · 180 · 12 | 完成和弹出反馈：记下成功、提示条、浮动卡出现 |
 
-**一个入口。** 状态变化引起的动画都在改状态的那一处写 `DSMotion.animation(.角色, reduceMotion:, property:)`（2026-11-30，#129、#130）。角色表在 `design-tokens.json` 的 `motion.roles`，用法见 [design-system skill「动效角色」](.claude/skills/design-system/SKILL.md)。同一件事只用一个角色：分段滑块都是 `.control`，展开收起都是 `.accordion`，菜单弹出都是 `.menu`。新的状态变化先找已有角色，都不像再加一个，且只能映射到四种弹簧之一。不走这个入口的只有几处已写明的例外（Gallery 的弹簧演示、关键帧与循环、自绘半屏跟手后的弹簧、原生 sheet），见 skill。
+**一个入口。** 状态变化引起的动画都在改状态的那一处写 `DSMotion.animation(.角色, reduceMotion:, property:)`（2026-11-30，#129、#130）。角色表在 `design-tokens.json` 的 `motion.roles`，用法见 [design-system skill「动效角色」](.claude/skills/design-system/SKILL.md)。同一件事只用一个角色：分段滑块都是 `.control`，展开收起都是 `.accordion`，菜单弹出都是 `.menu`。新的状态变化先找已有角色，都不像再加一个，且只能映射到四种弹簧之一。不走这个入口的例外是 Gallery 的弹簧演示，以及关键帧和循环（直接取四种弹簧），见 skill。
 
 **减弱动态效果只有一条规则**，也只在这个入口里决定：位移、缩放、旋转、尺寸、滚动、数字换位直接跳到终态；透明度、颜色、内容切换用 `smooth` 交叉淡化。改状态处一律按位移处理，要淡入淡出的视图把透明度动画挂在自己的 transition 上。只读合并后的 `\.dsReduceMotion`，不直接读系统值。
 
@@ -163,7 +163,7 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 - 不付性能代价：拖动和动画中只改 offset、opacity、scale 这类属性，逐帧变化的状态放在最小范围里；验收时报告动画期间内容的重算次数，目标是 0。
 - 流畅度在真机上量（App 内自动演示加系统 Animation Hitches），不用模拟器录屏判断。
 - 触感：记下成功 success，超支 warning，切换 selection，按压 light impact。
-- 循环（读取中呼吸、骨架扫光）用相位或关键帧动画，相位之间也是弹簧；减弱动态效果时停住。
+- 循环（读取中呼吸、扫光）用相位或关键帧动画，相位之间也是弹簧；减弱动态效果时停住。
 - 原生 `.sheet` 用系统自带的弹簧，不自定义；自绘的记一笔和全景半屏用 `.entrySheet`（smooth）。
 
 ## 九、手势
@@ -186,9 +186,9 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 
 每页的默认、按下、选中、禁用、空、加载、出错、极端内容、深色、最大字号都要有交代：要么画出画板，要么在状态清单里写一句规则，实现时照着做、不猜（见 [AGENTS.md「设计稿交付标准」](AGENTS.md)）。已定的通用规则：
 
-- **极端内容**：金额永不省略，名字让位（单行省略号）。主数字放不下时缩小，不换行。记一笔的整数部分最多 9 位。数字列在极端数据下也要保持基线对齐。
+- **极端内容**：金额永不省略，名字让位（单行省略号）。主数字放不下时缩小，不换行。记一笔的金额有位数上限，到了上限按键无效并给轻触感。数字列在极端数据下也要保持基线对齐。
 - **空**：不写安慰或邀请的话。空账本的账单区只剩「0 笔」和一个「导入账单」按钮。
-- **加载**：账本在本地，不画骨架屏；超过 300ms 才显示占位。AI 请求中只有三个点呼吸，不放文字。
+- **加载**：账本在本地，不画骨架屏；启动读账本超过 300ms 才显示静态占位。AI 请求中只有三个点呼吸，不放文字。
 - **出错**：写原因并给按钮。AI 没连上时用本地能算出的结果作答，并给「去设置」按钮。
 - **深色**：全部 token 自动切换，不单独设计结构。
 - **大字号**：所有文字跟随 Dynamic Type，不写死 pt。主数字放大上限 1.35 倍。账单行从 AX1 起改成两行，行高跟内容；列表行的值放不下时落到名字下面，不省略；键盘按键和分类圆尺寸不变。
@@ -243,12 +243,14 @@ python3 -m unittest discover -s scripts/tests
 | 设计规格 v2 的动效表 | 类型标签的下划线写 `smooth` | #130 之后分段滑块统一是 `.control`（snappy）。 |
 | 琥珀阈值 | 预算行已用 ≥ 85% 变琥珀卡；规格 v2 的分类预算页写过 90% 琥珀 | 待 owner 定是否统一。 |
 | 琥珀卡的数量 | 原则写「一屏最多一张琥珀卡」；预算页的琥珀卡按设计两张并排，可以更多 | 待 owner 定：原则只管提示卡，还是预算页也收敛。 |
-| `warn-strong` | token 说明写「只给『先别买』」；代码里长按菜单和左滑的「删除」也用它 | 待 owner 定：改说明，或删除改用 `warn-ink`。 |
-| 记一笔胶囊 | 模块里有 `DSEntryPills`，记一笔实际用的是页面里的 `EntryPillsRowView`，两个实现并存 | 应合成一个。 |
+| `warn-strong` | token 说明写「只给『先别买』」；代码里「删除」、全景的「N 笔还没分类 · 去整理」、分类管理和快速记账里的几处也用它 | 待 owner 定：改说明，或删除改用 `warn-ink`。 |
+| 重复的实现 | 记一笔胶囊：模块里有 `DSEntryPills`，实际用的是页面里的 `EntryPillsRowView`。分段：旧的 `Segmented` 和 `DSSegmented` 都在用 | 各合成一个。 |
+| 自绘半屏的松手弹簧 | 记一笔半屏松手时直接取 `DSMotion.smooth` 做弹簧采样，不经 `DSMotion.animation`；skill 和 `docs/design-tokens.md` 只写了 Gallery 一处例外 | 做法合理（要继承松手速度），文档待补这条例外。 |
+| 验收命令 | `docs/design-tokens.md` 用 `python3 -m unittest discover -s scripts/tests`，skill 写 `python3 -m pytest -q scripts/tests` | 统一成一个。 |
 | 手势数字 | 规格：⌫ 按住 0.4 秒后每 0.1 秒删一位；长按账单移动小于 8pt；分类排序按住 0.3 秒。实现：⌫ 380ms 后每 75ms；长按用系统按钮的按压判定；排序用原生 `.onMove` | 系统手势以系统为准；⌫ 的节奏待统一。 |
 | 记一笔草稿 | 规格写保留 10 分钟；实现只在本次运行期间留着，没有计时 | 待定。 |
 | 记一笔金额 | 规格写最大 99,999,999.99、字号 54 → 40 → 32 三档；实现允许 9 位整数加 2 位小数，用连续缩放 | 待定。 |
-| 首页空态与加载 | 规格写空账本显示「0 笔」加「导入账单」、不画加载态；实现的加载是系统转圈，空态分支与规格不同 | 待按规格实现或改规格。 |
+| 首页空态与加载 | 规格写空账本显示「0 笔」加「导入账单」，加载超过 300ms 才出静态占位；实现的加载是系统转圈，空态分支与规格不同 | 待按规格实现或改规格。 |
 | 大字号与朗读 | 规格写账单行 AX1 起两行、主数字上限 1.35 倍、金额读「支出 32 元」；实现只有部分变体做了堆叠，朗读格式还没做 | 待实现。 |
 | 提高对比度 | 规格 v2 要求给 `separator`、`chevron`、`ink-3` 补高对比值 | token 里还没有这一组，待补。 |
 | 旧一代样式 | 模块里还留着 `YubaiColor`、`YubaiFont` 和纸面、竹影等旧表面 | 新代码只用 `DS.*`；旧层的映射见 [docs/design-tokens.md](docs/design-tokens.md)。 |
