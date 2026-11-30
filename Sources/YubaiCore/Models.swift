@@ -1439,9 +1439,10 @@ private extension Ledger {
 
 extension Ledger {
     /// Yubai records CNY only. A plan an older build kept in another currency is converted once, on
-    /// read, at the fixed rate that build required for it, and becomes estimated: what it really cost
-    /// in CNY moved with the rate, so the latest payment stands in for the amount. Snapshots inside
-    /// savings records already carry the CNY quote.
+    /// read, at the fixed rate that build required for it, and becomes estimated (unless it records
+    /// itself): what it really cost in CNY moved with the rate, so the latest payment stands in for
+    /// the amount. Every stored copy of a plan converts the same way: undo snapshots of imports and
+    /// changes waiting for approval included. Snapshots inside savings records already carry the CNY quote.
     mutating func convertLegacyCurrencyPlans() {
         let rates = preferences.legacyPlanRates.value ?? [:]
         preferences.legacyPlanRates.value = nil
@@ -1449,14 +1450,33 @@ extension Ledger {
             guard let code = plan.legacyCurrency.value else { return plan }
             var plan = plan
             plan.legacyCurrency.value = nil
+            if !plan.autoPay { plan.estimated = true }
             guard let rate = rates[code] else { return plan }
             var value = Decimal(plan.amount) * rate, rounded = Decimal()
             NSDecimalRound(&rounded, &value, 0, .plain)
             plan.amount = min(Money.limit, max(1, NSDecimalNumber(decimal: rounded).int64Value))
-            plan.estimated = true
             return plan
         }
-        if plans.contains(where: { $0.legacyCurrency.value != nil }) { plans = plans.map(converted) }
+        func converted(_ change: ChangeSet) -> ChangeSet {
+            var change = change
+            change.items = change.items.map {
+                switch $0 {
+                case .addPlan(let plan): .addPlan(converted(plan))
+                case .updatePlan(let plan): .updatePlan(converted(plan))
+                default: $0
+                }
+            }
+            return change
+        }
+        if plans.contains(where: { $0.legacyCurrency.value != nil }) {
+            let next = plans.map(converted)
+            // Converted amounts can add up past the safe total the unconverted ones stayed under:
+            // then they keep their numbers, so the ledger still opens.
+            let total = next.reduce(Decimal(0)) { $0 + Decimal($1.amount) }
+            plans = total <= Decimal(Money.limit) ? next : zip(plans, next).map { old, new in
+                var plan = new; plan.amount = old.amount; return plan
+            }
+        }
         for i in stoppedSubscriptions.indices where stoppedSubscriptions[i].plan.legacyCurrency.value != nil {
             stoppedSubscriptions[i].plan = converted(stoppedSubscriptions[i].plan)
         }
@@ -1466,5 +1486,12 @@ extension Ledger {
             plan.amount = butlerSavings[i].amount
             butlerSavings[i].plan = plan
         }
+        for i in imports.indices {
+            if let undo = imports[i].undo?.plans, undo.contains(where: { $0.legacyCurrency.value != nil }) {
+                imports[i].undo?.plans = undo.map(converted)
+            }
+            if let organization = imports[i].organization { imports[i].organization?.changeSet = converted(organization.changeSet) }
+        }
+        pendingChanges = pendingChanges.map(converted)
     }
 }

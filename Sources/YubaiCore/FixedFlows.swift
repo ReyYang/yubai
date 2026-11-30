@@ -5,12 +5,10 @@ struct FixedFlowPayments {
     var plans: [FixedFlowPaymentKey: Int64] = [:]
     var rentPaid: [FixedFlowPaymentKey: Int64] = [:]; var rentReceived: [FixedFlowPaymentKey: Int64] = [:]
     var latest: [UUID: Entry] = [:]
-    var actual: [UUID: Entry] = [:]
     init(in ledger: Ledger, now: Date = .distantFuture) {
         for entry in ledger.entries where entry.deletedAt == nil && entry.date <= now {
             if let id = entry.planID, let date = entry.occurrence {
                 plans[FixedFlowPaymentKey(id: id, day: Dates.day(date)), default: 0] += entry.amount
-                if entry.source != "自动扣款", actual[id] == nil || entry.date > actual[id]!.date || (entry.date == actual[id]!.date && (entry.recordedAt ?? entry.date) > (actual[id]!.recordedAt ?? actual[id]!.date)) { actual[id] = entry }
                 if latest[id] == nil || entry.date > latest[id]!.date || (entry.date == latest[id]!.date && (entry.recordedAt ?? entry.date) > (latest[id]!.recordedAt ?? latest[id]!.date)) { latest[id] = entry }
             }
             if let id = entry.rentID, let date = entry.rentPeriod {
@@ -37,14 +35,6 @@ struct FixedFlowPayments {
 
 public enum FixedFlowState: String, Sendable { case paid, due, upcoming }
 
-extension FixedFlows {
-    public static func lastActual(planID: UUID, in ledger: Ledger, now: Date) -> Int64? {
-        guard let plan = ledger.plans.first(where: { $0.id == planID }),
-              let entry = FixedFlowPayments(in: ledger, now: now).actual[planID],
-              plan.estimatedAmountSince.map({ (entry.recordedAt ?? entry.date) > $0 }) ?? true else { return nil }
-        return entry.amount
-    }
-}
 public enum FixedFlowStopResolution: Sendable { case settle, skip }
 public struct FixedFlowOccurrence: Identifiable, Equatable, Sendable {
     public var id: String; public var title: String; public var date: Date; public var state: FixedFlowState
