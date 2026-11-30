@@ -147,8 +147,13 @@ class HostedProjectTests(unittest.TestCase):
         self.assertIn('productName = YubaiDesignSystem;', obj('design-system-dependency'))
         self.assertIn(ident('design-system-link'), obj('frameworks'))
         self.assertIn(ident('widget-design-system-link'), obj('widget-frameworks'))
-        self.assertNotIn(ident('design-system-dependency'), obj('snapshot-target'))
-        self.assertNotIn(ident('design-system-link'), obj('snapshot-frameworks'))
+        # Resolve by product name so any second YubaiDesignSystem reference is caught, not only the app's IDs.
+        ds_products = set(re.findall(r'^([0-9A-F]{24}) = \{isa = XCSwiftPackageProductDependency; [^\n]*productName = YubaiDesignSystem;', pbx, re.M))
+        ds_links = {m for p in ds_products for m in re.findall(r'^([0-9A-F]{24}) = \{isa = PBXBuildFile; productRef = ' + p + ';', pbx, re.M)}
+        self.assertTrue(ds_products)
+        for ref in ds_products | ds_links:
+            self.assertNotIn(ref, obj('snapshot-target'))
+            self.assertNotIn(ref, obj('snapshot-frameworks'))
         self.assertNotIn('Sources/YubaiDesignSystem', pbx)
         testables = ET.parse(paths[1]).findall('./TestAction/Testables/TestableReference/BuildableReference')
         self.assertIn('YubaiDesignSystemTests', [element.attrib['BlueprintName'] for element in testables])

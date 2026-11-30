@@ -34,7 +34,7 @@ struct NumberKeyboardAccessory: UIViewRepresentable {
                 if !numeric.isEmpty {
                     for field in numeric where field.inputAccessoryView?.accessibilityIdentifier != "numberKeyboardDone" {
                         let toolbar = UIToolbar(); toolbar.autoresizingMask = [.flexibleWidth]; toolbar.accessibilityIdentifier = "numberKeyboardDone"; toolbar.sizeToFit()
-                        let done = UIBarButtonItem(title: "完成", style: .done, target: Target.shared, action: #selector(Target.finish))
+                        let done = UIBarButtonItem(title: "完成", style: .done, target: field, action: #selector(UIResponder.resignFirstResponder))
                         done.setTitleTextAttributes([.foregroundColor: UIColor(YubaiColor.brandInk), .font: UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 16, weight: .medium))], for: .normal)
                         toolbar.items = [UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil), done]
                         field.inputAccessoryView = toolbar
@@ -45,10 +45,6 @@ struct NumberKeyboardAccessory: UIViewRepresentable {
                 host = container.superview
             }
         }
-    }
-    @MainActor final class Target: NSObject {
-        public static let shared = Target()
-        @objc public func finish() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
     }
 }
 #endif

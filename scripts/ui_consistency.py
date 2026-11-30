@@ -396,7 +396,7 @@ def main():
     for symbol in ('CardTextFieldRow', 'MoneyInputRow', 'Toast', 'ManualSheetHeader', 'HeaderIconButton', 'ConfirmationSheet', 'KeypadSheet', 'AmountKeypad', 'EntryCalendarView', 'EntryDateChip', 'Segmented', 'CategoryChoiceChip', 'EmptyState', 'DestructiveButtonStyle', 'TextLinkStyle', 'RowToggleStyle'):
         if len(re.findall(r'\bstruct ' + symbol + r'\b', ds)) != 1 or len(re.findall(r'\bstruct ' + symbol + r'\b', app_source)) != 1:
             errors.append('Expected one DS definition: ' + symbol)
-    for path in (ROOT / 'Sources/YubaiApp').glob('*.swift'):
+    for path in [*module_files, *(ROOT / 'Sources/YubaiApp').glob('*.swift')]:
         code, literals = masks(path.read_text())
         if '我的消费观' in literals and path.name != 'YubaiTabView.swift':
             errors.append(str(path.relative_to(ROOT)) + ': use 消费观 outside the approved 余白 entry')

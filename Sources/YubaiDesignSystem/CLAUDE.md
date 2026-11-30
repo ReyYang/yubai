@@ -8,7 +8,7 @@
 - `Specs/`：组件用到的画布数字（`HomeSpec` 等）。页面独有的数字留在 `Sources/YubaiApp/<名字>Spec.swift`，写成同名 enum 的 extension。
 - `Modifiers/`、`Surfaces/`、`Styles/`、`Layouts/`、`Gestures/`、`Input/`、`Icons/`、`Environment/`：修饰符、纸面与浮层、按钮样式、布局、手势、文字输入、图标、环境键。
 - `Components/`：通用组件，一个文件一个主类型，文件名就是类型名。
-- `Testing/DSUITestHooks.swift`：UI 测试的启动状态和探针，由 App 启动时装好（`UITestSupport.installDesignSystemHooks()`）。模块自己不读启动参数。
+- `Testing/DSUITestHooks.swift`：UI 测试的启动状态和探针，由 App 启动时装好（`UITestSupport.installDesignSystemHooks()`）。模块自己不读启动参数；唯一例外是 `Diagnostics/OverviewRenderCounts.swift` 读 `-YubaiLogOverviewRenderCounts`（只打日志，不改行为）。
 
 ## 不放什么
 
