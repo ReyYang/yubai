@@ -35,9 +35,7 @@ public enum DSMotion {
     }
 
     public enum Role: CaseIterable {
-        /// 记一笔类型标签下的滑块（DSSegmented 的选中块用 control）。
-        case segmentedThumb
-        /// 抽屉展开收起。
+        /// 抽屉、分类、展开区域的展开收起。
         case accordion
         /// 抽屉箭头转向。
         case chevronRotate
@@ -55,11 +53,11 @@ public enum DSMotion {
         case press
         /// 按压变暗：旧按钮样式按下透明度 0.75。
         case pressDim
-        /// 控件切换：开关、分段、勾选框、日历翻月、选中态。
+        /// 控件切换：开关、分段、勾选框、日历翻月、选中态、记一笔类型标签滑块。
         case control
-        /// 菜单与气泡：长按菜单、常用菜单、抽屉气泡出现和收起。
+        /// 菜单与气泡：长按菜单、常用菜单、小菜单、抽屉气泡出现和收起。
         case menu
-        /// 版面变化：面板进出、步骤切换、展开区域、列表插删、搜索态切换。
+        /// 版面变化：面板进出、步骤切换、列表插删、搜索态切换。
         case layout
         /// 替用户滚动：回到顶部、跳到最新一条。
         case scroll
@@ -67,7 +65,7 @@ public enum DSMotion {
         case progress
         /// 原地换状态：标签页内容、选中颜色、提示行、高亮洗白、键的可用态。
         case stateChange
-        /// 弹出反馈：提示条出现、确认框出现、小菜单弹出、记一笔按钮松手回弹。
+        /// 弹出反馈：提示条出现、确认框出现、记一笔按钮松手回弹。
         case popIn
         /// 离开：提示条、浮动卡、卡片消失。
         case dismiss
@@ -76,7 +74,6 @@ public enum DSMotion {
 
         public var animation: Animation? {
             switch self {
-            case .segmentedThumb: smoothAnimation
             case .accordion: standardAnimation
             case .chevronRotate: snappyAnimation
             case .rowEnter: smoothAnimation

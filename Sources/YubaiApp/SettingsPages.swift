@@ -214,11 +214,11 @@ struct CategorySettingsView: View {
                         },
                     ])
                     .transition((reduced ? AnyTransition.opacity : .scale(scale: DSInteraction.floatScale).combined(with: .opacity))
-                        .animation(DSMotion.animation(.popIn, reduceMotion: reduced, property: .opacity)))
+                        .animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
                 }
             }
         }
-        .animation(DSMotion.animation(.popIn, reduceMotion: reduced), value: menu?.sub)
+        .animation(DSMotion.animation(.menu, reduceMotion: reduced), value: menu?.sub)
         .onChange(of: segment) { open = nil }
         .onAppear { if open == nil, let fixture = store.settingsFixture?.openCategory { open = fixture } }
         .dsEdgeSwipeBack()
@@ -230,7 +230,7 @@ struct CategorySettingsView: View {
     private func categoryRow(_ category: YubaiCore.Category, open isOpen: Bool, separator: Bool) -> some View {
         VStack(spacing: .zero) {
             Button {
-                withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { open = isOpen ? nil : category.name }
+                withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) { open = isOpen ? nil : category.name }
             } label: {
                 HStack(spacing: DS.Space.s12) {
                     DSIconView(icon: category.entryIcon, size: DS.Size.icon, color: isOpen ? DS.Color.accentInk : DS.Color.ink2)

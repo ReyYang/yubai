@@ -357,7 +357,7 @@ struct EntrySheetView: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.tab)
-        .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: model.drawer == .purpose)
+        .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.drawer == .purpose)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.exception == .split)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.expression.isExpression)
     }
@@ -464,7 +464,7 @@ struct EntryTopHeaderView: View {
                 Capsule(style: .continuous).fill(DS.Color.ink)
                     .frame(width: EntrySpec.thumbWidth, height: EntrySpec.thumbHeight)
                     .offset(x: width * (CGFloat(index) + EntrySpec.midpoint) - EntrySpec.thumbWidth * EntrySpec.midpoint)
-                    .animation(DSMotion.animation(.segmentedThumb, reduceMotion: reduced), value: index)
+                    .animation(DSMotion.animation(.control, reduceMotion: reduced), value: index)
             }
             .frame(height: EntrySpec.thumbHeight)
             .padding(.bottom, EntrySpec.thumbInset)

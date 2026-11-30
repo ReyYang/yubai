@@ -133,25 +133,24 @@ DSSwitch(title: String, isOn: Binding<Bool>)
 |---|---|---|
 | `.press` | snappy | 可点的块按下缩 0.97、松手回弹（`DSPressStyle`、`EntryPressEffect`、键盘键松手） |
 | `.pressDim` | standard | 旧按钮样式按下变暗 0.75 |
-| `.control` | snappy | 开关、分段、勾选框、日历翻月、周期预览标记 |
-| `.segmentedThumb` | smooth | 记一笔类型标签下的滑块（DSSegmented 的选中块用 `.control`） |
+| `.control` | snappy | 开关、分段、勾选框、日历翻月、周期预览标记、记一笔类型标签滑块 |
 | `.chevronRotate` | snappy | 箭头旋转 |
-| `.accordion` | standard | 抽屉、分类展开收起 |
-| `.menu` | snappy | 长按菜单、常用菜单、抽屉气泡、浮动卡菜单 |
-| `.layout` | smooth | 面板进出、步骤切换、展开区域、列表插删、搜索态 |
+| `.accordion` | standard | 抽屉、分类、展开区域的展开收起（设置分类行、用途抽屉、问余白展开、复盘自定义区间、长提示条展开） |
+| `.menu` | snappy | 长按菜单、常用菜单、小菜单、抽屉气泡、浮动卡菜单 |
+| `.layout` | smooth | 面板进出、步骤切换、列表插删、搜索态 |
 | `.scroll` | smooth | 替用户滚动：回到顶部、跳到最新一条 |
 | `.progress` | smooth | 进度条、余额线描线 |
 | `.stateChange` | standard | 原地换状态：标签页内容、选中颜色、提示行、高亮洗白、隐藏金额、键的可用态 |
 | `.number` | standard | numericText，仅变化的位 |
 | `.barGrow` | standard | 日线柱长出，staggerDelay 0.012 |
 | `.rowEnter` | smooth | offsetY 8，staggerDelay 0.04，首次出现 |
-| `.popIn` | bouncy | 提示条、确认框、小菜单弹出，记一笔按钮松手回弹 |
+| `.popIn` | bouncy | 提示条、确认框出现，记一笔按钮松手回弹 |
 | `.floatCard` | bouncy | 浮动账单卡出现，0.96 → 1 + opacity |
 | `.dismiss` | smooth | 提示条、浮动卡、卡片离开 |
 | `.sheet` | system | 原生 sheet，自定义 animation 为 nil |
 | `.entrySheet` | smooth | 自绘的记一笔 / 全景半屏：跟手、松手按 smooth 回弹；减弱动态效果时只淡入淡出，松手直接回位、遮罩淡回 |
 
-新的状态变化先找已有角色；都不像再在 `design-tokens.json` 的 `motion.roles` 加一个，只能映射到 snappy / smooth / standard / bouncy 之一，然后跑生成脚本。需要 additive 行为时 `DSMotion.interpolating(DSMotion.snappyToken)`。不要把物理参数转换成 duration/bounce。
+同一件事只用一个角色：分段滑块都是 `.control`，展开收起都是 `.accordion`，菜单弹出都是 `.menu`。新的状态变化先找已有角色；都不像再在 `design-tokens.json` 的 `motion.roles` 加一个，只能映射到 snappy / smooth / standard / bouncy 之一，然后跑生成脚本。需要 additive 行为时 `DSMotion.interpolating(DSMotion.snappyToken)`。不要把物理参数转换成 duration/bounce。
 
 减弱动态效果只在 `DSMotion.animation` 里决定，`property` 写这处变化在减弱动态效果下还剩什么：
 

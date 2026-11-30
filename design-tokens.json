@@ -1004,13 +1004,9 @@
       "usage": "所有可点的块：统一 DSPressStyle / DSPressEffect，缩放和触感在这里，弹簧由 motion.roles.press 给出。"
     },
     "roles": {
-      "segmented-thumb": {
-        "spring": "smooth",
-        "usage": "记一笔类型标签下的滑块（DSSegmented 的选中块用 control）。"
-      },
       "accordion": {
         "spring": "standard",
-        "usage": "抽屉展开收起。"
+        "usage": "抽屉、分类、展开区域的展开收起。"
       },
       "chevron-rotate": {
         "spring": "snappy",
@@ -1050,15 +1046,15 @@
       },
       "control": {
         "spring": "snappy",
-        "usage": "控件切换：开关、分段、勾选框、日历翻月、选中态。"
+        "usage": "控件切换：开关、分段、勾选框、日历翻月、选中态、记一笔类型标签滑块。"
       },
       "menu": {
         "spring": "snappy",
-        "usage": "菜单与气泡：长按菜单、常用菜单、抽屉气泡出现和收起。"
+        "usage": "菜单与气泡：长按菜单、常用菜单、小菜单、抽屉气泡出现和收起。"
       },
       "layout": {
         "spring": "smooth",
-        "usage": "版面变化：面板进出、步骤切换、展开区域、列表插删、搜索态切换。"
+        "usage": "版面变化：面板进出、步骤切换、列表插删、搜索态切换。"
       },
       "scroll": {
         "spring": "smooth",
@@ -1074,7 +1070,7 @@
       },
       "pop-in": {
         "spring": "bouncy",
-        "usage": "弹出反馈：提示条出现、确认框出现、小菜单弹出、记一笔按钮松手回弹。"
+        "usage": "弹出反馈：提示条出现、确认框出现、记一笔按钮松手回弹。"
       },
       "dismiss": {
         "spring": "smooth",

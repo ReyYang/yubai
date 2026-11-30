@@ -198,7 +198,7 @@ struct ReviewPeriodSheetOverlay: View {
         case .current: commit(.current)
         case .previous: commit(.previous)
         case .custom:
-            withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { choice = .custom }
+            withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) { choice = .custom }
         case nil: break
         }
     }
