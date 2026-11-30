@@ -14,11 +14,11 @@ struct LedgerTabView: View {
     }
     var body: some View {
         HomeView(request: request)
-            .navigationTitle("账本").yubaiNavigation().amountPrivacy(store.preferences.hideAmounts)
+            .navigationTitle("账本").yubaiNavigation().amountPrivacy(store.ledger.preferences.hideAmounts)
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             #endif
-            .onChange(of: store.ledgerPreset, initial: true) { _, preset in
+            .onChange(of: store.navigation.ledgerPreset, initial: true) { _, preset in
                 applyPreset(preset)
             }
     }
@@ -27,10 +27,10 @@ struct LedgerTabView: View {
         // still observe the new preset. It must not consume a request intended
         // for the replacement. State retains this consumer's mounted revision
         // even if SwiftUI updates its initializer before removing it.
-        guard mountedRevision == store.navigationRevision,
-              let preset, store.ledgerPreset == preset else { return }
-        if preset.mode == .whereTo { store.destination = .insights }
+        guard mountedRevision == store.navigation.navigationRevision,
+              let preset, store.navigation.ledgerPreset == preset else { return }
+        if preset.mode == .whereTo { store.navigation.destination = .insights }
         else { request = preset }
-        store.ledgerPreset = nil
+        store.navigation.ledgerPreset = nil
     }
 }

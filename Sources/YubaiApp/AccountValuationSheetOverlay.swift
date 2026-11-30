@@ -53,7 +53,7 @@ struct AccountValuationSheetOverlay: View {
     private var amount: Int64 { (keypad.amount ?? 0) * (owes ? -1 : 1) }
     private var difference: Int64 { amount - book }
     private var canSave: Bool { !saved && difference != 0 && keypad.amount != nil }
-    private var hidden: Bool { store.preferences.hideAmounts }
+    private var hidden: Bool { store.ledger.preferences.hideAmounts }
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("valuationSheetBody")
@@ -160,7 +160,7 @@ struct AccountValuationSheetOverlay: View {
             close()
             if let adjustment {
                 let delta = adjustment.delta(for: target.accountID)
-                store.toast = "已记调整 " + SettingsDisplay.cnySigned(delta, hidden: store.preferences.hideAmounts)
+                store.navigation.toast = "已记调整 " + SettingsDisplay.cnySigned(delta, hidden: store.ledger.preferences.hideAmounts)
             }
         }
     }

@@ -14,7 +14,7 @@ struct CaptureEntryIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetIntent {
         let store = AppStore.shared
         await store.configureSync()
-        guard case .drafts(let drafts) = try QuickCapture.parse(text ?? "", in: store.current) else { throw $text.needsValueError("多少钱，花在什么上？") }
+        guard case .drafts(let drafts) = try QuickCapture.parse(text ?? "", in: store.ledger.current) else { throw $text.needsValueError("多少钱，花在什么上？") }
         let ids = try store.captureUpdate("记一笔") { try QuickCapture.record(drafts, in: &$0, source: "Siri／快捷指令") }
         return .result(dialog: "已记下", snippetIntent: CaptureSnippetIntent(ids: ids))
     }
@@ -28,9 +28,9 @@ struct CaptureSnippetIntent: SnippetIntent {
         let store = AppStore.shared
         await store.waitForLedger()
         let ids = Set(entryIDs.compactMap(UUID.init(uuidString:)))
-        let entries = store.current.activeEntries.filter { ids.contains($0.id) }
-        let privateResult = store.preferences.lockEnabled || store.preferences.hideAmounts
-        return .result(view: CaptureSnippetView(entries: entries, ledger: store.current, privateResult: privateResult))
+        let entries = store.ledger.current.activeEntries.filter { ids.contains($0.id) }
+        let privateResult = store.ledger.preferences.lockEnabled || store.ledger.preferences.hideAmounts
+        return .result(view: CaptureSnippetView(entries: entries, ledger: store.ledger.current, privateResult: privateResult))
     }
 }
 private struct CaptureSnippetView: View {
@@ -110,7 +110,7 @@ struct ApplePayCaptureIntent: AppIntent {
         let result = try store.captureUpdate("Apple Pay 记一笔") {
             try QuickCapture.applePay(merchant: merchant, amount: amount, card: card, date: transactionDate ?? Dates.now, in: &$0)
         }
-        if result.inserted { await CaptureNotifications.post(entry: result.entry, ledger: store.current) }
+        if result.inserted { await CaptureNotifications.post(entry: result.entry, ledger: store.ledger.current) }
         return .result(dialog: "已记下")
     }
 }

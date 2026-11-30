@@ -8,13 +8,13 @@ struct AccountDetailView: View {
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("accountBody")
-        if let account = store.accounts.first(where: { $0.id == accountID }) {
-            let now = store.financialNow
-            let hidden = store.preferences.hideAmounts
-            let series = OverviewAnalytics.balanceSeries(for: account, in: store.current, now: now)
-            let balance = store.balance(account, at: now)
+        if let account = store.ledger.accounts.first(where: { $0.id == accountID }) {
+            let now = store.ledger.financialNow
+            let hidden = store.ledger.preferences.hideAmounts
+            let series = OverviewAnalytics.balanceSeries(for: account, in: store.ledger.current, now: now)
+            let balance = store.ledger.balance(account, at: now)
             VStack(spacing: .zero) {
-                OverviewNavigationBar(title: account.name) { store.tabRouteRequest = .accountEdit(account.id) }
+                OverviewNavigationBar(title: account.name) { store.navigation.tabRouteRequest = .accountEdit(account.id) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: .zero) {
                         header(account, balance: balance, hidden: hidden)
@@ -65,7 +65,7 @@ struct AccountDetailView: View {
                     }.frame(width: width)
                     action("转账", icon: .transfer, primary: false, identifier: "overviewTransfer") {
                         store.openEntrySheet(QuickEntryPrefill(category: nil, amount: nil, purpose: nil,
-                                                               nature: .transfer, accountID: account.id, date: store.financialNow))
+                                                               nature: .transfer, accountID: account.id, date: store.ledger.financialNow))
                     }
                 }
             }.frame(height: OverviewSpec.accountActionHeight)
@@ -100,7 +100,7 @@ struct AccountDetailView: View {
                 OverviewBillRow(entry: entry, amount: HomeDisplay.signed(entry.delta(for: accountID), hidden: hidden),
                                 date: OverviewDisplay.day(entry.postingDate(for: accountID), now: now),
                                 tint: entry.nature == .income ? DS.Color.accentInk : DS.Color.ink,
-                                separator: index > 0) { store.billCardID = entry.id }
+                                separator: index > 0) { store.navigation.billCardID = entry.id }
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("overviewRecentEntries")
     }

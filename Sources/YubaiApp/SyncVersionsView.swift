@@ -8,15 +8,15 @@ struct SyncVersionsView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
         Page {
-            if let choice = store.syncChoice {
+            if let choice = store.sync.syncChoice {
                 let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: YubaiSpace.gapGroup)) : AnyLayout(HStackLayout(alignment: .top, spacing: YubaiSpace.gapGroup))
                 layout {
                     ForEach(choice.versions) { version in
                         versionCard(version, other: choice.versions.first { $0.id != version.id }, choice: choice)
                     }
                 }
-                if choice.switching { Button("取消切换", role: .cancel) { store.cancelSyncLocationChoice() }.disabled(store.syncBusy) }
-                if store.syncBusy { ProgressView("正在保存…") }
+                if choice.switching { Button("取消切换", role: .cancel) { store.cancelSyncLocationChoice() }.disabled(store.sync.syncBusy) }
+                if store.sync.syncBusy { ProgressView("正在保存…") }
             } else { EmptyState(.clock, "没有待选择的版本", action: "返回", onAction: { dismiss() }) }
         }.accessibilityIdentifier("syncVersionsPage").navigationTitle("选择账本版本").yubaiNavigation().manualSheetHeader("选择账本版本", cancelTitle: "关闭", showsAction: false)
     }
@@ -46,7 +46,7 @@ struct SyncVersionsView: View {
                         VStack(alignment: .leading, spacing: YubaiSpace.space4) {
                             Text(entry.displayTitle).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.row)
                             Text(Dates.text(entry.date, time: true)).yubaiFont(YubaiFont.meta)
-                            AmountLabel(cents: entry.amount, hide: store.preferences.hideAmounts)
+                            AmountLabel(cents: entry.amount, hide: store.ledger.preferences.hideAmounts)
                             Text(entry.nature.entryLabel + " · " + Classification.displayCategory(entry.category)).yubaiFont(YubaiFont.caption)
                             Text(version.ledger.accountName(entry.accountID)).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
                             let note = EntryNotePresentation.importedNote(entry)
@@ -56,7 +56,7 @@ struct SyncVersionsView: View {
                     }
                 }
                 Button("使用这份账本") { Task { await store.chooseSyncVersion(choice, id: version.id) } }
-                    .buttonStyle(PrimaryButtonStyle(compact: true)).disabled(store.syncBusy || store.locked)
+                    .buttonStyle(PrimaryButtonStyle(compact: true)).disabled(store.sync.syncBusy || store.ledger.locked)
                     .accessibilityLabel("使用" + (version.deviceName ?? "这份") + "账本").accessibilityIdentifier("chooseSyncVersion_" + version.id)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -100,16 +100,16 @@ struct LedgerSyncSection: View {
     @Environment(AppStore.self) private var store
     var body: some View {
         Section("账本位置") {
-            Picker("保存在", selection: Binding(get: { store.ledgerLocation }, set: { target in
+            Picker("保存在", selection: Binding(get: { store.sync.ledgerLocation }, set: { target in
                 Task { await store.switchLedgerLocation(to: target) }
             })) {
                 Text("仅本机").tag(LedgerLocation.local)
-                if store.iCloudAvailable { Text("iCloud").tag(LedgerLocation.iCloud) }
-            }.disabled(store.syncBusy || store.syncChoice != nil)
-            if let status = store.syncStatus { Text(status).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary) }
-            if store.syncChoice != nil { Button("选择账本版本") { store.sheet = .syncVersions } }
-            else if store.ledgerLocation == .iCloud {
-                Button("重新读取与同步") { Task { await store.synchronizeLedger() } }.disabled(store.syncBusy)
+                if store.sync.iCloudAvailable { Text("iCloud").tag(LedgerLocation.iCloud) }
+            }.disabled(store.sync.syncBusy || store.sync.syncChoice != nil)
+            if let status = store.sync.syncStatus { Text(status).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary) }
+            if store.sync.syncChoice != nil { Button("选择账本版本") { store.navigation.sheet = .syncVersions } }
+            else if store.sync.ledgerLocation == .iCloud {
+                Button("重新读取与同步") { Task { await store.synchronizeLedger() } }.disabled(store.sync.syncBusy)
             }
             Text("恢复历史与设备解锁设置：仅本机")
                 .yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)

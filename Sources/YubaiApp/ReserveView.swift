@@ -5,9 +5,9 @@ import YubaiDesignSystem
 /// Dates, names and signed amounts share one plain list.
 struct ReserveView: View {
     @Environment(AppStore.self) private var store
-    private var hide: Bool { store.preferences.hideAmounts }
+    private var hide: Bool { store.ledger.preferences.hideAmounts }
     var body: some View {
-        let lines = store.reserve.lines
+        let lines = store.ledger.reserve.lines
         Page(spacing: YubaiSpace.gapSection, topPadding: YubaiSpace.space8) {
             if !lines.isEmpty {
                 Card(style: .list) {

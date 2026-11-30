@@ -35,7 +35,7 @@ struct MoneyInputRow: View {
     @State private var selected = true
     private var value: Int64 { (try? Money.parse(text, allowNegative: allowNegative)) ?? 0 }
     private var editing: Bool { inputFocus.active == identity }
-    private var hidden: Bool { store.preferences.hideAmounts && !editing }
+    private var hidden: Bool { store.ledger.preferences.hideAmounts && !editing }
     var body: some View {
         VStack(alignment: .leading, spacing: YubaiSpace.space8) {
             valueRow

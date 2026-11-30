@@ -12,12 +12,15 @@ def ident(name): return hashlib.sha1(name.encode()).hexdigest()[:24].upper()
 def add(name, value):
     key = ident(name); objects[key] = value; return key
 def quote(value): return json.dumps(str(value), ensure_ascii=False)
-source_files = sorted((root / "Sources/YubaiApp").glob("*.swift"))
+# App sources: the top level plus feature subfolders such as State/.
+app_root = root / "Sources/YubaiApp"
+source_files = sorted(app_root.rglob("*.swift"), key=lambda f: (len(f.relative_to(app_root).parts) > 1, str(f.relative_to(app_root))))
 refs, builds = [], []
 for file in source_files:
-    ref = add(str(file.relative_to(root)), f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quote(file.name)}; sourceTree = "<group>";')
+    inner = str(file.relative_to(app_root))
+    ref = add(str(file.relative_to(root)), f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quote(inner)}; sourceTree = "<group>";')
     refs.append(ref)
-    builds.append(add("build:" + file.name, f'isa = PBXBuildFile; fileRef = {ref};'))
+    builds.append(add("build:" + inner, f'isa = PBXBuildFile; fileRef = {ref};'))
 assets = add("assets", 'isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>";')
 asset_build = add("asset-build", f'isa = PBXBuildFile; fileRef = {assets};')
 refs.append(assets)

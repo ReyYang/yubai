@@ -13,10 +13,10 @@ struct ReviewDrillView: View {
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("drillBody")
-        let now = store.financialNow
-        let data = (anomaly ? OverviewAnalytics.anomalyDrill(in: store.current, category: title, selection: selection, now: now) : nil)
-            ?? OverviewAnalytics.categoryDrill(in: store.current, title: title, categories: categories, isOther: isOther, selection: selection, now: now)
-        let hidden = store.preferences.hideAmounts
+        let now = store.ledger.financialNow
+        let data = (anomaly ? OverviewAnalytics.anomalyDrill(in: store.ledger.current, category: title, selection: selection, now: now) : nil)
+            ?? OverviewAnalytics.categoryDrill(in: store.ledger.current, title: title, categories: categories, isOther: isOther, selection: selection, now: now)
+        let hidden = store.ledger.preferences.hideAmounts
         // The 退款 row is money back, not a share of the spending: neutral, and outside the bar.
         let colors = DSChartPalette.colors(anomalies: data.slices.filter { $0.amount > 0 }.map(\.isAnomaly))
             + data.slices.filter { $0.amount < 0 }.map { _ in DS.Color.track }
@@ -103,11 +103,11 @@ struct ReviewDrillView: View {
                 OverviewBillRow(entry: entry, amount: HomeDisplay.billAmount(entry, hidden: hidden),
                                 date: OverviewDisplay.day(entry.date, now: now),
                                 tint: entry.nature.inflow ? DS.Color.accentInk : DS.Color.ink,
-                                swatch: color, separator: index > 0) { store.billCardID = entry.id }
+                                swatch: color, separator: index > 0) { store.navigation.billCardID = entry.id }
             }
             if data.totalCount > 0 {
                 Button {
-                    store.tabRouteRequest = .overviewBills(Set(categories), data.window.interval, Set(data.entries.map(\.id)))
+                    store.navigation.tabRouteRequest = .overviewBills(Set(categories), data.window.interval, Set(data.entries.map(\.id)))
                 } label: {
                     HStack(spacing: DS.Space.s4) {
                         Text("看全部 \(data.totalCount.formatted()) 笔").dsText(DS.Font.tLabelStrong)
@@ -121,7 +121,7 @@ struct ReviewDrillView: View {
     }
 
     private func budgetLink(_ budget: HomeBudget, hidden: Bool) -> some View {
-        Button { store.tabRouteRequest = .formula } label: {
+        Button { store.navigation.tabRouteRequest = .formula } label: {
             HStack(alignment: .firstTextBaseline, spacing: DS.Space.s4) {
                 Text("预算还剩").dsText(DS.Font.tPill).foregroundStyle(DS.Color.ink2)
                 Spacer(minLength: .zero)

@@ -86,11 +86,11 @@ private struct SurfacePresentationHost: ViewModifier {
             .sheet(item: $presentations.sheet) { $0.content }
             .popover(item: $presentations.popover, attachmentAnchor: .rect(.rect(
                 (presentations.popover?.source ?? .zero).offsetBy(dx: -frame.minX, dy: -frame.minY)))) { $0.content }
-            .onChange(of: store.current.id) { _, _ in presentations.sheet = nil; presentations.popover = nil }
-            .onChange(of: store.entrySheet?.id) { _, id in
+            .onChange(of: store.ledger.current.id) { _, _ in presentations.sheet = nil; presentations.popover = nil }
+            .onChange(of: store.entry.entrySheet?.id) { _, id in
                 if id != nil { presentations.sheet = nil; presentations.popover = nil }
             }
-            .onChange(of: store.locked) { _, locked in
+            .onChange(of: store.ledger.locked) { _, locked in
                 if locked { presentations.sheet = nil; presentations.popover = nil }
             }
     }

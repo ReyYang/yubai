@@ -119,22 +119,22 @@ struct ImportView: View {
     }
     private var resultTitle: String {
         guard let result else { return preview == nil ? "导入账单" : "核对 \(processed + 1)/\(max(queueTotal, 1))" }
-        guard let batch = store.imports.first(where: { $0.id == result.id && $0.undoneAt == nil }) else { return "这一批已撤销" }
+        guard let batch = store.ledger.imports.first(where: { $0.id == result.id && $0.undoneAt == nil }) else { return "这一批已撤销" }
         return batch.needsOrganization == true ? "账单已保存" : "导入结果"
     }
     var body: some View {
         VStack(spacing: YubaiSpace.none) {
             if screenshot && preview != nil {
-                Menu { accountPicker; Button("添加账户") { showAccount = true } } label: { Label(store.accountName(accountID), icon: .acctWallet, size: YubaiFont.body.size) }
+                Menu { accountPicker; Button("添加账户") { showAccount = true } } label: { Label(store.ledger.accountName(accountID), icon: .acctWallet, size: YubaiFont.body.size) }
                     .accessibilityLabel("选择截图记账的账户").padding(.horizontal, YubaiSpace.space20).frame(minHeight: YubaiSize.tapMin)
             }
             if let result { resultView(result) }
             else if let preview { previewView(preview) }
             else { intake }
-            if let localError { InlineNote(text: store.preferences.hideAmounts ? "这份账单还没读好" : localError, style: .attention).padding(YubaiSpace.insetPage).textSelection(.enabled) }
+            if let localError { InlineNote(text: store.ledger.preferences.hideAmounts ? "这份账单还没读好" : localError, style: .attention).padding(YubaiSpace.insetPage).textSelection(.enabled) }
         }
         .yubaiFont(YubaiFont.body).foregroundStyle(YubaiColor.label).paperBackground()
-        .amountPrivacy(store.preferences.hideAmounts).navigationTitle(resultTitle).yubaiNavigation()
+        .amountPrivacy(store.ledger.preferences.hideAmounts).navigationTitle(resultTitle).yubaiNavigation()
         .accessibilityIdentifier("importPage")
         // The page owns every action: previewActions (跳过这份 / 导入 N 笔) and
         // ImportResultPage (整批撤销). The header keeps only title and dismiss.
@@ -150,7 +150,7 @@ struct ImportView: View {
             guard !selection.isEmpty else { return }
             enqueue(selection.enumerated().map { ImportQueueFile(input: .photo($0.element), name: "截图 \($0.offset + 1)") }); photos = []
         }
-        .onChange(of: showAccount) { _, show in if show { showAccount = false; store.settingsSheet = .accountAdd(nil, onboarding: false) } }
+        .onChange(of: showAccount) { _, show in if show { showAccount = false; store.navigation.settingsSheet = .accountAdd(nil, onboarding: false) } }
         .sheet(item: $receiptCapture, onDismiss: prepareQueue) { selection in
             NavigationStack { ScreenshotCaptureView(imageData: selection.data) }.environment(store).appErrors().yubaiSheetBackground()
         }
@@ -167,8 +167,8 @@ struct ImportView: View {
                 }.environment(store).yubaiSheetBackground()
             }
         }
-        .onChange(of: store.accounts.count) { _, _ in
-            if accountID == nil { accountID = store.accounts.last(where: { !$0.archived })?.id; refreshPreview() }
+        .onChange(of: store.ledger.accounts.count) { _, _ in
+            if accountID == nil { accountID = store.ledger.accounts.last(where: { !$0.archived })?.id; refreshPreview() }
         }
         .onChange(of: accountID) { _, _ in refreshPreview() }
         .onChange(of: accountMappings) { _, _ in refreshPreview() }
@@ -185,13 +185,13 @@ struct ImportView: View {
                 return
             }
             appeared = true
-            accountID = store.accounts.first { !$0.archived && ($0.kind == .cash || $0.kind == .bank) }?.id
-                ?? store.accounts.first { !$0.archived }?.id
+            accountID = store.ledger.accounts.first { !$0.archived && ($0.kind == .cash || $0.kind == .bank) }?.id
+                ?? store.ledger.accounts.first { !$0.archived }?.id
             #if DEBUG && targetEnvironment(simulator)
-            if preview == nil && result == nil && data == nil, let url = UITestSupport.statementURL { store.importedURL = url }
+            if preview == nil && result == nil && data == nil, let url = UITestSupport.statementURL { store.navigation.importedURL = url }
             #endif
             if let pasted { reviewWhenReady = true; enqueue([ImportQueueFile(input: .pasted(pasted), name: pasted.filename)]) }
-            else if let url = store.importedURL { store.importedURL = nil; reviewWhenReady = true; enqueue([ImportQueueFile(input: .file(url), name: url.lastPathComponent)]) }
+            else if let url = store.navigation.importedURL { store.navigation.importedURL = nil; reviewWhenReady = true; enqueue([ImportQueueFile(input: .file(url), name: url.lastPathComponent)]) }
         }
     }
     private var intake: some View {
@@ -204,7 +204,7 @@ struct ImportView: View {
                         CardRows(queue) { item in queueRow(item) }
                     }
                 }
-                let unfinished = store.imports.filter { $0.undoneAt == nil && ($0.needsOrganization == true || !($0.organization?.questions.isEmpty ?? true)) }
+                let unfinished = store.ledger.imports.filter { $0.undoneAt == nil && ($0.needsOrganization == true || !($0.organization?.questions.isEmpty ?? true)) }
                 if !unfinished.isEmpty {
                     DisclosureGroup("稍后继续的整理") { ForEach(unfinished) { batch in Button(batch.filename) { result = batch }.frame(minHeight: YubaiSize.tapMin) } }
                 }
@@ -229,7 +229,7 @@ struct ImportView: View {
                     EntryFormDivider()
                     sourceRow("银行卡", hint: "网银导出的 CSV 或 Excel", identifier: "importSource_bank") { filePicker = true }
                     EntryFormDivider()
-                    if store.preferences.isAIEnabled(for: .receiptRecognition) && IntelligenceRuntime.isConfigured {
+                    if store.ledger.preferences.isAIEnabled(for: .receiptRecognition) && IntelligenceRuntime.isConfigured {
                         sourceRow("截图或照片", hint: "付款成功页、小票", identifier: "chooseBillScreenshots") { photoPicker = true }
                     }
                 }
@@ -249,7 +249,7 @@ struct ImportView: View {
         }.buttonStyle(PressButtonStyle()).accessibilityIdentifier(identifier).accessibilityLabel(title + "，" + hint)
     }
     @ViewBuilder private var importedBefore: some View {
-        let batches = Array(store.imports.filter { $0.undoneAt == nil }.sorted { $0.importedAt > $1.importedAt }.prefix(5))
+        let batches = Array(store.ledger.imports.filter { $0.undoneAt == nil }.sorted { $0.importedAt > $1.importedAt }.prefix(5))
         if !batches.isEmpty {
             VStack(alignment: .leading, spacing: YubaiSpace.gapHeading) {
                 Text("导入过的").yubaiFont(YubaiFont.callout, weight: .semibold).foregroundStyle(YubaiColor.labelSecondary)
@@ -374,18 +374,18 @@ struct ImportView: View {
     private func total(_ title: String, entries: [Entry]) -> some View {
         HStack(spacing: YubaiSpace.space8) {
             Text("\(title) \(entries.count) 笔").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelMuted)
-            AmountLabel(cents: entries.reduce(0) { $0 + $1.amount }, hide: store.preferences.hideAmounts, role: .small, sign: .none)
+            AmountLabel(cents: entries.reduce(0) { $0 + $1.amount }, hide: store.ledger.preferences.hideAmounts, role: .small, sign: .none)
         }.accessibilityElement(children: .combine).accessibilityIdentifier("importTotal_" + title)
     }
     private var accountPicker: some View {
         Picker("没写账户的记到", selection: $accountID) {
             Text("请选择账户").tag(UUID?.none)
-            ForEach(store.accounts.filter { !$0.archived }) { Text($0.name).tag(Optional($0.id)) }
+            ForEach(store.ledger.accounts.filter { !$0.archived }) { Text($0.name).tag(Optional($0.id)) }
         }.accessibilityIdentifier("importDefaultAccount")
     }
     private var screenshotOriginal: some View {
         Page {
-            if store.preferences.hideAmounts { Text("金额已隐藏") }
+            if store.ledger.preferences.hideAmounts { Text("金额已隐藏") }
             else {
                 #if os(iOS)
                 if let image = screenshotImage { Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("账单原图") }
@@ -397,11 +397,11 @@ struct ImportView: View {
     }
     private func unknownCategories(_ p: ImportPreview) -> [String] {
         var seen = Set<String>()
-        return p.rows.filter { !Classification.isPending($0.sourceCategory) && CategoryMapping.match($0.sourceCategory, in: store.current, income: $0.entry?.nature.categoryIncome ?? false) == nil && seen.insert($0.sourceCategory).inserted }.map(\.sourceCategory)
+        return p.rows.filter { !Classification.isPending($0.sourceCategory) && CategoryMapping.match($0.sourceCategory, in: store.ledger.current, income: $0.entry?.nature.categoryIncome ?? false) == nil && seen.insert($0.sourceCategory).inserted }.map(\.sourceCategory)
     }
     private func directCategoryCount(_ p: ImportPreview) -> Int {
         Set(p.rows.filter { row in
-            row.sourceCategory != Classification.pendingCategory && (categoryMappings[row.sourceCategory] != nil || CategoryMapping.match(row.sourceCategory, in: store.current, income: row.entry?.nature.categoryIncome ?? false) != nil)
+            row.sourceCategory != Classification.pendingCategory && (categoryMappings[row.sourceCategory] != nil || CategoryMapping.match(row.sourceCategory, in: store.ledger.current, income: row.entry?.nature.categoryIncome ?? false) != nil)
         }.map(\.sourceCategory)).count
     }
     private func needsDecision(_ row: ImportRow) -> Bool {
@@ -409,7 +409,7 @@ struct ImportView: View {
         if row.status == .duplicate || row.status == .skipped { return false }
         if row.status == .possibleDuplicate && rowSelections[row.line] == nil { return true }
         if screenshot && rowEdits[row.line] == nil && row.entry?.note.contains("待核对") == true { return true }
-        return !row.sourceCategory.isEmpty && row.sourceCategory != Classification.pendingCategory && CategoryMapping.match(row.sourceCategory, in: store.current, income: row.entry?.nature.categoryIncome ?? false) == nil && categoryMappings[row.sourceCategory] == nil
+        return !row.sourceCategory.isEmpty && row.sourceCategory != Classification.pendingCategory && CategoryMapping.match(row.sourceCategory, in: store.ledger.current, income: row.entry?.nature.categoryIncome ?? false) == nil && categoryMappings[row.sourceCategory] == nil
     }
     @ViewBuilder private func decisionCard(_ p: ImportPreview) -> some View {
         let unknown = unknownCategories(p)
@@ -434,7 +434,7 @@ struct ImportView: View {
                         EntryFormRow(title: method) {
                             Picker(method, selection: Binding<UUID?>(get: { accountMappings[method] }, set: { accountMappings[method] = $0 })) {
                                 Text("请选择对应账户").tag(UUID?.none)
-                                ForEach(store.accounts.filter { !$0.archived }) { Text($0.name).tag(Optional($0.id)) }
+                                ForEach(store.ledger.accounts.filter { !$0.archived }) { Text($0.name).tag(Optional($0.id)) }
                             }.pickerStyle(.menu).labelsHidden().accessibilityIdentifier("mapping_" + method)
                         }
                     }
@@ -469,7 +469,7 @@ struct ImportView: View {
                     let nature = preview.rows.first { $0.sourceCategory == name }?.entry?.nature
                     let income = nature.map { $0 != .refund && $0.inflow } ?? false
                     let raw = categoryMappings[name] ?? name
-                    let choice = CategoryMapping.match(raw, in: store.current, income: income) ?? CategoryAssignment(path: raw)
+                    let choice = CategoryMapping.match(raw, in: store.ledger.current, income: income) ?? CategoryAssignment(path: raw)
                     Card(style: .list) {
                         VStack(alignment: .leading, spacing: YubaiSpace.space8) {
                             Text(name).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.caption).lineLimit(1).fixedSize()
@@ -504,7 +504,7 @@ struct ImportView: View {
                 Text(row.entry?.title ?? "第 \(row.line) 行").yubaiFont(YubaiFont.row).lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 Text(rowSubtitle(row)).yubaiFont(YubaiFont.meta).foregroundStyle(needsDecision(row) ? YubaiColor.amberInk : YubaiColor.labelSecondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if let entry = row.entry { AmountLabel(cents: entry.amount, hide: store.preferences.hideAmounts, sign: entry.nature.inflow ? .inflow : .none) }
+            if let entry = row.entry { AmountLabel(cents: entry.amount, hide: store.ledger.preferences.hideAmounts, sign: entry.nature.inflow ? .inflow : .none) }
             if screenshot, row.entry != nil {
                 Button { editingScreenshotRow = row } label: { DSIconView(icon: .chevron, size: YubaiFont.meta.size).frame(width: YubaiSize.tapMin, height: YubaiSize.tapMin) }
                     .buttonStyle(PressButtonStyle()).accessibilityLabel("核对这一笔").accessibilityIdentifier("editScreenshotRow_" + String(row.line))
@@ -512,7 +512,7 @@ struct ImportView: View {
         }.opacity(row.status == .duplicate ? 0.6 : 1).padding(.vertical, YubaiSpace.space4)
     }
     private func rowSubtitle(_ row: ImportRow) -> String {
-        if store.preferences.hideAmounts && [.invalid, .conflict].contains(row.status) { return "这一行需要核对" }
+        if store.ledger.preferences.hideAmounts && [.invalid, .conflict].contains(row.status) { return "这一行需要核对" }
         guard let entry = row.entry else { return row.message }
         let detail: String
         switch row.status {
@@ -530,7 +530,7 @@ struct ImportView: View {
                 HStack(spacing: YubaiSpace.gapGroup) {
                     Text("选了 \(p.selectedEntries.count.formatted()) 笔").yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
                     Spacer()
-                    AmountLabel(cents: p.selectedEntries.filter { !$0.nature.inflow }.reduce(0) { $0 + $1.amount }, hide: store.preferences.hideAmounts, sign: .outflow)
+                    AmountLabel(cents: p.selectedEntries.filter { !$0.nature.inflow }.reduce(0) { $0 + $1.amount }, hide: store.ledger.preferences.hideAmounts, sign: .outflow)
                 }.padding(.horizontal, YubaiSpace.insetCard)
             }
             layout {
@@ -583,7 +583,7 @@ struct ImportView: View {
                     try Task.checkCancellation()
                     guard original.count <= 50 * 1024 * 1024 else { throw YubaiError.invalid("单个文件请小于 50 MB。") }
                     if image {
-                        guard store.preferences.isAIEnabled(for: .receiptRecognition), IntelligenceRuntime.isConfigured else { throw YubaiError.invalid("云端智能没开") }
+                        guard store.ledger.preferences.isAIEnabled(for: .receiptRecognition), IntelligenceRuntime.isConfigured else { throw YubaiError.invalid("云端智能没开") }
                         queue.removeAll { $0.id == id }
                         processed += 1
                         receiptCapture = ImportReceiptSelection(data: original)
@@ -598,7 +598,7 @@ struct ImportView: View {
                     updateQueue(id) { $0.progress = 2 }
                     let ledger = previewLedger()
                     guard let account = accountID ?? ledger.accounts.last?.id else { throw YubaiError.invalid("请选择导入账户。") }
-                    let transport = store.assistantTransport(for: store.current, feature: image ? .receiptRecognition : .importClassification)
+                    let transport = store.assistantTransport(for: store.ledger.current, feature: image ? .receiptRecognition : .importClassification)
                     let mapper = transport.map { transport in
                         ImportSourceMapper(base: AIImportColumnMapper(transport: transport), sampleCount: { count in cloudSampleCounts[id] = count })
                     }
@@ -625,7 +625,7 @@ struct ImportView: View {
         if let index = queue.firstIndex(where: { $0.id == id }) { update(&queue[index]) }
     }
     private func previewLedger() -> Ledger {
-        var ledger = store.current
+        var ledger = store.ledger.current
         if accountID == nil { ledger.accounts.append(Account(name: "待选择导入账户")) }
         return ledger
     }
@@ -739,7 +739,7 @@ private struct ImportScreenshotEntryEditor: View {
         Form {
             Section {
                 CardTextFieldRow(title: "用途", text: $entry.title, identifier: "screenshotPurpose", autofocus: true)
-                AmountLabel(cents: entry.amount, hide: store.preferences.hideAmounts)
+                AmountLabel(cents: entry.amount, hide: store.ledger.preferences.hideAmounts)
                 EntryDateRow(date: $entry.date, showsTime: true)
                 Picker("收支", selection: $entry.nature) { Text("支出").tag(Nature.expense); Text("收入").tag(Nature.income) }
                 CategoryPickerField(income: entry.nature.categoryIncome,

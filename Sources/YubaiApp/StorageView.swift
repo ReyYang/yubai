@@ -7,7 +7,7 @@ struct StorageView: View {
     @State private var usage: StorageUsage?
     @State private var clearing = false
     @State private var sheet: StorageSheetDestination?
-    private var attachments: StorageAttachments.Classification { StorageAttachments.classify(in: store.current) }
+    private var attachments: StorageAttachments.Classification { StorageAttachments.classify(in: store.ledger.current) }
     private var attachmentSummary: String {
         var parts: [String] = []
         if !attachments.screenshots.isEmpty { parts.append("\(attachments.screenshots.count) 张截图") }
@@ -49,7 +49,7 @@ struct StorageView: View {
                         .accessibilityIdentifier("openStorageHistory")
                     EntryFormDivider()
                     Button { clearing = true } label: { actionRow("清除恢复历史") }
-                        .disabled(store.storageBusy || store.organizingPendingImports || store.organizingBatchID != nil || usage == nil || usage?.recoveryCount == 0 || store.syncBusy)
+                        .disabled(store.ledger.storageBusy || store.organizer.organizingPendingImports || store.organizer.organizingBatchID != nil || usage == nil || usage?.recoveryCount == 0 || store.sync.syncBusy)
                         .accessibilityIdentifier("clearStorageHistory")
                 }
             }
@@ -65,7 +65,7 @@ struct StorageView: View {
                     .background(YubaiColor.canvas.ignoresSafeArea(edges: .bottom))
             }
             .navigationTitle("存储空间").yubaiNavigation()
-            .task(id: store.current.updatedAt) { await refreshUsage() }
+            .task(id: store.ledger.current.updatedAt) { await refreshUsage() }
             .sheet(isPresented: $clearing) {
                 ConfirmationSheet(title: "清除恢复历史？") {
                     Button("清除 \(usage?.recoveryCount ?? 0) 份恢复历史") {
@@ -84,9 +84,9 @@ struct StorageView: View {
             }
     }
     private func refreshUsage() async {
-        let repository = store.localRepository
+        let repository = store.sync.localRepository
         do { usage = try await Task.detached(priority: .utility) { try repository.storageUsage() }.value }
-        catch { store.error = error.localizedDescription }
+        catch { store.navigation.error = error.localizedDescription }
     }
     private func usageCard(_ usage: StorageUsage) -> some View {
         let values = [usage.ledgerBytes, usage.attachmentBytes, usage.recoveryBytes]
@@ -159,7 +159,7 @@ private struct StoragePhotosSheet: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var months = 6
     @State private var now = Dates.now
-    private var selected: [Attachment] { StorageAttachments.oldScreenshots(in: store.current, months: months, now: now) }
+    private var selected: [Attachment] { StorageAttachments.oldScreenshots(in: store.ledger.current, months: months, now: now) }
     var body: some View {
         StorageSheet(title: "旧截图") {
             Text("多久以前").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
@@ -185,7 +185,7 @@ private struct StoragePhotosSheet: View {
                 .padding(.top, YubaiSpace.gapGroup)
             Button("删掉") {
                 Task { if await store.deleteOldScreenshots(months: months, now: now) { dismiss() } }
-            }.buttonStyle(DestructiveButtonStyle()).disabled(selected.isEmpty || store.storageBusy || store.syncBusy || store.checkingCloudAvailability || store.organizingPendingImports || store.organizingBatchID != nil).padding(.top, YubaiSpace.gapSection)
+            }.buttonStyle(DestructiveButtonStyle()).disabled(selected.isEmpty || store.ledger.storageBusy || store.sync.syncBusy || store.sync.checkingCloudAvailability || store.organizer.organizingPendingImports || store.organizer.organizingBatchID != nil).padding(.top, YubaiSpace.gapSection)
                 .accessibilityIdentifier("deleteStoragePhotos")
 
         }
@@ -200,21 +200,21 @@ private struct StorageEraseSheet: View {
     @State private var currentRecoveryCount: Int?
     let recoveryCount: Int?
     private var backupDays: Int? {
-        store.preferences.lastBackupAt.map { max(0, Calendar.current.dateComponents([.day], from: Dates.day($0), to: Dates.day(Dates.now)).day ?? 0) }
+        store.ledger.preferences.lastBackupAt.map { max(0, Calendar.current.dateComponents([.day], from: Dates.day($0), to: Dates.day(Dates.now)).day ?? 0) }
     }
     private var entriesSinceBackup: Int? {
-        guard let date = store.preferences.lastBackupAt else { return nil }
-        let batches = Dictionary(uniqueKeysWithValues: store.imports.map { ($0.id, $0.importedAt) })
-        return store.current.activeEntries.filter { entry in
+        guard let date = store.ledger.preferences.lastBackupAt else { return nil }
+        let batches = Dictionary(uniqueKeysWithValues: store.ledger.imports.map { ($0.id, $0.importedAt) })
+        return store.ledger.current.activeEntries.filter { entry in
             (entry.recordedAt ?? entry.batchID.flatMap { batches[$0] }).map { $0 > date } ?? false
         }.count
     }
     var body: some View {
         StorageSheet(title: "抹掉全部数据") {
             StorageSummaryCard(rows: [
-                ("账目", "\(store.current.activeEntries.count.formatted()) 笔"),
-                ("账户", "\(store.accounts.count) 个"),
-                ("余白记得的", "\(store.current.memories.count) 条"),
+                ("账目", "\(store.ledger.current.activeEntries.count.formatted()) 笔"),
+                ("账户", "\(store.ledger.accounts.count) 个"),
+                ("余白记得的", "\(store.ledger.current.memories.count) 条"),
                 ("截图和账单原件", attachmentCount),
                 ("恢复历史", currentRecoveryCount.map { "\($0) 份" } ?? "正在读取…")
             ]).padding(.top, YubaiSpace.gapSection)
@@ -231,15 +231,15 @@ private struct StorageEraseSheet: View {
                 Text("抹掉这台手机上的全部数据").yubaiFont(YubaiFont.row).foregroundStyle(YubaiColor.amberInk)
                     .frame(maxWidth: .infinity, minHeight: YubaiSize.headerHeight)
                     .background(YubaiColor.card, in: Capsule()).contentShape(Capsule()).opacity(confirmation == "抹掉" ? 1 : 0.55)
-            }.buttonStyle(PressButtonStyle()).disabled(confirmation != "抹掉" || currentRecoveryCount == nil || store.syncBusy || store.checkingCloudAvailability || store.storageBusy)
+            }.buttonStyle(PressButtonStyle()).disabled(confirmation != "抹掉" || currentRecoveryCount == nil || store.sync.syncBusy || store.sync.checkingCloudAvailability || store.ledger.storageBusy)
                 .padding(.top, YubaiSpace.gapGroup).accessibilityIdentifier("eraseDeviceData")
 
         }.task(id: backingUp) {
             guard !backingUp else { return }
             if currentRecoveryCount == nil { currentRecoveryCount = recoveryCount }
-            let repository = store.localRepository
+            let repository = store.sync.localRepository
             do { currentRecoveryCount = try await Task.detached(priority: .utility) { try repository.storageUsage().recoveryCount }.value }
-            catch { currentRecoveryCount = nil; store.error = error.localizedDescription }
+            catch { currentRecoveryCount = nil; store.navigation.error = error.localizedDescription }
         }.sheet(isPresented: $backingUp) {
             NavigationStack { BackupView() }.environment(store).environment(\.yubaiSheetSurface, true).appErrors()
                 .presentationDragIndicator(.visible).yubaiSheetBackground()
@@ -253,7 +253,7 @@ private struct StorageEraseSheet: View {
         if let count = entriesSinceBackup { Text("之后记了 \(count) 笔").yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary) }
     }
     private var attachmentCount: String {
-        let classified = StorageAttachments.classify(in: store.current)
+        let classified = StorageAttachments.classify(in: store.ledger.current)
         return "\(classified.screenshots.count + classified.originals.count) 份"
     }
 }

@@ -19,7 +19,7 @@ struct CategoryPicker: View {
     @State private var expanded: String?
 
     private var categories: [YubaiCore.Category] {
-        let ordered = store.current.orderedCategories(income: income)
+        let ordered = store.ledger.current.orderedCategories(income: income)
         if style != .grid { return ordered }
         return ordered.filter { $0.name == suggested } + ordered.filter { $0.name != suggested }
     }
@@ -32,7 +32,7 @@ struct CategoryPicker: View {
             }
         }
         .onChange(of: income) { _, _ in expanded = nil }
-        .onChange(of: store.current.id) { _, _ in expanded = nil }
+        .onChange(of: store.ledger.current.id) { _, _ in expanded = nil }
     }
     private func add(parent: String?) {
         if let addInline { addInline(parent); return }
@@ -256,12 +256,12 @@ struct CategoryAdditionSheet: View {
     }
     private var addition: CategoryAddition { .init(name: name, parent: parent, income: income) }
     private var validationError: String? {
-        var ledger = store.current
+        var ledger = store.ledger.current
         do { try addition.apply(to: &ledger); return nil } catch { return error.localizedDescription }
     }
     private var valid: Bool { validationError == nil }
     private var parents: [YubaiCore.Category] {
-        let ordered = store.current.orderedCategories(income: income).filter { !$0.isCatchAll }
+        let ordered = store.ledger.current.orderedCategories(income: income).filter { !$0.isCatchAll }
         return ordered.filter { $0.name == initialParent } + ordered.filter { $0.name != initialParent }
     }
     var body: some View {

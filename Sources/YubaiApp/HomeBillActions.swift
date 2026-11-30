@@ -51,7 +51,7 @@ extension AppStore {
     func perform(_ action: BillMenuAction, on entry: Entry) {
         switch action {
         case .edit: openBillEditor(entry)
-        case .duplicate: openEntrySheet(QuickEntryPrefill(copying: entry, date: financialNow))
+        case .duplicate: openEntrySheet(QuickEntryPrefill(copying: entry, date: ledger.financialNow))
         case .recategorize: openBillEditor(entry, categoryOnly: true)
         }
     }
@@ -59,25 +59,25 @@ extension AppStore {
     /// One path for every bill deletion on home: swipe, long-press menu and the floating card.
     /// The shared undo toast names what went, so 撤销 says what it brings back.
     @discardableResult func deleteBill(_ entry: Entry) -> Bool {
-        let label = "已删除 " + entry.displayTitle + " " + HomeDisplay.billAmount(entry, hidden: preferences.hideAmounts)
-        let at = financialNow
+        let label = "已删除 " + entry.displayTitle + " " + HomeDisplay.billAmount(entry, hidden: ledger.preferences.hideAmounts)
+        let at = ledger.financialNow
         var deleted: Set<UUID> = []
         guard update("删除", recordUndo: false, { deleted = try EntryRecovery.delete(entry.id, from: &$0, now: at) }) else { return false }
-        clearUndo(); unsortedUndo = nil; toast = nil
+        ledger.clearUndo(); navigation.unsortedUndo = nil; navigation.toast = nil
         let notice = BillUndoNotice(label: label, entryIDs: deleted, deletedAt: at, deadline: Date().addingTimeInterval(HomeSpec.undoBarSeconds))
-        billUndo = notice
+        navigation.billUndo = notice
         scheduleBillUndoExpiry(notice)
         return true
     }
 
     /// The deadline is the store's, not the bar's: a bar hidden behind a sheet, or ⌘Z, cannot undo late.
     private func scheduleBillUndoExpiry(_ notice: BillUndoNotice) {
-        billUndoExpiry?.cancel()
-        billUndoExpiry = Task { @MainActor [weak self] in
+        navigation.billUndoExpiry?.cancel()
+        navigation.billUndoExpiry = Task { @MainActor [weak self] in
             while true {
                 try? await Task.sleep(for: .seconds(max(0.05, notice.deadline.timeIntervalSinceNow)))
-                guard !Task.isCancelled, let self, self.billUndo?.id == notice.id else { return }
-                if !notice.isLive { self.billUndo = nil; return }
+                guard !Task.isCancelled, let self, self.navigation.billUndo?.id == notice.id else { return }
+                if !notice.isLive { self.navigation.billUndo = nil; return }
                 // VoiceOver keeps it until the next action; look again shortly.
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -87,23 +87,23 @@ extension AppStore {
     /// 撤销 on one deletion's bar: brings back only that deletion, only while it is live.
     /// A locked or busy ledger keeps the bar; it goes once the bills are back, or once they cannot come back.
     func undoBillDeletion(_ id: UUID) {
-        guard let notice = billUndo, notice.id == id else { return }
-        guard notice.isLive else { billUndo = nil; return }
+        guard let notice = navigation.billUndo, notice.id == id else { return }
+        guard notice.isLive else { navigation.billUndo = nil; return }
         guard canEditLedger() else { return }
-        var probe = current
+        var probe = ledger.current
         guard (try? EntryRecovery.undoDelete(notice.entryIDs, deletedAt: notice.deletedAt, in: &probe)) != nil else {
-            billUndo = nil   // already back, e.g. from 最近删除: no error, the bar just goes
+            navigation.billUndo = nil   // already back, e.g. from 最近删除: no error, the bar just goes
             return
         }
         if update("撤销", recordUndo: false, entryMotion: false, {
             try EntryRecovery.undoDelete(notice.entryIDs, deletedAt: notice.deletedAt, in: &$0)
         }) {
-            billUndo = nil
-            billUndoExpiry?.cancel()
+            navigation.billUndo = nil
+            navigation.billUndoExpiry?.cancel()
             // The receipt carries no undo of its own; an older snapshot would delete these bills again.
-            clearUndo()
-            undoTrigger &+= 1
-            toast = "已撤销"
+            ledger.clearUndo()
+            entry.undoTrigger &+= 1
+            navigation.toast = "已撤销"
         }
     }
 }
@@ -115,9 +115,9 @@ struct BillActionOverlays: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if !store.locked, let request = store.billMenu,
-                   let entry = store.current.activeEntries.first(where: { $0.id == request.entryID }) {
-                    HomeBillMenuOverlay(request: request, entry: entry, close: { store.billMenu = nil })
+                if !store.ledger.locked, let request = store.navigation.billMenu,
+                   let entry = store.ledger.current.activeEntries.first(where: { $0.id == request.entryID }) {
+                    HomeBillMenuOverlay(request: request, entry: entry, close: { store.navigation.billMenu = nil })
                         .id(request.entryID)
                 }
             }

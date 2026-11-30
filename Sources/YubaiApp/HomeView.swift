@@ -71,17 +71,17 @@ struct HomeView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        HomePage(ledger: store.current, now: store.financialNow, request: request, fixture: HomeFixture.current, scrollRequest: store.rootScrollRequest[.ledger, default: 0],
-                 openBudget: { store.tabRouteRequest = .formula },
-                 openSettings: { store.tabRouteRequest = .settings },
-                 openBill: { store.billCardID = $0 },
+        HomePage(ledger: store.ledger.current, now: store.ledger.financialNow, request: request, fixture: HomeFixture.current, scrollRequest: store.navigation.rootScrollRequest[.ledger, default: 0],
+                 openBudget: { store.navigation.tabRouteRequest = .formula },
+                 openSettings: { store.navigation.tabRouteRequest = .settings },
+                 openBill: { store.navigation.billCardID = $0 },
                  openAsk: { store.openAsk($0, send: true) },
-                 openMenu: { store.billMenu = $0 },
+                 openMenu: { store.navigation.billMenu = $0 },
                  deleteBill: { store.deleteBill($0) },
                  menuAction: { store.perform($1, on: $0) },
                  recordSalary: { store.requestCaptureSheet(.prefilledEntry(.init(category: nil, amount: nil, purpose: "工资", nature: .income))) },
                  cover: { amount in
-                     _ = store.update("补上") { try Reserve.transfer(.take, amount: amount, in: &$0, now: store.financialNow) }
+                     _ = store.update("补上") { try Reserve.transfer(.take, amount: amount, in: &$0, now: store.ledger.financialNow) }
                  })
         .modifier(HomeMenuScrollLock())
         .overlay(alignment: .bottom) { HomeRunningOverlay() }
@@ -436,7 +436,7 @@ private struct HomeMenuScrollLock: ViewModifier {
     @Environment(AppStore.self) private var store
 
     func body(content: Content) -> some View {
-        content.scrollDisabled(store.billMenu != nil)
+        content.scrollDisabled(store.navigation.billMenu != nil)
     }
 }
 
@@ -484,7 +484,7 @@ private struct HomeRunningOverlay: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        if HomeFixture.current?.isRunning == true || (store.ask.busy && store.askRequest == nil) {
+        if HomeFixture.current?.isRunning == true || (store.ask.busy && store.ask.request == nil) {
             Button { store.openAsk() } label: {
                 HomeRunningPill(task: HomeFixture.current?.isRunning == true ? "核对购物预算…" : store.ask.runningLabel)
             }.dsPressStyle().padding(.bottom, HomeSpec.statusBottom)

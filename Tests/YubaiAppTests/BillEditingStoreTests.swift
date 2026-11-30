@@ -47,10 +47,10 @@ final class BillEditingStoreTests: XCTestCase {
     /// Opens the editor, changes only the amount and saves, as a person would.
     private func editAmount(_ entry: Entry, in store: AppStore, to cents: Int64) throws -> Entry {
         store.openBillEditor(entry)
-        let model = try XCTUnwrap(store.entrySheet)
+        let model = try XCTUnwrap(store.entry.entrySheet)
         model.draft.expression = EntryAmountExpression(cents: cents)
         XCTAssertTrue(model.save(), model.failure ?? "not saved")
-        return try XCTUnwrap(store.current.entries.first { $0.id == entry.id })
+        return try XCTUnwrap(store.ledger.current.entries.first { $0.id == entry.id })
     }
 
     // MARK: 0 · undo
@@ -58,20 +58,20 @@ final class BillEditingStoreTests: XCTestCase {
     func testAWriteWithoutItsOwnUndoDropsTheOlderSnapshot() throws {
         let store = try store(book().ledger)
         XCTAssertTrue(store.update("先攒", entryMotion: false, showToast: false) { $0.savingRule = .fixed(100_000) })
-        XCTAssertEqual(store.undoLabel, "先攒")
+        XCTAssertEqual(store.ledger.undoLabel, "先攒")
         // This write is not undoable; 撤销 afterwards must not roll it back with the saving.
         XCTAssertTrue(store.update("隐藏金额", recordUndo: false, entryMotion: false, showToast: false) { $0.preferences.hideAmounts = true })
-        XCTAssertNil(store.undoLabel)
+        XCTAssertNil(store.ledger.undoLabel)
         store.undo()
-        XCTAssertTrue(store.current.preferences.hideAmounts)
-        XCTAssertEqual(store.current.savingRule, .fixed(100_000))
+        XCTAssertTrue(store.ledger.current.preferences.hideAmounts)
+        XCTAssertEqual(store.ledger.current.savingRule, .fixed(100_000))
     }
 
     func testQuietMetadataWritesKeepTheUndo() throws {
         let store = try store(book().ledger)
         XCTAssertTrue(store.update("先攒", entryMotion: false, showToast: false) { $0.savingRule = .fixed(100_000) })
         XCTAssertTrue(store.update("记录备份时间", preservingUpdatedAt: true, recordUndo: false, entryMotion: false, showToast: false) { _ in })
-        XCTAssertEqual(store.undoLabel, "先攒")
+        XCTAssertEqual(store.ledger.undoLabel, "先攒")
     }
 
     // MARK: 1 · editing keeps the route
@@ -136,7 +136,7 @@ final class BillEditingStoreTests: XCTestCase {
     func testSaveUsesOnlyTheSuggestionOnScreen() throws {
         let store = try store(book().ledger)
         store.openEntrySheet()
-        let model = try XCTUnwrap(store.entrySheet)
+        let model = try XCTUnwrap(store.entry.entrySheet)
         model.draft.expression = EntryAmountExpression(cents: 2_800)
         model.draft.purpose = "zzqx"
         model.schedulePreview()
@@ -147,7 +147,7 @@ final class BillEditingStoreTests: XCTestCase {
         model.schedulePreview()
         XCTAssertEqual(model.shownSuggestion?.category, "吃饭")
         XCTAssertTrue(model.save())
-        XCTAssertEqual(store.current.activeEntries.last?.category, "吃饭")
+        XCTAssertEqual(store.ledger.current.activeEntries.last?.category, "吃饭")
     }
 
     func testEditingAPendingBillAsksAgainAfterAnyCategoryChange() throws {
@@ -156,7 +156,7 @@ final class BillEditingStoreTests: XCTestCase {
         book.ledger.entries = [pending]
         let store = try store(book.ledger)
         store.openBillEditor(pending)
-        let model = try XCTUnwrap(store.entrySheet)
+        let model = try XCTUnwrap(store.entry.entrySheet)
         XCTAssertNil(model.blockedSave(), "untouched 待整理 saves as it was")
         model.select(.income)
         model.select(.expense)
@@ -172,11 +172,11 @@ final class BillEditingStoreTests: XCTestCase {
         book.ledger.entries = [lunch]
         let store = try store(book.ledger)
         XCTAssertTrue(store.deleteBill(lunch))
-        let live = try XCTUnwrap(store.billUndo)
-        store.billUndo = BillUndoNotice(label: live.label, entryIDs: live.entryIDs, deletedAt: live.deletedAt,
+        let live = try XCTUnwrap(store.navigation.billUndo)
+        store.navigation.billUndo = BillUndoNotice(label: live.label, entryIDs: live.entryIDs, deletedAt: live.deletedAt,
                                         deadline: Date().addingTimeInterval(-1))
-        store.undoBillDeletion(try XCTUnwrap(store.billUndo?.id))
-        XCTAssertFalse(store.current.activeEntries.contains { $0.id == lunch.id })
+        store.undoBillDeletion(try XCTUnwrap(store.navigation.billUndo?.id))
+        XCTAssertFalse(store.ledger.current.activeEntries.contains { $0.id == lunch.id })
     }
 
     func testALockedLedgerKeepsTheBarAndUndoDoesNotRollBackLaterRenames() throws {
@@ -185,23 +185,23 @@ final class BillEditingStoreTests: XCTestCase {
         book.ledger.entries = [lunch]
         let store = try store(book.ledger)
         XCTAssertTrue(store.deleteBill(lunch))
-        let id = try XCTUnwrap(store.billUndo?.id)
-        store.locked = true
+        let id = try XCTUnwrap(store.navigation.billUndo?.id)
+        store.ledger.locked = true
         store.undoBillDeletion(id)
-        XCTAssertEqual(store.billUndo?.id, id, "a write that cannot happen does not use up the bar")
-        store.locked = false
-        store.error = nil
+        XCTAssertEqual(store.navigation.billUndo?.id, id, "a write that cannot happen does not use up the bar")
+        store.ledger.locked = false
+        store.navigation.error = nil
         // A category rename in 记一笔 after the delete stays when the delete is undone.
         store.openEntrySheet()
-        let model = try XCTUnwrap(store.entrySheet)
+        let model = try XCTUnwrap(store.entry.entrySheet)
         XCTAssertTrue(model.mutateLedger("编辑分类") { try CategoryModel.rename("交通", to: "出行", income: false, in: &$0) })
         store.undoBillDeletion(id)
-        XCTAssertTrue(store.current.activeEntries.contains { $0.id == lunch.id })
-        XCTAssertTrue(store.current.categories.contains { $0.name == "出行" })
-        XCTAssertNil(store.billUndo)
+        XCTAssertTrue(store.ledger.current.activeEntries.contains { $0.id == lunch.id })
+        XCTAssertTrue(store.ledger.current.categories.contains { $0.name == "出行" })
+        XCTAssertNil(store.navigation.billUndo)
         store.undo()
-        XCTAssertTrue(store.current.activeEntries.contains { $0.id == lunch.id }, "no older snapshot deletes it again")
-        XCTAssertTrue(store.current.categories.contains { $0.name == "出行" })
+        XCTAssertTrue(store.ledger.current.activeEntries.contains { $0.id == lunch.id }, "no older snapshot deletes it again")
+        XCTAssertTrue(store.ledger.current.categories.contains { $0.name == "出行" })
     }
 
     func testAGeneralUndoAfterACategoryEditKeepsTheRename() throws {
@@ -210,13 +210,13 @@ final class BillEditingStoreTests: XCTestCase {
         book.ledger.entries = [lunch]
         let store = try store(book.ledger)
         _ = try editAmount(lunch, in: store, to: 1_300)
-        store.closeEntrySheet(try XCTUnwrap(store.entrySheet?.id))
+        store.closeEntrySheet(try XCTUnwrap(store.entry.entrySheet?.id))
         store.openEntrySheet()
-        XCTAssertTrue(try XCTUnwrap(store.entrySheet).mutateLedger("编辑分类") {
+        XCTAssertTrue(try XCTUnwrap(store.entry.entrySheet).mutateLedger("编辑分类") {
             try CategoryModel.rename("交通", to: "出行", income: false, in: &$0)
         })
         store.undo()
-        XCTAssertTrue(store.current.categories.contains { $0.name == "出行" }, "the rename is not rolled back")
+        XCTAssertTrue(store.ledger.current.categories.contains { $0.name == "出行" }, "the rename is not rolled back")
     }
 
     // MARK: 4 · linked refunds go with the bill
@@ -229,10 +229,10 @@ final class BillEditingStoreTests: XCTestCase {
         book.ledger.entries = [taxi, refund]
         let store = try store(book.ledger)
         XCTAssertTrue(store.deleteBill(taxi))
-        XCTAssertFalse(store.current.activeEntries.contains { $0.id == refund.id })
-        XCTAssertEqual(store.billUndo?.entryIDs, [taxi.id, refund.id])
-        store.undoBillDeletion(try XCTUnwrap(store.billUndo?.id))
-        XCTAssertTrue(store.current.activeEntries.contains { $0.id == refund.id })
+        XCTAssertFalse(store.ledger.current.activeEntries.contains { $0.id == refund.id })
+        XCTAssertEqual(store.navigation.billUndo?.entryIDs, [taxi.id, refund.id])
+        store.undoBillDeletion(try XCTUnwrap(store.navigation.billUndo?.id))
+        XCTAssertTrue(store.ledger.current.activeEntries.contains { $0.id == refund.id })
     }
 
     // MARK: 5 · the long-press menu never outlives its bill
@@ -242,10 +242,10 @@ final class BillEditingStoreTests: XCTestCase {
         let lunch = Entry(date: now, amount: 1_200, accountID: book.bank.id, title: "午饭", category: "吃饭")
         book.ledger.entries = [lunch]
         let store = try store(book.ledger)
-        store.billMenu = BillMenuRequest(entryID: lunch.id, frame: .zero, icon: .catFood, name: "午饭", amount: "−12.00",
+        store.navigation.billMenu = BillMenuRequest(entryID: lunch.id, frame: .zero, icon: .catFood, name: "午饭", amount: "−12.00",
                                          detail: nil, amountColor: DS.Color.ink)
         XCTAssertTrue(store.update("删除", recordUndo: false) { try EntryRecovery.delete(lunch.id, from: &$0, now: self.now) })
-        XCTAssertNil(store.billMenu)
+        XCTAssertNil(store.navigation.billMenu)
     }
 }
 #endif

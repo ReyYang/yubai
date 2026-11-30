@@ -103,7 +103,7 @@ struct SettingsSheetHost: View {
         case .captureMerchant(let key): CaptureMerchantSheet(key: key)
         case .captureAddCard: CaptureCardSheet(card: nil)
         case let .accountAdd(type, onboarding): AccountAddSheet(type: type ?? .debit, onboarding: onboarding)
-        case .accountName(let id): TextEntrySheet(title: "名称", placeholder: "名称", initial: store.accounts.first { $0.id == id }?.name ?? "", identifier: "accountName") { name, ledger in
+        case .accountName(let id): TextEntrySheet(title: "名称", placeholder: "名称", initial: store.ledger.accounts.first { $0.id == id }?.name ?? "", identifier: "accountName") { name, ledger in
             try Accounts.update(id, .init(name: name), in: &ledger, now: Dates.now)
         }
         case .accountType(let id): AccountTypeSheet(accountID: id)
@@ -136,7 +136,7 @@ struct SettingsSheetFrame<Content: View>: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func finish() { store.settingsSheet = after }
+    private func finish() { store.navigation.settingsSheet = after }
 }
 
 /// Fields above, a primary button 14 above the 280 pt digits tray.
@@ -236,7 +236,7 @@ struct CycleDaySheet: View {
         SettingsSheetFrame(title: "周期起始日", identifier: "cycleSheet") { close in
             VStack(spacing: .zero) {
                 DSDayGrid(selection: day) { day = $0 }.padding(.top, DS.Space.s4)
-                CyclePreview(day: day, shift: shift, now: store.financialNow).padding(.top, SettingsSpec.previewTop)
+                CyclePreview(day: day, shift: shift, now: store.ledger.financialNow).padding(.top, SettingsSpec.previewTop)
                 HStack {
                     Text("遇周末提前一天").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink)
                     Spacer(minLength: DS.Space.s8)
@@ -246,7 +246,7 @@ struct CycleDaySheet: View {
                 .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
                 .padding(.top, DS.Space.s20)
                 DSButton("完成") {
-                    let day = day, shift = shift, now = store.financialNow
+                    let day = day, shift = shift, now = store.ledger.financialNow
                     if store.update("周期起始日", entryMotion: false, showToast: false, { try CycleStart.set(day: day, weekendShift: shift, in: &$0, now: now) }) { close() }
                 }.accessibilityIdentifier("cycleDone").padding(.top, SettingsSpec.groupGap)
             }
@@ -255,8 +255,8 @@ struct CycleDaySheet: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            day = CycleStart.day(in: store.current, now: store.financialNow)
-            shift = store.preferences.shiftsWeekendPayday
+            day = CycleStart.day(in: store.ledger.current, now: store.ledger.financialNow)
+            shift = store.ledger.preferences.shiftsWeekendPayday
         }
     }
 }
@@ -317,10 +317,10 @@ struct SavingAmountSheet: View {
     @State private var loaded = false
 
     var body: some View {
-        let takeHome = SettingsSummary.takeHome(in: store.current, now: store.financialNow)
-        let current = SettingsSummary.savingTarget(in: store.current, now: store.financialNow)
+        let takeHome = SettingsSummary.takeHome(in: store.ledger.current, now: store.ledger.financialNow)
+        let current = SettingsSummary.savingTarget(in: store.ledger.current, now: store.ledger.financialNow)
         let amount = keypad.amount ?? 0
-        let hidden = store.preferences.hideAmounts
+        let hidden = store.ledger.preferences.hideAmounts
         let values = (SettingsSummary.savingChips(takeHome: takeHome) + [current]).reduce(into: [Int64]()) { if $1 > 0 && !$0.contains($1) { $0.append($1) } }
         SettingsSheetFrame(title: "每月先攒", identifier: "savingSheet") { close in
             KeypadSheetLayout(cta: "完成", enabled: keypad.amount != nil, onKey: press, action: {
@@ -368,15 +368,15 @@ struct FloorAmountSheet: View {
     @State private var loaded = false
 
     var body: some View {
-        let chips = SettingsSummary.floorChips(in: store.current, now: store.financialNow)
+        let chips = SettingsSummary.floorChips(in: store.ledger.current, now: store.ledger.financialNow)
         let amount = keypad.amount ?? 0
-        let hidden = store.preferences.hideAmounts
+        let hidden = store.ledger.preferences.hideAmounts
         let titles = ["3 个月花销", "6 个月花销"]
         SettingsSheetFrame(title: "底线存款", identifier: "floorSheet") { close in
             KeypadSheetLayout(cta: "完成", enabled: keypad.amount != nil, onKey: press, action: {
                 let value = keypad.amount ?? 0
-                if onboarding { store.onboarding.floor = value; close(); return }
-                if store.update("底线存款", entryMotion: false, showToast: false, { try Reserve.setFloor(value, in: &$0, now: store.financialNow) }) { close() }
+                if onboarding { store.navigation.onboarding.floor = value; close(); return }
+                if store.update("底线存款", entryMotion: false, showToast: false, { try Reserve.setFloor(value, in: &$0, now: store.ledger.financialNow) }) { close() }
             }) {
                 SettingsAmountBox(label: "底线存款", value: SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(amount) : keypad.groupedText, hidden: hidden))
                 if !chips.isEmpty {
@@ -390,7 +390,7 @@ struct FloorAmountSheet: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            keypad = EntryKeypad(amount: onboarding ? (store.onboarding.floor ?? 0) : (store.profile.floorAmount ?? 0))
+            keypad = EntryKeypad(amount: onboarding ? (store.navigation.onboarding.floor ?? 0) : (store.ledger.profile.floorAmount ?? 0))
         }
     }
 
@@ -407,7 +407,7 @@ struct AppearanceSheet: View {
     var body: some View {
         SettingsSheetFrame(title: "外观", identifier: "appearanceSheet") { close in
             DSPeriodOptionGroup(options: [.init(id: "system", title: "跟随系统"), .init(id: "light", title: "浅色"), .init(id: "dark", title: "深色")],
-                                selection: store.preferences.appearance, rowHeight: SettingsSpec.row, identifierPrefix: "appearance_") { value in
+                                selection: store.ledger.preferences.appearance, rowHeight: SettingsSpec.row, identifierPrefix: "appearance_") { value in
                 if store.update("外观", entryMotion: false, showToast: false, { $0.preferences.appearance = value }) { close() }
             }
             .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4).padding(.bottom, OverviewSpec.periodBottom)
@@ -421,7 +421,7 @@ struct ExportSheet: View {
     @State private var exporting = false
 
     var body: some View {
-        let ledger = store.current, now = store.financialNow
+        let ledger = store.ledger.current, now = store.ledger.financialNow
         SettingsSheetFrame(title: "导出账单", identifier: "exportSheet") { close in
             VStack(spacing: .zero) {
                 DSPeriodOptionGroup(options: ExportRange.allCases.map { option in
@@ -446,8 +446,8 @@ struct ExportSheet: View {
     }
 
     private func export(_ close: @escaping () -> Void) {
-        let ledger = store.current, interval = range.interval(in: ledger, now: store.financialNow)
-        let name = "余白账目-" + Dates.text(store.financialNow) + ".csv"
+        let ledger = store.ledger.current, interval = range.interval(in: ledger, now: store.ledger.financialNow)
+        let name = "余白账目-" + Dates.text(store.ledger.financialNow) + ".csv"
         exporting = true
         Task {
             let url = await Task.detached(priority: .userInitiated) { () -> URL? in
@@ -455,7 +455,7 @@ struct ExportSheet: View {
                 do { try LedgerBackup.entriesCSV(ledger, in: interval).write(to: url, options: .atomic); return url } catch { return nil }
             }.value
             exporting = false
-            guard let url else { store.error = "没能写出文件，存储空间可能不够。"; return }
+            guard let url else { store.navigation.error = "没能写出文件，存储空间可能不够。"; return }
             SystemShare.present(url)
             close()
         }
@@ -519,18 +519,18 @@ struct SubscriptionAddSheet: View {
     @FocusState private var nameFocused: Bool
 
     var body: some View {
-        @Bindable var store = store
-        let draft = store.subscriptionDraft
-        let hidden = store.preferences.hideAmounts
+        @Bindable var navigation = store.navigation
+        let draft = store.navigation.subscriptionDraft
+        let hidden = store.ledger.preferences.hideAmounts
         let canSave = !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && (keypad.amount ?? 0) > 0
         SettingsSheetFrame(title: "添加订阅", identifier: "subscriptionAddSheet") { close in
             VStack(spacing: .zero) {
                 VStack(spacing: .zero) {
                     HStack(spacing: SettingsSpec.nameFieldInset) {
-                        Button { keep(); store.settingsSheet = .subIcon } label: {
+                        Button { keep(); store.navigation.settingsSheet = .subIcon } label: {
                             DSBrandTile(name: draft.name.isEmpty ? "?" : draft.name, slug: draft.slug)
                         }.dsPressStyle().accessibilityLabel("订阅图标").accessibilityIdentifier("subscriptionIcon")
-                        DSInlineTextField(title: "名称", text: $store.subscriptionDraft.name, autoFocus: false, embedded: true)
+                        DSInlineTextField(title: "名称", text: $navigation.subscriptionDraft.name, autoFocus: false, embedded: true)
                             .focused($nameFocused)
                             .accessibilityIdentifier("subscriptionName")
                     }
@@ -543,12 +543,12 @@ struct SubscriptionAddSheet: View {
                     SettingsChips(chips: [.init(id: "day", title: "每月 \(draft.day) 日", selected: !draft.yearly),
                                           .init(id: "yearly", title: "每年", selected: draft.yearly)]) { id in
                         if id == "day" {
-                            if store.subscriptionDraft.yearly { store.subscriptionDraft.yearly = false } else { pickingDay.toggle() }
-                        } else { store.subscriptionDraft.yearly = true; pickingDay = false }
+                            if store.navigation.subscriptionDraft.yearly { store.navigation.subscriptionDraft.yearly = false } else { pickingDay.toggle() }
+                        } else { store.navigation.subscriptionDraft.yearly = true; pickingDay = false }
                     }.padding(.top, SettingsSpec.chipsTop)
                     if pickingDay {
                         DSDayGrid(selection: draft.day, identifier: "subscriptionDay_") { day in
-                            store.subscriptionDraft.day = min(day, Dates.calendar.range(of: .day, in: .month, for: store.financialNow)?.count ?? day)
+                            store.navigation.subscriptionDraft.day = min(day, Dates.calendar.range(of: .day, in: .month, for: store.ledger.financialNow)?.count ?? day)
                             pickingDay = false
                         }.padding(.top, DS.Space.s8)
                     }
@@ -569,29 +569,29 @@ struct SubscriptionAddSheet: View {
         }
     }
 
-    private func keep() { store.subscriptionDraft.amount = keypad.amount }
+    private func keep() { store.navigation.subscriptionDraft.amount = keypad.amount }
 
     private func press(_ key: String) {
         if replace { keypad.reset(); replace = false }
         keypad.press(key)
-        store.subscriptionDraft.amount = keypad.amount
+        store.navigation.subscriptionDraft.amount = keypad.amount
     }
 
     private func save(_ close: @escaping () -> Void) {
-        let draft = store.subscriptionDraft, now = store.financialNow
+        let draft = store.navigation.subscriptionDraft, now = store.ledger.financialNow
         guard let amount = keypad.amount, amount > 0 else { return }
         let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let today = Dates.day(now)
         var due = Payday.nominalDate(day: draft.day, inMonthOf: today)
         if due < today { due = Payday.nominalDate(day: draft.day, inMonthOf: Dates.addMonths(1, to: today)) }
-        let categories = FixedFlows.categories(inflow: false, in: store.current)
+        let categories = FixedFlows.categories(inflow: false, in: store.ledger.current)
         var plan = Plan(title: name, amount: amount, dueDate: due, frequency: draft.yearly ? .yearly : .monthly,
                         category: categories.first { $0 == "会员订阅" } ?? categories.first ?? Classification.pendingCategory)
         plan.monthlyDay = draft.yearly ? nil : draft.day
         plan.iconSlug = draft.slug
-        plan.accountID = ManualBookkeeping.defaultAccount(in: store.current)?.id
+        plan.accountID = ManualBookkeeping.defaultAccount(in: store.ledger.current)?.id
         if store.update("添加订阅", entryMotion: false, { try ChangeSet(source: "用户操作", reason: "添加订阅", items: [.addPlan(plan)]).apply(to: &$0) }) {
-            store.subscriptionDraft = SubscriptionDraft()
+            store.navigation.subscriptionDraft = SubscriptionDraft()
             close()
         }
     }
@@ -604,7 +604,7 @@ struct SubscriptionIconSheet: View {
     @State private var loaded = false
 
     var body: some View {
-        let name = store.subscriptionDraft.name
+        let name = store.navigation.subscriptionDraft.name
         let slugs = DSBrandCatalog.search(query)
         SettingsSheetFrame(title: "订阅图标", identifier: "subscriptionIconSheet", after: .subAdd) { close in
             VStack(spacing: .zero) {
@@ -619,13 +619,13 @@ struct SubscriptionIconSheet: View {
                     ForEach(slugs, id: \.self) { slug in tile(slug, name: name) }
                 }.padding(.top, SettingsSpec.previewTop)
                 DSButton("完成") {
-                    store.subscriptionDraft.slug = selected
+                    store.navigation.subscriptionDraft.slug = selected
                     close()
                 }.accessibilityIdentifier("subscriptionIconDone").padding(.top, DS.Space.s28)
             }
             .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4).padding(.bottom, OverviewSpec.periodBottom)
         }
-        .onAppear { if !loaded { loaded = true; selected = store.subscriptionDraft.slug ?? store.settingsFixture?.iconSelection } }
+        .onAppear { if !loaded { loaded = true; selected = store.navigation.subscriptionDraft.slug ?? store.settingsFixture?.iconSelection } }
     }
 
     private func tile(_ slug: String?, name: String) -> some View {
@@ -732,7 +732,7 @@ struct APIKeySheet: View {
         Task {
             if store.settingsFixture == nil {
                 do { try await Task.detached(priority: .userInitiated) { try APIKeyStore.shared.delete() }.value }
-                catch { store.error = error.localizedDescription; return }
+                catch { store.navigation.error = error.localizedDescription; return }
                 IntelligenceRuntime.cloud.refresh(); await IntelligenceRuntime.cloud.waitForRefresh()
             }
             key = ""
@@ -762,7 +762,7 @@ struct APIKeySheet: View {
             defer { saving = false }
             if store.settingsFixture == nil {
                 do { try await Task.detached(priority: .userInitiated) { try APIKeyStore.shared.save(value) }.value }
-                catch { store.error = error.localizedDescription; return }
+                catch { store.navigation.error = error.localizedDescription; return }
                 IntelligenceRuntime.cloud.refresh(); await IntelligenceRuntime.cloud.waitForRefresh()
             }
             key = ""
@@ -805,7 +805,7 @@ struct WeeklyTimeSheet: View {
             }
             .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4).padding(.bottom, OverviewSpec.periodBottom)
         }
-        .onAppear { if !loaded { loaded = true; time = store.preferences.reviewTime } }
+        .onAppear { if !loaded { loaded = true; time = store.ledger.preferences.reviewTime } }
     }
 
     private func stepper(value: Binding<Int>, range: ClosedRange<Int>, step: Int = 1, label: String) -> some View {
@@ -854,7 +854,7 @@ struct AccountAddSheet: View {
     }
 
     var body: some View {
-        let hidden = store.preferences.hideAmounts
+        let hidden = store.ledger.preferences.hideAmounts
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         SettingsSheetFrame(title: "添加账户", identifier: "accountAddSheet") { close in
             VStack(spacing: .zero) {
@@ -903,7 +903,7 @@ struct AccountAddSheet: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            if onboarding, let draft = store.onboarding.accounts.first(where: { $0.type == type }) {
+            if onboarding, let draft = store.navigation.onboarding.accounts.first(where: { $0.type == type }) {
                 name = draft.name; keypad = EntryKeypad(amount: draft.amount ?? 0); replace = true
             }
             if let fixture = store.settingsFixture?.accountAdd { name = fixture.name; keypad = EntryKeypad(amount: fixture.amount); replace = true }
@@ -919,11 +919,11 @@ struct AccountAddSheet: View {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines), amount = keypad.amount ?? 0
         guard !clean.isEmpty else { return }
         if onboarding {
-            store.onboarding.upsert(OnboardingAccount(type: type, name: clean, amount: amount, selected: true))
+            store.navigation.onboarding.upsert(OnboardingAccount(type: type, name: clean, amount: amount, selected: true))
             close(); return
         }
         let draft = Accounts.Draft(name: clean, kind: type.kind, balance: type == .credit ? -amount : amount)
-        if store.update("添加账户", entryMotion: false, { try Accounts.add(draft, in: &$0, now: store.financialNow) }) { close() }
+        if store.update("添加账户", entryMotion: false, { try Accounts.add(draft, in: &$0, now: store.ledger.financialNow) }) { close() }
     }
 }
 
@@ -939,12 +939,12 @@ struct AccountTypeSheet: View {
                 DSTypeGrid(items: AccountType.gridItems, selection: type.rawValue) { type = AccountType(rawValue: $0) ?? type }
                 DSButton("完成") {
                     let kind = type.kind
-                    if store.update("账户类型", entryMotion: false, showToast: false, { try Accounts.update(accountID, .init(kind: kind), in: &$0, now: store.financialNow) }) { close() }
+                    if store.update("账户类型", entryMotion: false, showToast: false, { try Accounts.update(accountID, .init(kind: kind), in: &$0, now: store.ledger.financialNow) }) { close() }
                 }.accessibilityIdentifier("accountTypeDone").padding(.top, DS.Space.s20)
             }
             .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4).padding(.bottom, OverviewSpec.periodBottom)
         }
-        .onAppear { if !loaded, let account = store.accounts.first(where: { $0.id == accountID }) { loaded = true; type = .of(account) } }
+        .onAppear { if !loaded, let account = store.ledger.accounts.first(where: { $0.id == accountID }) { loaded = true; type = .of(account) } }
     }
 }
 
@@ -956,16 +956,16 @@ struct CreditLimitSheet: View {
     @State private var loaded = false
 
     var body: some View {
-        let hidden = store.preferences.hideAmounts
+        let hidden = store.ledger.preferences.hideAmounts
         SettingsSheetFrame(title: "额度", identifier: "creditLimitSheet") { close in
             KeypadSheetLayout(cta: "完成", enabled: keypad.amount != nil, onKey: press, action: {
                 let value = keypad.amount ?? 0
-                if store.update("额度", entryMotion: false, showToast: false, { try Accounts.update(accountID, .init(creditLimit: value), in: &$0, now: store.financialNow) }) { close() }
+                if store.update("额度", entryMotion: false, showToast: false, { try Accounts.update(accountID, .init(creditLimit: value), in: &$0, now: store.ledger.financialNow) }) { close() }
             }) {
                 SettingsAmountBox(label: "额度", value: SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText, hidden: hidden))
             }
         }
-        .onAppear { if !loaded { loaded = true; keypad = EntryKeypad(amount: store.accounts.first { $0.id == accountID }?.creditLimit ?? 0) } }
+        .onAppear { if !loaded { loaded = true; keypad = EntryKeypad(amount: store.ledger.accounts.first { $0.id == accountID }?.creditLimit ?? 0) } }
     }
 
     private func press(_ key: String) {
@@ -988,13 +988,13 @@ struct AccountDaySheet: View {
                 DSButton("完成", enabled: day != nil) {
                     let value = day
                     let change = statement ? Accounts.Change(statementDay: .some(value)) : Accounts.Change(paymentDay: .some(value))
-                    if store.update(statement ? "账单日" : "还款日", entryMotion: false, showToast: false, { try Accounts.update(accountID, change, in: &$0, now: store.financialNow) }) { close() }
+                    if store.update(statement ? "账单日" : "还款日", entryMotion: false, showToast: false, { try Accounts.update(accountID, change, in: &$0, now: store.ledger.financialNow) }) { close() }
                 }.accessibilityIdentifier("accountDayDone").padding(.top, SettingsSpec.groupGap)
             }
             .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4).padding(.bottom, OverviewSpec.periodBottom)
         }
         .onAppear {
-            guard !loaded, let account = store.accounts.first(where: { $0.id == accountID }) else { return }
+            guard !loaded, let account = store.ledger.accounts.first(where: { $0.id == accountID }) else { return }
             loaded = true
             day = statement ? account.creditStatementDay : account.creditPaymentDay
         }

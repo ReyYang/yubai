@@ -7,7 +7,7 @@ struct WeeklyReviewView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var snapshot: WeeklyReviewSnapshot?
-    private var hide: Bool { store.preferences.hideAmounts }
+    private var hide: Bool { store.ledger.preferences.hideAmounts }
     var body: some View {
         Page(spacing: YubaiSpace.gapSection, topPadding: YubaiSpace.space8) {
             if let snapshot {
@@ -20,12 +20,12 @@ struct WeeklyReviewView: View {
                 recentWeeksCard(snapshot.recentWeeks)
                 categorySection(snapshot)
             }
-            if !store.subscriptionCandidates.isEmpty {
-                LetterSubscriptionCard(candidates: store.subscriptionCandidates, letterDate: store.financialNow)
+            if !store.ledger.subscriptionCandidates.isEmpty {
+                LetterSubscriptionCard(candidates: store.ledger.subscriptionCandidates, letterDate: store.ledger.financialNow)
             }
         }.amountPrivacy(hide).navigationTitle("每周来信").yubaiNavigation().accessibilityIdentifier("weeklyReviewPage")
-            .task(id: store.ledgerRevision) {
-                let ledger = store.current; let now = store.financialNow
+            .task(id: store.ledger.ledgerRevision) {
+                let ledger = store.ledger.current; let now = store.ledger.financialNow
                 let value = await Task.detached { WeeklyReviewSnapshot.make(ledger: ledger, now: now) }.value
                 guard !Task.isCancelled else { return }; snapshot = value
             }

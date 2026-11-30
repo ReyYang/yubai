@@ -17,14 +17,14 @@ extension Funds {
 struct SavingsView: View {
     @Environment(AppStore.self) private var store
     @State private var editing: SavingsAmountField?
-    private var hide: Bool { store.preferences.hideAmounts }
-    private var fixed: Int64 { store.funds.fixedSavingsTotal }
-    private var sharing: Bool { if case .share = store.current.savingRule { true } else { false } }
-    private var percent: Int { if case .share(let value) = store.current.savingRule { value } else { 20 } }
-    private var target: Int64 { store.funds.savingTarget }
-    private var fixedTarget: Int64 { if case .fixed(let amount) = store.current.savingRule { amount } else { 0 } }
+    private var hide: Bool { store.ledger.preferences.hideAmounts }
+    private var fixed: Int64 { store.ledger.funds.fixedSavingsTotal }
+    private var sharing: Bool { if case .share = store.ledger.current.savingRule { true } else { false } }
+    private var percent: Int { if case .share(let value) = store.ledger.current.savingRule { value } else { 20 } }
+    private var target: Int64 { store.ledger.funds.savingTarget }
+    private var fixedTarget: Int64 { if case .fixed(let amount) = store.ledger.current.savingRule { amount } else { 0 } }
     private var suggestion: (average: Int64, suggestion: Int64)? {
-        guard !sharing, let value = Reserve.suggestedMonthly(store.current, now: Dates.now), value.suggestion > 0, value.suggestion != fixedTarget else { return nil }
+        guard !sharing, let value = Reserve.suggestedMonthly(store.ledger.current, now: Dates.now), value.suggestion > 0, value.suggestion != fixedTarget else { return nil }
         return value
     }
     var body: some View {
@@ -62,7 +62,7 @@ struct SavingsView: View {
                 }.buttonStyle(PressButtonStyle()).accessibilityLabel(sharing ? "修改存下的钱" : "修改每月存")
                     .accessibilityIdentifier(sharing ? "editFixedSavings" : "editSavingTarget")
             }
-            Text("这个月已存进 " + amount2(store.reserve.setAside, hide: hide)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk)
+            Text("这个月已存进 " + amount2(store.ledger.reserve.setAside, hide: hide)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk)
         }.frame(maxWidth: .infinity, alignment: sharing ? .center : .leading)
     }
     private var fixedSavingsRow: some View {
@@ -127,18 +127,18 @@ struct SavingsView: View {
         }
     }
     private var cycleAnchorControl: some View {
-        Segmented(choices: [(true, "发工资那天"), (false, "每月 1 号")], selection: Binding(get: { store.funds.cycleIsPayday }, set: { payday in
+        Segmented(choices: [(true, "发工资那天"), (false, "每月 1 号")], selection: Binding(get: { store.ledger.funds.cycleIsPayday }, set: { payday in
             if payday {
-                var monthly = store.current
+                var monthly = store.ledger.current
                 monthly.plans.removeAll { $0.frequency != .monthly }
-                if Finance.nextPayday(in: monthly, now: Dates.now) == nil { store.settingsSheet = .cycle; return }
+                if Finance.nextPayday(in: monthly, now: Dates.now) == nil { store.navigation.settingsSheet = .cycle; return }
             }
             store.update("存钱") { $0.cycleAnchor = payday ? .payday : .calendarMonth }
         }), identifier: { $0 ? "savingCycleAnchor_payday" : "savingCycleAnchor_month" }).accessibilityIdentifier("savingCycleAnchor")
     }
 
     // MARK: 直接放进来的
-    private var directIncome: [Entry] { store.sortedEntries.filter { $0.deletedAt == nil && $0.nature == .income && $0.intoFixedSavings } }
+    private var directIncome: [Entry] { store.ledger.sortedEntries.filter { $0.deletedAt == nil && $0.nature == .income && $0.intoFixedSavings } }
     private var directSection: some View {
         VStack(alignment: .leading, spacing: YubaiSpace.space8) {
             Text("直接放进来的").yubaiFont(YubaiFont.callout, weight: .semibold).foregroundStyle(YubaiColor.labelSecondary).padding(.horizontal, YubaiSpace.space16)
@@ -155,7 +155,7 @@ struct SavingsView: View {
     private func directIncomeTitle(_ entry: Entry) -> some View {
         VStack(alignment: .leading, spacing: YubaiSpace.space4) {
             Text(entry.displayTitle).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.row).lineLimit(1)
-            Text(FixedFlowPresentation.monthDay(entry.date) + " · " + store.accountName(entry.accountID))
+            Text(FixedFlowPresentation.monthDay(entry.date) + " · " + store.ledger.accountName(entry.accountID))
                 .yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

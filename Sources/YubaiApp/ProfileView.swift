@@ -12,11 +12,11 @@ struct ProfileView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var sheet: ProfileSheet?
     private var configured: Bool { IntelligenceRuntime.isConfigured }
-    private var profile: SpendingProfile { store.profile }
-    private var canChat: Bool { configured && store.preferences.isAIEnabled(for: .answers) && IntelligenceRuntime.cloud.unavailableModel == nil }
+    private var profile: SpendingProfile { store.ledger.profile }
+    private var canChat: Bool { configured && store.ledger.preferences.isAIEnabled(for: .answers) && IntelligenceRuntime.cloud.unavailableModel == nil }
     var body: some View {
         Page(topPadding: YubaiSpace.space8) {
-            ForEach(store.current.pendingChanges.filter(\.isProfileOnly)) { change in
+            ForEach(store.ledger.current.pendingChanges.filter(\.isProfileOnly)) { change in
                 ProfileProposalCard(change: change, confirm: { store.apply(change, label: "修改消费观") }, secondaryTitle: "不改了") {
                     store.update("修改消费观") { ledger in
                         ledger.pendingChanges.removeAll { $0.id == change.id }
@@ -34,7 +34,7 @@ struct ProfileView: View {
             memories
             chat
         }.navigationTitle("消费观").yubaiNavigation().accessibilityIdentifier("profilePage")
-            .onChange(of: store.current.id) { _, _ in sheet = nil }
+            .onChange(of: store.ledger.current.id) { _, _ in sheet = nil }
             .sheet(item: $sheet) { item in
                 NavigationStack {
                     switch item {
@@ -50,7 +50,7 @@ struct ProfileView: View {
 
     // MARK: 余白记得的、聊聊
     private var memories: some View {
-        let count = "\(store.current.memories.count) 条"
+        let count = "\(store.ledger.current.memories.count) 条"
         return NavigationLink { MemoryView() } label: {
             Card(style: .list) {
                 HStack(spacing: YubaiSpace.gapGroup) {
@@ -73,7 +73,7 @@ struct ProfileView: View {
                 Text("和余白聊聊").yubaiFont(YubaiFont.rowTitle)
                 Spacer()
                 if !canChat {
-                    Text(!configured ? "还没配密钥" : (!store.preferences.isAIEnabled(for: .answers) ? "云端智能没开" : "模型不可用")).yubaiFont(YubaiFont.caption)
+                    Text(!configured ? "还没配密钥" : (!store.ledger.preferences.isAIEnabled(for: .answers) ? "云端智能没开" : "模型不可用")).yubaiFont(YubaiFont.caption)
                 }
                 DSIconView(icon: .chevron, size: YubaiFont.meta.size)
             }.foregroundStyle(canChat ? YubaiColor.brandTintStrong : YubaiColor.amberInk).frame(minHeight: YubaiSize.rowDouble)
@@ -108,7 +108,7 @@ struct ProfileView: View {
                 VStack(alignment: .leading, spacing: YubaiSpace.space2) {
                     Text(area.title).yubaiFont(YubaiFont.row).lineLimit(1).truncationMode(.tail)
                     if stance == .restrain, let limit = area.softLimit {
-                        Text(store.preferences.hideAmounts && (limit.perPeriodAmount != nil || limit.perMonthAmount != nil) ? "••••" : limit.text).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
+                        Text(store.ledger.preferences.hideAmounts && (limit.perPeriodAmount != nil || limit.perMonthAmount != nil) ? "••••" : limit.text).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
                     }
                     if showsNote(area, stance: stance) {
                         Text(area.note).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary).multilineTextAlignment(.leading)
@@ -159,7 +159,7 @@ struct ProfileView: View {
     }
     private func principleRow(_ text: String) -> some View {
         Button { sheet = .principle(text) } label: {
-            Text(store.preferences.hideAmounts ? "••••" : text).yubaiFont(YubaiFont.row).multilineTextAlignment(.leading)
+            Text(store.ledger.preferences.hideAmounts ? "••••" : text).yubaiFont(YubaiFont.row).multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, minHeight: YubaiSize.rowDouble, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("profilePrinciple_" + text)
             .contextMenu {
@@ -211,7 +211,7 @@ private struct ProfileAreaEditor: View {
                 DisclosureGroup("更多") { CardTextFieldRow(title: "说明", text: $note, multiline: true) }
             }
             Section("相关分类") {
-                ForEach(store.current.selectableCategories.filter { !$0.income }) { category in
+                ForEach(store.ledger.current.selectableCategories.filter { !$0.income }) { category in
                     Toggle(category.name, isOn: Binding(get: { categories.contains(category.name) }, set: { value in
                         if value { categories.insert(category.name) } else { categories.remove(category.name) }
                     })).tint(YubaiColor.toggleOn)
@@ -234,7 +234,7 @@ private struct ProfileAreaEditor: View {
             }
             .onAppear {
                 guard !loaded else { return }; loaded = true
-                title = area.title; categories = Set(area.match.categories.map { store.current.resolveCategory($0, income: false) })
+                title = area.title; categories = Set(area.match.categories.map { store.ledger.current.resolveCategory($0, income: false) })
                 keywords = area.match.keywords; note = area.note
                 weekly = (area.softLimit?.perPeriodCount ?? area.softLimit?.perWeekCount).map { String($0) } ?? ""; monthly = (area.softLimit?.perPeriodAmount ?? area.softLimit?.perMonthAmount).map { Money.input($0) } ?? ""
             }
@@ -247,7 +247,7 @@ private struct ProfileAreaEditor: View {
                 } label: {
                     Group {
                         if monthly.isEmpty { Text("—").yubaiFont(YubaiFont.amountSmall) }
-                        else { AmountLabel(cents: (try? Money.parse(monthly)) ?? 0, hide: store.preferences.hideAmounts, role: .small) }
+                        else { AmountLabel(cents: (try? Money.parse(monthly)) ?? 0, hide: store.ledger.preferences.hideAmounts, role: .small) }
                     }.yubaiHitTarget()
                 }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("profileMonthlyLimit")
                 if !monthly.isEmpty {
@@ -293,7 +293,7 @@ private struct ProfileAreaEditor: View {
                 }
                 ledger.profile.stamp(changedFrom: old, at: Dates.now)
             }) { dismiss() }
-        } catch { store.error = error.localizedDescription }
+        } catch { store.navigation.error = error.localizedDescription }
     }
 }
 
@@ -340,7 +340,7 @@ struct ProfileProposalCard: View {
     let secondaryTitle: String
     let secondary: () -> Void
     var body: some View {
-        ProposalCard(title: store.preferences.hideAmounts ? "余白的建议" : change.reason, lines: store.preferences.hideAmounts ? [] : change.preview(in: store.current, showPreviousValues: true),
-                     primaryTitle: "改好这 \(change.items.count) 项", secondaryTitle: secondaryTitle, canConfirm: !store.preferences.hideAmounts, confirm: confirm, cancel: secondary)
+        ProposalCard(title: store.ledger.preferences.hideAmounts ? "余白的建议" : change.reason, lines: store.ledger.preferences.hideAmounts ? [] : change.preview(in: store.ledger.current, showPreviousValues: true),
+                     primaryTitle: "改好这 \(change.items.count) 项", secondaryTitle: secondaryTitle, canConfirm: !store.ledger.preferences.hideAmounts, confirm: confirm, cancel: secondary)
     }
 }

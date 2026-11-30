@@ -44,7 +44,7 @@ struct FrequentEntriesView: View {
                 }
             }
             .sheet(isPresented: $adding) { addForm }
-            .task(id: store.ledgerRevision) { await refresh() }
+            .task(id: store.ledger.ledgerRevision) { await refresh() }
             #if os(iOS)
             .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(YubaiSize.sheet560), .large])
             #endif
@@ -76,7 +76,7 @@ struct FrequentEntriesView: View {
     private func summary(_ purpose: String, amount: Int64) -> some View {
         HStack(spacing: YubaiSpace.space8) {
             Text(purpose).yubaiFont(YubaiFont.row).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            AmountLabel(cents: amount, hide: store.preferences.hideAmounts).fixedSize(horizontal: false, vertical: true)
+            AmountLabel(cents: amount, hide: store.ledger.preferences.hideAmounts).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, minHeight: YubaiSize.tapMin).accessibilityElement(children: .combine)
     }
     private func hiddenRow(_ row: EntryHistory.HiddenRepeat) -> some View {
@@ -96,9 +96,9 @@ struct FrequentEntriesView: View {
         }.buttonStyle(PressButtonStyle()).accessibilityIdentifier(identifier)
     }
     private func refresh() async {
-        let ledger = store.current, now = Dates.now, revision = store.ledgerRevision
+        let ledger = store.ledger.current, now = Dates.now, revision = store.ledger.ledgerRevision
         let result = await Task.detached(priority: .userInitiated) { FrequentEntriesSnapshot(ledger: ledger, now: now) }.value
-        guard !Task.isCancelled, store.ledgerRevision == revision else { return }
+        guard !Task.isCancelled, store.ledger.ledgerRevision == revision else { return }
         items = result.visible
         hidden = result.hidden
         pinned = Set((ledger.repeatPreferences ?? []).filter { $0.pinned != nil }.map(\.id))

@@ -27,25 +27,25 @@ import YubaiDesignSystem
 
     func start(in store: AppStore) {
         let now = Dates.now
-        guard task == nil, !store.locked, store.loadFailure == nil,
-              !store.syncBusy, store.syncChoice == nil, !store.switchingLedgerLocation, !store.choosingSyncVersion,
-              LedgerBackup.isAutoBackupDue(store.preferences, now: now),
-              let bookmark = UserDefaults.standard.data(forKey: Self.key(store.current.id)) else { return }
+        guard task == nil, !store.ledger.locked, store.ledger.loadFailure == nil,
+              !store.sync.syncBusy, store.sync.syncChoice == nil, !store.sync.switchingLedgerLocation, !store.sync.choosingSyncVersion,
+              LedgerBackup.isAutoBackupDue(store.ledger.preferences, now: now),
+              let bookmark = UserDefaults.standard.data(forKey: Self.key(store.ledger.current.id)) else { return }
         task = Task { @MainActor [weak self, weak store] in
             defer { self?.task = nil }
             guard let self, let store else { return }
-            let ledgerID = store.current.id
+            let ledgerID = store.ledger.current.id
             await store.flushPersistence()
-            guard !Task.isCancelled, store.current.id == ledgerID, !store.locked,
-                  LedgerBackup.isAutoBackupDue(store.preferences, now: now) else { return }
-            let ledger = store.current
+            guard !Task.isCancelled, store.ledger.current.id == ledgerID, !store.ledger.locked,
+                  LedgerBackup.isAutoBackupDue(store.ledger.preferences, now: now) else { return }
+            let ledger = store.ledger.current
             do {
                 let refreshedBookmark = try await Task.detached(priority: .utility) {
                     try Self.write(ledger, bookmark: bookmark, at: now)
                 }.value
                 if let refreshedBookmark { UserDefaults.standard.set(refreshedBookmark, forKey: Self.key(ledgerID)) }
                 store.recordSuccessfulBackup(of: ledgerID, at: now)
-            } catch { if store.current.id == ledgerID { store.error = error.localizedDescription } }
+            } catch { if store.ledger.current.id == ledgerID { store.navigation.error = error.localizedDescription } }
         }
     }
 

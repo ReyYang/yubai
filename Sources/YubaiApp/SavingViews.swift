@@ -26,7 +26,7 @@ enum SavingCardVisibility {
 struct SavingsHeader: View {
     @Environment(AppStore.self) private var store
     var body: some View {
-        let increase = SavingInsights.wishSavings(store.current, now: store.financialNow).month
+        let increase = SavingInsights.wishSavings(store.ledger.current, now: store.ledger.financialNow).month
         VStack(alignment: .leading, spacing: YubaiSpace.space4) {
             Text("没买，省下的").yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
             ViewThatFits(in: .horizontal) {
@@ -37,8 +37,8 @@ struct SavingsHeader: View {
     }
     private func numbers(_ increase: Int64) -> some View {
         Group {
-            AmountLabel(cents: SavingInsights.wishSavings(store.current, now: store.financialNow).total, hide: store.preferences.hideAmounts, role: .input)
-            if !store.preferences.hideAmounts {
+            AmountLabel(cents: SavingInsights.wishSavings(store.ledger.current, now: store.ledger.financialNow).total, hide: store.ledger.preferences.hideAmounts, role: .input)
+            if !store.ledger.preferences.hideAmounts {
                 Text("这个月 +" + amount2(increase, hide: false)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk)
             }
         }
@@ -48,9 +48,9 @@ struct SavingsHeader: View {
 struct WishlistCooldownCards: View {
     @Environment(AppStore.self) private var store
     private var wishes: [WishItem] {
-        Wishlist.cooldownDue(store.current, now: Dates.now).compactMap { candidate in
+        Wishlist.cooldownDue(store.ledger.current, now: Dates.now).compactMap { candidate in
             guard case .openWish(let id) = candidate.action else { return nil }
-            return store.current.wishlist.first { $0.id == id }
+            return store.ledger.current.wishlist.first { $0.id == id }
         }
     }
     var body: some View {
@@ -67,11 +67,11 @@ private struct CooldownWishCard: View {
     let wish: WishItem
     let record: (WishItem) -> Void
     private var question: String {
-        let amount: String = store.preferences.hideAmounts ? "" : " " + Money.text(wish.amount, currency: false)
+        let amount: String = store.ledger.preferences.hideAmounts ? "" : " " + Money.text(wish.amount, currency: false)
         return wish.title + amount + "，还想要吗？"
     }
     private var purpose: String {
-        store.preferences.hideAmounts ? "金额已隐藏" : "当时说「" + wish.purpose + "」"
+        store.ledger.preferences.hideAmounts ? "金额已隐藏" : "当时说「" + wish.purpose + "」"
     }
     var body: some View {
         Card(background: YubaiColor.amberTint) {
@@ -133,7 +133,7 @@ struct WishRegretEntry: View {
                 VStack(alignment: .leading, spacing: YubaiSpace.space8) {
                     HStack(spacing: YubaiSpace.space8) {
                         Text(wish.title).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.rowTitle)
-                        AmountLabel(cents: wish.amount, hide: store.preferences.hideAmounts)
+                        AmountLabel(cents: wish.amount, hide: store.ledger.preferences.hideAmounts)
                         Text("· 有点后悔").yubaiFont(YubaiFont.callout)
                     }
                     Button("收起") { dismissed = true }.buttonStyle(SecondaryButtonStyle(background: YubaiColor.raised, compact: true))
@@ -148,7 +148,7 @@ struct LetterSubscriptionCard: View {
     let candidates: [SubscriptionCandidate]
     let letterDate: Date
     @State private var answered: [String: SubscriptionAnswer] = [:]
-    private var currentCandidates: [SubscriptionCandidate] { store.subscriptionCandidates }
+    private var currentCandidates: [SubscriptionCandidate] { store.ledger.subscriptionCandidates }
     var body: some View {
         VStack(alignment: .leading, spacing: YubaiSpace.gapHeading) {
             Text("这些还在用吗？").yubaiFont(YubaiFont.callout, weight: .semibold).foregroundStyle(YubaiColor.labelSecondary)
@@ -176,12 +176,12 @@ struct LetterSubscriptionCard: View {
                 Text(candidate.title).yubaiFont(YubaiFont.rowTitle).lineLimit(1)
                 Text(schedule(candidate)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            AmountLabel(cents: candidate.amount, hide: store.preferences.hideAmounts)
+            AmountLabel(cents: candidate.amount, hide: store.ledger.preferences.hideAmounts)
             }
             VStack(alignment: .leading, spacing: YubaiSpace.space4) {
                 Text(candidate.title).yubaiFont(YubaiFont.rowTitle).lineLimit(1)
                 Text(schedule(candidate)).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
-                AmountLabel(cents: candidate.amount, hide: store.preferences.hideAmounts)
+                AmountLabel(cents: candidate.amount, hide: store.ledger.preferences.hideAmounts)
             }
         }
     }
@@ -199,9 +199,9 @@ struct LetterSubscriptionCard: View {
     }
     private func status(_ candidate: SubscriptionCandidate) -> String? {
         if let choice = answered[candidate.id] { return choice == .stop ? "已停掉" : "还在用" }
-        if let id = candidate.planID, store.plans.first(where: { $0.id == id })?.stoppedAt != nil { return "已停掉" }
-        if store.plans.contains(where: { stoppedPlan($0, matches: candidate) }) { return "已停掉" }
-        if let month = store.current.subscriptionChecks[candidate.id], month >= String(Dates.text(letterDate).prefix(7)) { return "已回答" }
+        if let id = candidate.planID, store.ledger.plans.first(where: { $0.id == id })?.stoppedAt != nil { return "已停掉" }
+        if store.ledger.plans.contains(where: { stoppedPlan($0, matches: candidate) }) { return "已停掉" }
+        if let month = store.ledger.current.subscriptionChecks[candidate.id], month >= String(Dates.text(letterDate).prefix(7)) { return "已回答" }
         if currentCandidates.contains(candidate) { return nil }
         return "已变更"
     }
@@ -209,7 +209,7 @@ struct LetterSubscriptionCard: View {
         guard plan.stoppedAt != nil, CategoryMemory.key(plan.title) == CategoryMemory.key(candidate.title) else { return false }
         if candidate.planID == plan.id { return true }
         return candidate.entryIDs.contains { id in
-            store.current.entries.first { $0.id == id }?.accountID == plan.accountID
+            store.ledger.current.entries.first { $0.id == id }?.accountID == plan.accountID
         }
     }
     private func schedule(_ candidate: SubscriptionCandidate) -> String {
@@ -221,8 +221,8 @@ struct LetterSubscriptionCard: View {
         }
     }
     private func scheduleDate(_ candidate: SubscriptionCandidate) -> Date? {
-        if let id = candidate.planID, let plan = store.plans.first(where: { $0.id == id }) { return plan.dueDate }
-        let dates: [Date] = candidate.entryIDs.compactMap { id in store.current.entries.first { $0.id == id }?.date }
+        if let id = candidate.planID, let plan = store.ledger.plans.first(where: { $0.id == id }) { return plan.dueDate }
+        let dates: [Date] = candidate.entryIDs.compactMap { id in store.ledger.current.entries.first { $0.id == id }?.date }
         return dates.last
     }
     private func answer(_ candidate: SubscriptionCandidate, _ choice: SubscriptionAnswer) {

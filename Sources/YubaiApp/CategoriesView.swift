@@ -11,15 +11,15 @@ struct CategoriesView: View {
     @State private var sorting = false
     @State private var adding = false
     @State private var detail: CategoryDetailRoute?
-    private var categories: [YubaiCore.Category] { store.current.orderedCategories(income: income) }
-    private var hidden: [YubaiCore.Category] { store.current.orderedCategories(income: income, hidden: true) }
+    private var categories: [YubaiCore.Category] { store.ledger.current.orderedCategories(income: income) }
+    private var hidden: [YubaiCore.Category] { store.ledger.current.orderedCategories(income: income, hidden: true) }
     private var cycleCounts: [String: Int] {
-        let ledger = store.current
-        let start = store.funds.cycleStart
+        let ledger = store.ledger.current
+        let start = store.ledger.funds.cycleStart
         var counts: [String: Int] = [:]
-        for entry in store.sortedEntries {
+        for entry in store.ledger.sortedEntries {
             if entry.date < start { break }
-            guard entry.deletedAt == nil, entry.date <= store.financialNow, entry.nature.categoryIncome == income else { continue }
+            guard entry.deletedAt == nil, entry.date <= store.ledger.financialNow, entry.nature.categoryIncome == income else { continue }
             counts[ledger.normalizedCategory(for: entry).category, default: 0] += 1
         }
         return counts
@@ -139,9 +139,9 @@ struct CategoriesView: View {
         var names = categories.filter { !$0.isCatchAll }.map(\.name)
         names.move(fromOffsets: offsets, toOffset: destination)
         if let other = categories.first(where: { $0.isCatchAll }) { names.append(other.name) }
-        let allowed = Set(store.current.categories.filter { !$0.system && $0.income == income }.map(\.name))
+        let allowed = Set(store.ledger.current.categories.filter { !$0.system && $0.income == income }.map(\.name))
         var seen = Set(names)
-        let remaining = (store.current.categoryOrder(income: income) + store.current.categories.filter { $0.income == income }.map(\.name))
+        let remaining = (store.ledger.current.categoryOrder(income: income) + store.ledger.current.categories.filter { $0.income == income }.map(\.name))
             .filter { allowed.contains($0) && seen.insert($0).inserted }
         store.update("分类排序", recordUndo: false) { try CategoryModel.setOrder(names + remaining, income: income, in: &$0) }
     }
@@ -160,12 +160,12 @@ private struct CategoryDetailView: View {
     @State private var adding = false
     @State private var merging = false
     @State private var removing = false
-    private var categoryName: String { store.current.categoryAssignment(category: originalName, income: income).category }
-    private var category: YubaiCore.Category? { store.current.categories.first { $0.name == categoryName && $0.income == income } }
+    private var categoryName: String { store.ledger.current.categoryAssignment(category: originalName, income: income).category }
+    private var category: YubaiCore.Category? { store.ledger.current.categories.first { $0.name == categoryName && $0.income == income } }
     private var nameError: String? {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean != categoryName, !savedName.isEmpty else { return nil }
-        var ledger = store.current
+        var ledger = store.ledger.current
         do { try CategoryModel.rename(categoryName, to: clean, income: income, in: &ledger); return nil } catch { return error.localizedDescription }
     }
     var body: some View {
@@ -175,7 +175,7 @@ private struct CategoryDetailView: View {
                     VStack(spacing: YubaiSpace.none) {
                         CardTextFieldRow(title: "名字", text: $name, identifier: "categoryName", focus: $nameFocused, error: nameError, submit: rename)
                         categorySeparator
-                        recordedCount(categoryName, income: income, ledger: store.current)
+                        recordedCount(categoryName, income: income, ledger: store.ledger.current)
                     }
                 }
                 VStack(alignment: .leading, spacing: YubaiSpace.space8) {
@@ -251,7 +251,7 @@ private struct CategoryNameSheet: View {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.isEmpty { return "填写名字" }
         if clean.count > 200 || clean.contains("/") || clean == "其他" || Classification.isPending(clean) { return "分类名称无效" }
-        var ledger = store.current
+        var ledger = store.ledger.current
         do {
             if let parent { try CategoryModel.addSubcategory(clean, to: parent, income: income, in: &ledger) }
             else { try CategoryModel.add(YubaiCore.Category(clean, income: income), in: &ledger) }
@@ -279,7 +279,7 @@ private struct CategorySubcategoryEditor: View {
     private var validationError: String? {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean == original { return nil }
-        var ledger = store.current
+        var ledger = store.ledger.current
         do { try CategoryModel.renameSubcategory(original, in: category, to: clean, income: income, ledger: &ledger); return nil }
         catch { return error.localizedDescription }
     }
@@ -289,7 +289,7 @@ private struct CategorySubcategoryEditor: View {
                 VStack(spacing: YubaiSpace.none) {
                     CardTextFieldRow(title: "名字", text: $name, identifier: "subcategoryName", autofocus: true, error: validationError)
                     categorySeparator
-                    recordedCount(category, subcategory: original, income: income, ledger: store.current)
+                    recordedCount(category, subcategory: original, income: income, ledger: store.ledger.current)
                 }
             }
             Button("删掉") {
@@ -314,7 +314,7 @@ private struct CategoryMergeView: View {
     @State private var target: String?
     var body: some View {
         Page(topPadding: YubaiSpace.space8) {
-            CardRows(store.current.orderedCategories(income: income).filter { $0.name != source }) { category in
+            CardRows(store.ledger.current.orderedCategories(income: income).filter { $0.name != source }) { category in
                 Button { target = category.name } label: {
                     HStack {
                         categoryName(category.name); Spacer()
@@ -335,7 +335,7 @@ private struct HiddenCategoriesView: View {
     let income: Bool
     var body: some View {
         Page(topPadding: YubaiSpace.space8) {
-            CardRows(store.current.orderedCategories(income: income, hidden: true)) { category in
+            CardRows(store.ledger.current.orderedCategories(income: income, hidden: true)) { category in
                 HStack {
                     categoryName(category.name); Spacer()
                     Button("显示") { store.update("修改分类") { try CategoryModel.setHidden(false, category: category.name, income: income, in: &$0) } }

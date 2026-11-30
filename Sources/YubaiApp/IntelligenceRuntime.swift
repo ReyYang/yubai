@@ -273,35 +273,35 @@ private struct FeatureCloudTransport: ChatTransport {
 @MainActor extension AppStore {
     /// One reason for 「AI 未连接」 everywhere: cloud off, or on without a key.
     func aiAvailability(for feature: AIFeature = .answers) -> ModelAvailability {
-        DeepSeekProvider.status(preferences: preferences, feature: feature, keyConfigured: IntelligenceRuntime.isConfigured)
+        DeepSeekProvider.status(preferences: ledger.preferences, feature: feature, keyConfigured: IntelligenceRuntime.isConfigured)
     }
     func assistantTransport(for snapshot: Ledger, feature: AIFeature = .answers, reportingLedgerChanges: Bool = false, preparedRedactor: Redactor? = nil) -> (any ChatTransport)? {
-        let revision = ledgerRevision
-        let continuingOrganization = reportingLedgerChanges && organizationContinuesInBackground
-        guard preferences.isAIEnabled(for: feature), !locked || continuingOrganization, reportingLedgerChanges || IntelligenceRuntime.cloud.unavailableModel == nil else { return nil }
+        let revision = ledger.ledgerRevision
+        let continuingOrganization = reportingLedgerChanges && organizer.continuesInBackground
+        guard ledger.preferences.isAIEnabled(for: feature), !ledger.locked || continuingOrganization, reportingLedgerChanges || IntelligenceRuntime.cloud.unavailableModel == nil else { return nil }
         #if DEBUG && targetEnvironment(simulator)
         if let script = UITestSupport.script {
             guard IntelligenceRuntime.isConfigured else { return nil }
             return ActiveLedgerTransport(base: UITestTransport(script: script), staleMessage: reportingLedgerChanges ? ImportOrganizer.ledgerChangedMessage : nil) {
-                (reportingLedgerChanges || self.ledgerRevision == revision) && self.preferences.isAIEnabled(for: feature) && (!self.locked || (continuingOrganization && self.organizationContinuesInBackground))
+                (reportingLedgerChanges || self.ledger.ledgerRevision == revision) && self.ledger.preferences.isAIEnabled(for: feature) && (!self.ledger.locked || (continuingOrganization && self.organizer.continuesInBackground))
             }
         }
         #endif
-        let configuration = continuingOrganization ? organizationExecution?.configurationForTransport() : IntelligenceRuntime.cloud.configuration
+        let configuration = continuingOrganization ? organizer.execution?.configurationForTransport() : IntelligenceRuntime.cloud.configuration
         guard let configuration else { return nil }
         let snapshotConfiguration = configuration
         let redactor = preparedRedactor ?? Redactor(ledger: snapshot)
         let live = FeatureCloudTransport { [weak self] in
-            guard let self, self.preferences.isAIEnabled(for: feature), !self.locked || (continuingOrganization && self.organizationContinuesInBackground) else { return nil }
+            guard let self, self.ledger.preferences.isAIEnabled(for: feature), !self.ledger.locked || (continuingOrganization && self.organizer.continuesInBackground) else { return nil }
             // Every cloud request goes through the router so the 「云端能看到」 switches apply.
-            let preferences = self.preferences
+            let preferences = self.ledger.preferences
             func routed(_ configuration: DeepSeekConfiguration) -> any ChatTransport {
                 ModelRouter.configured(preferences: preferences, feature: feature, ledger: snapshot,
                                        transport: CloudBackend(client: DeepSeekClient(configuration: configuration, redactor: redactor)))
             }
             #if os(iOS)
             if continuingOrganization && UIApplication.shared.applicationState != .active {
-                guard let authorized = self.organizationExecution?.configurationForTransport() else { return nil }
+                guard let authorized = self.organizer.execution?.configurationForTransport() else { return nil }
                 return routed(authorized)
             }
             #endif
@@ -309,100 +309,100 @@ private struct FeatureCloudTransport: ChatTransport {
             return routed(configuration)
         }
         return ActiveLedgerTransport(base: live, model: reportingLedgerChanges ? nil : configuration.model, staleMessage: reportingLedgerChanges ? ImportOrganizer.ledgerChangedMessage : nil) {
-            let configuration = continuingOrganization ? self.organizationExecution?.configurationForTransport() : IntelligenceRuntime.cloud.configuration
-            return (reportingLedgerChanges || self.ledgerRevision == revision) && self.preferences.isAIEnabled(for: feature) && (!self.locked || (continuingOrganization && self.organizationContinuesInBackground)) && (reportingLedgerChanges ? configuration?.baseURL == snapshotConfiguration.baseURL && configuration?.apiKey == snapshotConfiguration.apiKey : configuration == snapshotConfiguration)
+            let configuration = continuingOrganization ? self.organizer.execution?.configurationForTransport() : IntelligenceRuntime.cloud.configuration
+            return (reportingLedgerChanges || self.ledger.ledgerRevision == revision) && self.ledger.preferences.isAIEnabled(for: feature) && (!self.ledger.locked || (continuingOrganization && self.organizer.continuesInBackground)) && (reportingLedgerChanges ? configuration?.baseURL == snapshotConfiguration.baseURL && configuration?.apiKey == snapshotConfiguration.apiKey : configuration == snapshotConfiguration)
         }
     }
     // Called only by the now-page's explicit organization button.
     func startOrganizingPendingImports() {
-        guard pendingOrganizationTask == nil, organizationExecution == nil, !preparingImportOrganization, !organizingPendingImports, organizingBatchID == nil,
-              !locked, loadFailure == nil, preferences.isAIEnabled(for: .importClassification) else { return }
-        let ids = pendingOrganization.batchIDs
+        guard organizer.pendingTask == nil, organizer.execution == nil, !organizer.preparing, !organizer.organizingPendingImports, organizer.organizingBatchID == nil,
+              !ledger.locked, ledger.loadFailure == nil, ledger.preferences.isAIEnabled(for: .importClassification) else { return }
+        let ids = ledger.pendingOrganization.batchIDs
         guard !ids.isEmpty else { return }
-        pendingOrganizationTask = Task { @MainActor in
-            defer { pendingOrganizationTask = nil }
+        organizer.pendingTask = Task { @MainActor in
+            defer { organizer.pendingTask = nil }
             await organizePendingImports()
         }
     }
     func stopOrganizingImports() {
-        pendingOrganizationTask?.cancel()
-        importOrganizationTask?.cancel()
-        organizationExecution?.finish(success: false)
+        organizer.pendingTask?.cancel()
+        organizer.importTask?.cancel()
+        organizer.execution?.finish(success: false)
     }
     @discardableResult private func beginImportOrganization(batchIDs: [UUID]) async -> Bool {
-        guard !preparingImportOrganization, canEditLedger(), loadFailure == nil else { return false }
-        preparingImportOrganization = true
-        defer { preparingImportOrganization = false }
+        guard !organizer.preparing, canEditLedger(), ledger.loadFailure == nil else { return false }
+        organizer.preparing = true
+        defer { organizer.preparing = false }
         // Preserve the window's first pre-run recovery; gzip and pruning stay off MainActor.
         // Edits made during preparation are handled by fresh request snapshots.
         await flushPersistence()
-        let before = current, repository = localRepository
-        let preparation = ledgerWriter.submit(invalidatingOnFailure: false) {
+        let before = ledger.current, repository = sync.localRepository
+        let preparation = ledger.ledgerWriter.submit(invalidatingOnFailure: false) {
             try repository.preserveRecovery(before, reason: "导入整理")
         }
         do {
             try await preparation.value
             try Task.checkCancellation()
         } catch {
-            if !(error is CancellationError) { self.error = error.localizedDescription }
+            if !(error is CancellationError) { self.navigation.error = error.localizedDescription }
             return false
         }
         let progress = ImportOrganizationProgress(completed: 0, total: batchIDs.reduce(0) {
-            $0 + ImportOrganizer.pendingEntryIDs(in: current, batchID: $1).count
+            $0 + ImportOrganizer.pendingEntryIDs(in: ledger.current, batchID: $1).count
         })
-        organizationProgress = progress
-        organizingImportBatchIDs = Set(batchIDs)
+        organizer.progress = progress
+        setOrganizingBatches(Set(batchIDs))
         let id = UUID()
-        let execution = ImportOrganizationExecution(id: id, before: current, progress: progress) { [weak self] in
-            guard let self, self.organizationExecution?.id == id else { return }
-            for batchID in self.organizingImportBatchIDs {
-                self.organizationErrors[batchID] = ImportOrganizer.failureMessage(ImportOrganizer.Failure.backgroundExpired)
+        let execution = ImportOrganizationExecution(id: id, before: ledger.current, progress: progress) { [weak self] in
+            guard let self, self.organizer.execution?.id == id else { return }
+            for batchID in self.organizer.organizingImportBatchIDs {
+                self.organizer.errors[batchID] = ImportOrganizer.failureMessage(ImportOrganizer.Failure.backgroundExpired)
             }
             self.stopOrganizingImports()
         }
-        organizationExecution = execution
-        organizationContinuesInBackground = execution.start()
+        organizer.execution = execution
+        organizer.continuesInBackground = execution.start()
         return true
     }
     private func finishImportOrganization() {
-        let complete = organizationProgress.map { $0.completed == $0.total } ?? false
-        organizationExecution?.finish(success: complete && !Task.isCancelled &&
-            organizingImportBatchIDs.allSatisfy { organizationErrors[$0] == nil })
-        organizationExecution = nil
-        organizationContinuesInBackground = false
-        organizingImportBatchIDs = []
-        organizationProgress = nil
+        let complete = organizer.progress.map { $0.completed == $0.total } ?? false
+        organizer.execution?.finish(success: complete && !Task.isCancelled &&
+            organizer.organizingImportBatchIDs.allSatisfy { organizer.errors[$0] == nil })
+        organizer.execution = nil
+        organizer.continuesInBackground = false
+        setOrganizingBatches([])
+        organizer.progress = nil
     }
     func organizePendingImports() async {
         // A synchronous button submission may already own this run. Always
         // release it even if settings changed before the Task's first turn.
-        guard !organizingPendingImports, organizingBatchID == nil else { return }
-        defer { organizingPendingImports = false; finishImportOrganization() }
-        guard !Task.isCancelled, !locked || organizationContinuesInBackground,
-              loadFailure == nil, preferences.isAIEnabled(for: .importClassification) else { return }
-        let ids = current.imports.filter {
-            $0.needsOrganization == true && $0.undoneAt == nil && (organizationExecution == nil || organizingImportBatchIDs.contains($0.id))
+        guard !organizer.organizingPendingImports, organizer.organizingBatchID == nil else { return }
+        defer { organizer.organizingPendingImports = false; finishImportOrganization() }
+        guard !Task.isCancelled, !ledger.locked || organizer.continuesInBackground,
+              ledger.loadFailure == nil, ledger.preferences.isAIEnabled(for: .importClassification) else { return }
+        let ids = ledger.current.imports.filter {
+            $0.needsOrganization == true && $0.undoneAt == nil && (organizer.execution == nil || organizer.organizingImportBatchIDs.contains($0.id))
         }.map(\.id)
-        if organizationExecution == nil, !(await beginImportOrganization(batchIDs: ids)) { return }
-        organizingPendingImports = true
+        if organizer.execution == nil, !(await beginImportOrganization(batchIDs: ids)) { return }
+        organizer.organizingPendingImports = true
         for id in ids {
             guard !Task.isCancelled else { return }
             await organizeImport(id)
-            if organizationExecution?.aborted == true { return }
+            if organizer.execution?.aborted == true { return }
         }
     }
     func organizeImport(_ batchID: UUID) async {
-        guard !Task.isCancelled, importOrganizationTask == nil else { return }
-        let ownsExecution = organizationExecution == nil
+        guard !Task.isCancelled, organizer.importTask == nil else { return }
+        let ownsExecution = organizer.execution == nil
         if ownsExecution {
-            guard !locked, loadFailure == nil, preferences.isAIEnabled(for: .importClassification),
-                  current.imports.contains(where: { $0.id == batchID && $0.needsOrganization == true && $0.undoneAt == nil }) else { return }
+            guard !ledger.locked, ledger.loadFailure == nil, ledger.preferences.isAIEnabled(for: .importClassification),
+                  ledger.current.imports.contains(where: { $0.id == batchID && $0.needsOrganization == true && $0.undoneAt == nil }) else { return }
             guard await beginImportOrganization(batchIDs: [batchID]) else { return }
         }
         let task = Task { @MainActor in await performImportOrganization(batchID) }
-        importOrganizationTask = task
+        organizer.importTask = task
         defer {
-            importOrganizationTask = nil
+            organizer.importTask = nil
             if ownsExecution { finishImportOrganization() }
         }
         await withTaskCancellationHandler {
@@ -410,21 +410,21 @@ private struct FeatureCloudTransport: ChatTransport {
         } onCancel: { task.cancel() }
     }
     private func performImportOrganization(_ batchID: UUID) async {
-        guard !Task.isCancelled, organizingBatchID == nil, !locked || organizationContinuesInBackground,
-              let batch = current.imports.first(where: { $0.id == batchID }), batch.needsOrganization == true,
-              batch.undoneAt == nil, preferences.isAIEnabled(for: .importClassification),
+        guard !Task.isCancelled, organizer.organizingBatchID == nil, !ledger.locked || organizer.continuesInBackground,
+              let batch = ledger.current.imports.first(where: { $0.id == batchID }), batch.needsOrganization == true,
+              batch.undoneAt == nil, ledger.preferences.isAIEnabled(for: .importClassification),
               IntelligenceRuntime.isConfigured else { return }
-        let before = current
+        let before = ledger.current
         let ids = ImportOrganizer.pendingEntryIDs(in: before, batchID: batchID)
-        organizingBatchID = batchID; organizationErrors[batchID] = nil
-        defer { organizingBatchID = nil }
+        organizer.organizingBatchID = batchID; organizer.errors[batchID] = nil
+        defer { organizer.organizingBatchID = nil }
         do {
             let organizer = ImportOrganizer(snapshotForNextRequest: {
-                await MainActor.run { self.current }
+                await MainActor.run { self.ledger.current }
             }) { snapshot in
                 let redactor = Redactor(ledger: snapshot)
                 return try await MainActor.run {
-                    guard !self.locked || self.organizationContinuesInBackground,
+                    guard !self.ledger.locked || self.organizer.continuesInBackground,
                           let transport = self.assistantTransport(for: snapshot, feature: .importClassification, reportingLedgerChanges: true, preparedRedactor: redactor) else {
                         throw YubaiError.invalid(ImportOrganizer.ledgerChangedMessage)
                     }
@@ -434,21 +434,21 @@ private struct FeatureCloudTransport: ChatTransport {
             let result = try await organizer.organize(ledger: before, entryIDs: ids, checkpoint: { result, completedIDs, snapshot in
                 try await self.checkpointImportOrganization(result, completedIDs: completedIDs, snapshot: snapshot, batchID: batchID)
             }, activity: { event in
-                await MainActor.run { self.organizationExecution?.requestActivity(event) }
-            }, controller: organizationExecution?.requestController ?? ImportRequestController())
+                await MainActor.run { self.organizer.execution?.requestActivity(event) }
+            }, controller: self.organizer.execution?.requestController ?? ImportRequestController())
             if let failure = result.failedChunks?.first {
-                organizationErrors[batchID] = failure.reason
-                toast = nil
+                self.organizer.errors[batchID] = failure.reason
+                navigation.toast = nil
                 return
             }
-            if organizingPendingImports, organizingImportBatchIDs.contains(where: { organizationErrors[$0] != nil }) { return }
-            let skipped = current.imports.first { $0.id == batchID }?.organization?.skipped ?? []
-            toast = skipped.isEmpty ? "导入整理完成" : "整理完成；" + skipped.joined(separator: "；")
+            if self.organizer.organizingPendingImports, self.organizer.organizingImportBatchIDs.contains(where: { self.organizer.errors[$0] != nil }) { return }
+            let skipped = ledger.current.imports.first { $0.id == batchID }?.organization?.skipped ?? []
+            navigation.toast = skipped.isEmpty ? "导入整理完成" : "整理完成；" + skipped.joined(separator: "；")
         } catch is CancellationError { }
         catch {
             if !Task.isCancelled {
-                organizationErrors[batchID] = ImportOrganizer.incompleteReason(error)
-                organizationExecution?.aborted = true
+                organizer.errors[batchID] = ImportOrganizer.incompleteReason(error)
+                organizer.execution?.aborted = true
             }
         }
     }
@@ -458,14 +458,14 @@ private struct FeatureCloudTransport: ChatTransport {
     private func checkpointImportOrganization(_ result: ImportOrganization, completedIDs: [UUID], snapshot: Ledger, batchID: UUID) async throws -> Ledger {
         while true {
             try Task.checkCancellation()
-            guard organizationExecution != nil, !locked || organizationContinuesInBackground,
-                  loadFailure == nil, syncChoice == nil, !switchingLedgerLocation, !choosingSyncVersion,
-                  preferences.isAIEnabled(for: .importClassification) else { throw ImportOrganizer.Failure.ledgerChanged }
+            guard organizer.execution != nil, !ledger.locked || organizer.continuesInBackground,
+                  ledger.loadFailure == nil, sync.syncChoice == nil, !sync.switchingLedgerLocation, !sync.choosingSyncVersion,
+                  ledger.preferences.isAIEnabled(for: .importClassification) else { throw ImportOrganizer.Failure.ledgerChanged }
             await flushPersistence()
             try Task.checkCancellation()
-            let before = current, revision = ledgerRevision, repository = localRepository
-            let diskRevision = try await ledgerWriter.submit(invalidatingOnFailure: false) { repository.revision }.value
-            let location = ledgerLocation, batches = organizingImportBatchIDs
+            let before = ledger.current, revision = ledger.ledgerRevision, repository = sync.localRepository
+            let diskRevision = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { repository.revision }.value
+            let location = sync.ledgerLocation, batches = organizer.organizingImportBatchIDs
             let preparation = Task.detached(priority: .userInitiated) {
                 try Task.checkCancellation()
                 let prepared = try result.preparingCheckpoint(entryIDs: completedIDs, snapshot: snapshot, current: before, batchID: batchID)
@@ -476,34 +476,34 @@ private struct FeatureCloudTransport: ChatTransport {
             }
             let prepared = try await withTaskCancellationHandler { try await preparation.value } onCancel: { preparation.cancel() }
             try Task.checkCancellation()
-            guard ledgerRevision == revision, ledgerLocation == location else { continue }
-            let write = ledgerWriter.submit(invalidatingOnFailure: false) {
+            guard ledger.ledgerRevision == revision, sync.ledgerLocation == location else { continue }
+            let write = ledger.ledgerWriter.submit(invalidatingOnFailure: false) {
                 try repository.save(prepared.ledger, reason: "导入整理", requiringUnchanged: true,
                                     preservingRecovery: false, expectedRevision: diskRevision, markingPendingSync: location == .iCloud)
             }
             let saved: Ledger
             do { saved = try await write.value }
             catch {
-                if ledgerRevision != revision, error is LedgerSyncError { continue }
+                if ledger.ledgerRevision != revision, error is LedgerSyncError { continue }
                 throw error
             }
             // A successful atomic write is always published, even if Stop arrived
             // during that write. If a manual write won instead, rebase and retry.
-            guard ledgerRevision == revision, ledgerLocation == location else { continue }
+            guard ledger.ledgerRevision == revision, sync.ledgerLocation == location else { continue }
             publishOrganizationCheckpoint(saved, pending: prepared.pending, salary: prepared.salary, day: prepared.day, derived: prepared.derived)
             if location == .iCloud {
-                pendingUpload = saved; pendingUploadPreservingRecovery = false
+                sync.pendingUpload = saved; sync.pendingUploadPreservingRecovery = false
                 Task { await synchronizeLedger() }
             }
-            let progress = ImportOrganizationProgress(completed: (organizationProgress?.completed ?? 0) + completedIDs.count,
-                                                      total: organizationProgress?.total ?? completedIDs.count)
-            organizationProgress = progress; organizationExecution?.update(progress)
-            return current
+            let progress = ImportOrganizationProgress(completed: (organizer.progress?.completed ?? 0) + completedIDs.count,
+                                                      total: organizer.progress?.total ?? completedIDs.count)
+            organizer.progress = progress; organizer.execution?.update(progress)
+            return ledger.current
         }
     }
     func answerImportQuestion(_ question: ImportQuestion, batchID: UUID, option: Int) {
-        guard let change = question.answer(option, in: current) else { return }
-        let before = current
+        guard let change = question.answer(option, in: ledger.current) else { return }
+        let before = ledger.current
         apply(change, label: "回答整理问题") { ledger in
             if let i = ledger.imports.firstIndex(where: { $0.id == batchID }) {
                 ledger.imports[i].organization?.questions.removeAll { $0.id == question.id }
@@ -519,22 +519,22 @@ private struct FeatureCloudTransport: ChatTransport {
                                                category: String?, otherAccount: UUID?, entryIDs: Set<UUID>? = nil,
                                                purpose: String? = nil, quickSort: Bool = false,
                                                subcategory: String? = nil, addition: CategoryAddition? = nil) -> Bool {
-        guard let snapshot = unsortedGroups(questionID: questionID) else { return false }
+        guard let snapshot = ledger.unsortedGroups(questionID: questionID) else { return false }
         let change: ChangeSet?
         if let addition {
             do {
-                var prepared = current; try addition.apply(to: &prepared)
+                var prepared = ledger.current; try addition.apply(to: &prepared)
                 var cache = UnsortedGroupsCache()
                 change = cache.changeSet(groupID: groupID, questionID: questionID, use: use,
                                          category: category, otherAccount: otherAccount, entryIDs: entryIDs,
-                                         purpose: purpose, revision: ledgerRevision, in: prepared)
-            } catch { self.error = error.localizedDescription; return false }
+                                         purpose: purpose, revision: ledger.ledgerRevision, in: prepared)
+            } catch { self.navigation.error = error.localizedDescription; return false }
         } else {
-            change = unsortedChangeSet(questionID: questionID, groupID: groupID, use: use,
+            change = ledger.unsortedChangeSet(questionID: questionID, groupID: groupID, use: use,
                                        category: category, otherAccount: otherAccount, entryIDs: entryIDs, purpose: purpose)
         }
         guard let change else { return false }
-        let before = current
+        let before = ledger.current
         let choice = category.map { CategoryAssignment(category: $0, subcategory: subcategory) }
         let saved = saveUnsorted(change, choice: choice, addition: addition, silently: quickSort) { ledger in
             ImportOrganization.recordUndo(batchID: snapshot.batchID, before: before, in: &ledger)
@@ -549,22 +549,22 @@ private struct FeatureCloudTransport: ChatTransport {
     @discardableResult func applyUnsortedGroups(questionID: UUID, groupIDs: Set<String>, use: UnsortedUse,
                                                 category: String?, otherAccount: UUID?, subcategory: String? = nil,
                                                 addition: CategoryAddition? = nil) -> Bool {
-        guard let snapshot = unsortedGroups(questionID: questionID) else { return false }
+        guard let snapshot = ledger.unsortedGroups(questionID: questionID) else { return false }
         let change: ChangeSet?
         if let addition {
             do {
-                var prepared = current; try addition.apply(to: &prepared)
+                var prepared = ledger.current; try addition.apply(to: &prepared)
                 var cache = UnsortedGroupsCache()
                 change = cache.changeSet(groupIDs: groupIDs, questionID: questionID, use: use,
-                                         category: category, otherAccount: otherAccount, revision: ledgerRevision, in: prepared)
-            } catch { self.error = error.localizedDescription; return false }
+                                         category: category, otherAccount: otherAccount, revision: ledger.ledgerRevision, in: prepared)
+            } catch { self.navigation.error = error.localizedDescription; return false }
         } else {
-            change = unsortedChangeSet(questionID: questionID, groupIDs: groupIDs, use: use,
+            change = ledger.unsortedChangeSet(questionID: questionID, groupIDs: groupIDs, use: use,
                                        category: category, otherAccount: otherAccount)
         }
         guard let change else { return false }
         let groups = snapshot.groups.filter { groupIDs.contains($0.id) }
-        let before = current
+        let before = ledger.current
         let choice = category.map { CategoryAssignment(category: $0, subcategory: subcategory) }
         let saved = saveUnsorted(change, choice: choice, addition: addition, silently: true) { ledger in
             ImportOrganization.recordUndo(batchID: snapshot.batchID, before: before, in: &ledger)
@@ -596,34 +596,34 @@ private struct FeatureCloudTransport: ChatTransport {
         return apply(change, label: "整理", silently: silently, finishing: finish)
     }
     private func showUnsortedUndo(questionID: UUID, groups: [UnsortedPartyGroup], change: ChangeSet, before: Ledger, label: String) {
-        cancelEntrySaveMotion(); toast = nil
-        unsortedUndo = UnsortedUndoNotice(questionID: questionID, groupIDs: groups.map(\.id), label: label,
-                                          recovery: UnsortedGroupsUndo(before: before, after: current,
+        cancelEntrySaveMotion(); navigation.toast = nil
+        navigation.unsortedUndo = UnsortedUndoNotice(questionID: questionID, groupIDs: groups.map(\.id), label: label,
+                                          recovery: UnsortedGroupsUndo(before: before, after: ledger.current,
                                                                       entryIDs: Set(change.items.flatMap(\.entryIDs))))
     }
     @discardableResult func undoUnsorted(_ noticeID: UUID) -> Bool {
-        guard let notice = unsortedUndo, notice.id == noticeID else { return false }
+        guard let notice = navigation.unsortedUndo, notice.id == noticeID else { return false }
         guard update("撤销", recordUndo: false, entryMotion: false, showToast: false, { notice.recovery.restore(in: &$0) }) else { return false }
-        cancelEntrySaveMotion(); toast = nil; unsortedUndo = nil; clearUndo()
-        unsortedUndoRestoration = UnsortedUndoRestoration(questionID: notice.questionID, groupIDs: notice.groupIDs)
-        undoTrigger &+= 1
+        cancelEntrySaveMotion(); navigation.toast = nil; navigation.unsortedUndo = nil; ledger.clearUndo()
+        navigation.unsortedUndoRestoration = UnsortedUndoRestoration(questionID: notice.questionID, groupIDs: notice.groupIDs)
+        entry.undoTrigger &+= 1
         return true
     }
     func undoImport(_ batchID: UUID) {
-        if update("整批撤销", preservingUpdatedAt: true, entryMotion: false, { ledger in BillImporter.undo(batchID: batchID, in: &ledger) }) { cancelEntrySaveMotion(); undoTrigger &+= 1 }
+        if update("整批撤销", preservingUpdatedAt: true, entryMotion: false, { ledger in BillImporter.undo(batchID: batchID, in: &ledger) }) { cancelEntrySaveMotion(); entry.undoTrigger &+= 1 }
     }
 }
 
 @MainActor extension AppStore {
     func refreshButler() async {
-        guard !locked, loadFailure == nil, organizingBatchID == nil, !organizingPendingImports else { return }
+        guard !ledger.locked, ledger.loadFailure == nil, organizer.organizingBatchID == nil, !organizer.organizingPendingImports else { return }
         do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
         guard !Task.isCancelled else { return }
         // Pending imports pause automatic cloud work, while local cards still refresh.
         await classifySubcategoriesIfDue()
         await reflectMemoriesIfDue()
-        guard !Task.isCancelled, !locked, organizingBatchID == nil else { return }
-        let before = current; let now = Dates.now
+        guard !Task.isCancelled, !ledger.locked, organizer.organizingBatchID == nil else { return }
+        let before = ledger.current; let now = Dates.now
         let detection = Task.detached(priority: .utility) {
             var candidates = ButlerCards.detect(before, now: now)
             if let letter = WeeklyLetter.candidate(before, now: now) { candidates.append(letter) }
@@ -632,51 +632,51 @@ private struct FeatureCloudTransport: ChatTransport {
         let (candidates, _) = await withTaskCancellationHandler {
             await detection.value
         } onCancel: { detection.cancel() }
-        guard !Task.isCancelled, current == before, !locked, organizingBatchID == nil, !candidates.isEmpty else { return }
+        guard !Task.isCancelled, ledger.current == before, !ledger.locked, organizer.organizingBatchID == nil, !candidates.isEmpty else { return }
         var next = before
         guard ButlerCards.refresh(&next, candidates: candidates, now: now) else { return }
         update("更新管家卡片", recordUndo: false) { $0.cards = next.cards }
     }
     private func classifySubcategoriesIfDue() async {
-        guard !reflectingMemories, pendingOrganization.batchIDs.isEmpty,
-              preferences.isAIEnabled(for: .importClassification), SubcategoryBatch.isDue(current),
-              !SubcategoryBatch.pending(current).isEmpty, syncChoice == nil, !switchingLedgerLocation, !choosingSyncVersion,
-              let transport = assistantTransport(for: current, feature: .importClassification) else { return }
-        let before = current; let now = Dates.now
-        reflectingMemories = true
-        defer { reflectingMemories = false }
+        guard !ask.reflectingMemories, ledger.pendingOrganization.batchIDs.isEmpty,
+              ledger.preferences.isAIEnabled(for: .importClassification), SubcategoryBatch.isDue(ledger.current),
+              !SubcategoryBatch.pending(ledger.current).isEmpty, sync.syncChoice == nil, !sync.switchingLedgerLocation, !sync.choosingSyncVersion,
+              let transport = assistantTransport(for: ledger.current, feature: .importClassification) else { return }
+        let before = ledger.current; let now = Dates.now
+        ask.reflectingMemories = true
+        defer { ask.reflectingMemories = false }
         do {
             let result = try await SubcategoryBatch.run(transport: transport, ledger: before, now: now)
             try Task.checkCancellation()
-            guard current == before, !locked, preferences.isAIEnabled(for: .importClassification) else { return }
+            guard ledger.current == before, !ledger.locked, ledger.preferences.isAIEnabled(for: .importClassification) else { return }
             update("归小项", recordUndo: false) { try result.apply(to: &$0, now: now) }
         } catch { /* Keep the local classification and retry the unpersisted round later. */ }
     }
     private func reflectMemoriesIfDue() async {
-        guard !reflectingMemories, pendingOrganization.batchIDs.isEmpty,
-              syncChoice == nil, !switchingLedgerLocation, !choosingSyncVersion,
+        guard !ask.reflectingMemories, ledger.pendingOrganization.batchIDs.isEmpty,
+              sync.syncChoice == nil, !sync.switchingLedgerLocation, !sync.choosingSyncVersion,
               IntelligenceRuntime.isConfigured else { return }
-        let now = Dates.now, suggestions = preferences.isAIEnabled(for: .butlerSuggestions)
-        let weekly = preferences.isAIEnabled(for: .weeklyReview)
+        let now = Dates.now, suggestions = ledger.preferences.isAIEnabled(for: .butlerSuggestions)
+        let weekly = ledger.preferences.isAIEnabled(for: .weeklyReview)
         if suggestions {
-            let ended = ButlerCadence.endedSpikes(current, now: now)
+            let ended = ButlerCadence.endedSpikes(ledger.current, now: now)
             if !ended.isEmpty {
                 guard update("管家回看", preservingUpdatedAt: true, recordUndo: false, entryMotion: false, showToast: false, {
                     ButlerCadence.endSpikes(ended, in: &$0)
                 }) else { return }
             }
         }
-        let triggers = ButlerCadence.due(current, now: now, suggestions: suggestions).filter { $0 != .weekly || weekly || suggestions }
-        guard !triggers.isEmpty, assistantTransport(for: current, feature: suggestions ? .butlerSuggestions : .weeklyReview) != nil else { return }
-        reflectingMemories = true
-        defer { reflectingMemories = false }
+        let triggers = ButlerCadence.due(ledger.current, now: now, suggestions: suggestions).filter { $0 != .weekly || weekly || suggestions }
+        guard !triggers.isEmpty, assistantTransport(for: ledger.current, feature: suggestions ? .butlerSuggestions : .weeklyReview) != nil else { return }
+        ask.reflectingMemories = true
+        defer { ask.reflectingMemories = false }
         // The attempt is saved even on failure; repeated opens cannot re-send it.
         // Keeping the content timestamp prevents this bookkeeping save from
         // cancelling ButlerRefreshTask, whose identity includes updatedAt.
         guard update("管家回看", preservingUpdatedAt: true, recordUndo: false, entryMotion: false, showToast: false, {
             ButlerCadence.recordAttempt(triggers, in: &$0, now: now)
         }) else { return }
-        let before = current
+        let before = ledger.current
         guard let transport = assistantTransport(for: before, feature: suggestions ? .butlerSuggestions : .weeklyReview) else { return }
         do {
             let result: MemoryReflectionResult?
@@ -689,8 +689,8 @@ private struct FeatureCloudTransport: ChatTransport {
                 proposed = try await ButlerIntelligence.run(ledger: before, transport: transport, now: now)
             }
             try Task.checkCancellation()
-            guard current == before, !locked, organizingBatchID == nil, loadFailure == nil,
-                  syncChoice == nil, !switchingLedgerLocation, !choosingSyncVersion else { return }
+            guard ledger.current == before, !ledger.locked, organizer.organizingBatchID == nil, ledger.loadFailure == nil,
+                  sync.syncChoice == nil, !sync.switchingLedgerLocation, !sync.choosingSyncVersion else { return }
             update("每周来信", recordUndo: false, reportError: false, entryMotion: false, showToast: false) {
                 if let result { try result.apply(to: &$0, now: now) }
                 ButlerIntelligence.enqueue(proposed, in: &$0, now: now)
@@ -698,36 +698,36 @@ private struct FeatureCloudTransport: ChatTransport {
         } catch { /* Keep code-only cards and the persisted cadence after a failed reply. */ }
     }
     @discardableResult func dismissCard(_ id: UUID) -> Bool {
-        guard current.cards.contains(where: { $0.id == id && $0.dismissedAt == nil }) else { return false }
+        guard ledger.current.cards.contains(where: { $0.id == id && $0.dismissedAt == nil }) else { return false }
         let saved = update("收起管家卡片", showToast: false) { ledger in
             if let i = ledger.cards.firstIndex(where: { $0.id == id }) { ledger.cards[i].dismissedAt = Dates.now }
         }
-        if saved { toast = "收起了" }
+        if saved { navigation.toast = "收起了" }
         return saved
     }
     @discardableResult func muteCard(_ id: UUID) -> Bool {
-        guard current.cards.contains(where: { $0.id == id && $0.dismissedAt == nil }) else { return false }
+        guard ledger.current.cards.contains(where: { $0.id == id && $0.dismissedAt == nil }) else { return false }
         let saved = update("以后不再提这个话题", showToast: false) { ButlerCards.mute(id, in: &$0, now: Dates.now) }
-        if saved { toast = "以后不提这类了" }
+        if saved { navigation.toast = "以后不提这类了" }
         return saved
     }
     @discardableResult func cardFeedback(_ value: CardFeedback, id: UUID) -> Bool {
-        guard let card = current.cards.first(where: { $0.id == id && $0.dismissedAt == nil && $0.feedback == nil }) else { return false }
+        guard let card = ledger.current.cards.first(where: { $0.id == id && $0.dismissedAt == nil && $0.feedback == nil }) else { return false }
         let answer = value == .worth ? (card.evidence.count > 1 ? "都值得" : "值得") : "有点后悔"
         let saved = update("记下你点过的提醒", showToast: false) { ButlerCards.feedback(value, cardID: id, in: &$0, now: Dates.now) }
-        if saved { toast = "记下了：" + answer }
+        if saved { navigation.toast = "记下了：" + answer }
         return saved
     }
     @discardableResult func answerWishFollowUp(_ wishID: UUID, choice: FollowUpChoice, text: String) -> Bool {
         let saved = update("记下一个月的感受", showToast: false) {
             try Wishlist.answerFollowUp(wishID, choice: choice, text: text, in: &$0, now: Dates.now)
         }
-        if saved { toast = "记下了：" + choice.rawValue }
+        if saved { navigation.toast = "记下了：" + choice.rawValue }
         return saved
     }
     @discardableResult func dismissWishFollowUp(_ wishID: UUID, mute: Bool = false) -> Bool {
         let key = "follow:\(wishID)"
-        if let card = current.cards.first(where: { $0.dedupeKey == key }) {
+        if let card = ledger.current.cards.first(where: { $0.dedupeKey == key }) {
             return mute ? muteCard(card.id) : dismissCard(card.id)
         }
         // A due wish may be opened before the normal reminder refresh finishes.
@@ -738,7 +738,7 @@ private struct FeatureCloudTransport: ChatTransport {
             if mute { ButlerCards.mute(ledger.cards[i].id, in: &ledger, now: Dates.now) }
             else { ledger.cards[i].dismissedAt = Dates.now }
         }
-        if saved { toast = mute ? "以后不提这类了" : "收起了" }
+        if saved { navigation.toast = mute ? "以后不提这类了" : "收起了" }
         return saved
     }
 }

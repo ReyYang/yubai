@@ -23,95 +23,6 @@ struct AskMessage: Identifiable {
     let kind: Kind
 }
 
-@MainActor @Observable final class AskController {
-    private(set) var messages: [AskMessage] = []
-    private(set) var busy = false
-    private(set) var runningLabel = ""
-    /// The last request failed; the header shows 「AI 未连接」 until one succeeds.
-    private(set) var failed = false
-    var draft = ""
-    @ObservationIgnored private var session = AskYubaiSession()
-    @ObservationIgnored private var day = Dates.day(Dates.now)
-    @ObservationIgnored private var ledgerID: UUID?
-    @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored let connectivity = AskConnectivity()
-
-    func expireIfNeeded(ledgerID current: UUID) {
-        if day != Dates.day(Dates.now) || (ledgerID != nil && ledgerID != current) { reset() }
-        ledgerID = current
-    }
-
-    func reset() {
-        cancel(); messages = []; session = AskYubaiSession(); day = Dates.day(Dates.now); failed = false; draft = ""
-    }
-
-    func cancel() { task?.cancel(); task = nil; busy = false }
-
-    /// Fixture boards only.
-    func seed(_ messages: [AskMessage], failed: Bool = false, busy: Bool = false, label: String = "") {
-        self.messages = messages; self.failed = failed; self.busy = busy; runningLabel = label
-    }
-
-    func available(_ store: AppStore, feature: AIFeature = .answers) -> Bool {
-        store.aiAvailability(for: feature) == .available && connectivity.connected && !failed
-            && IntelligenceRuntime.cloud.unavailableModel == nil
-    }
-
-    func send(_ raw: String, store: AppStore) {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !busy, !store.locked, !text.isEmpty else { return }
-        expireIfNeeded(ledgerID: store.current.id)
-        let ledger = store.current, now = store.financialNow
-        let feature = AIFeature.answers
-        draft = ""
-        messages.append(AskMessage(kind: .user(text)))
-        store.recordQuestion(text)
-        let days = HomeDisplay.daysLeft(Finance.spendableBreakdown(ledger, now: now))
-        func answerLocally() {
-            let answer = AskLocal.answer(text, in: ledger, daysLeft: days, now: now)
-            if case .purchase = answer { messages.append(AskMessage(kind: .local(answer, needsAI: true))) }
-            else { messages.append(AskMessage(kind: .local(answer, needsAI: false))) }
-        }
-        failed = false
-        guard available(store, feature: feature), let transport = store.assistantTransport(for: ledger, feature: feature) else {
-            answerLocally(); return
-        }
-        let question = text
-        busy = true; runningLabel = AskLocal.runningLabel(question, in: ledger, now: now)
-        let session = session, tone = store.preferences.tone
-        task = Task { @MainActor in
-            defer { busy = false }
-            do {
-                let reply = try await session.ask(question, ledger: ledger, transport: transport, tone: tone)
-                try Task.checkCancellation()
-                // The ledger, the lock and the AI switch must be what they were when the question left.
-                guard store.current == ledger, !store.locked, available(store, feature: feature) else {
-                    draft = text; self.session = AskYubaiSession(); return
-                }
-                let considered = reply.purchaseJudgment.flatMap { purchase in
-                    reply.purchaseVerdict != nil && Finance.bigPurchase(ledger, amount: purchase.amount, now: now) != nil ? purchase : nil
-                }
-                if !reply.rememberedNotes.isEmpty || !reply.updatedNotes.isEmpty || !reply.usedMemoryIDs.isEmpty || !reply.proposedChangeSets.isEmpty || considered != nil {
-                    guard store.update("记下问答", recordUndo: false, entryMotion: false, showToast: false, { ledger in
-                        try Memory.apply(reply, to: &ledger)
-                        ledger.pendingChanges.append(contentsOf: reply.proposedChangeSets)
-                        if let purchase = considered, let verdict = reply.purchaseVerdict {
-                            try Wishlist.keepConsidered(fromVerdict: verdict, title: purchase.title, amount: purchase.amount,
-                                                        category: purchase.category, subcategory: purchase.subcategory, in: &ledger, now: now)
-                        }
-                    }) else { draft = text; self.session = AskYubaiSession(); return }
-                }
-                messages.append(AskMessage(kind: .reply(reply, question: text)))
-            } catch is CancellationError {
-                if !Task.isCancelled { draft = text; self.session = AskYubaiSession() }
-            } catch {
-                failed = true
-                answerLocally()
-            }
-        }
-    }
-}
-
 /// 问余白: a self-drawn sheet over the page, top at 62, swipe or scrim to close.
 struct AskSheetOverlay: View {
     let request: AskRequest
@@ -168,13 +79,13 @@ private struct AskSheetContent: View {
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
         .onAppear {
             store.ask.connectivity.start(); IntelligenceRuntime.cloud.refresh()
-            store.ask.expireIfNeeded(ledgerID: store.current.id)
+            store.ask.expireIfNeeded(ledgerID: store.ledger.current.id)
             if !request.text.isEmpty {
                 if request.send { store.ask.send(request.text, store: store) } else { store.ask.draft = request.text }
             }
         }
         .onDisappear { store.ask.connectivity.stop() }
-        .onChange(of: store.locked) { _, locked in if locked { store.ask.cancel(); closeNow() } }
+        .onChange(of: store.ledger.locked) { _, locked in if locked { store.ask.cancel(); closeNow() } }
     }
 
     private var header: some View {
@@ -198,7 +109,7 @@ private struct AskSheetContent: View {
 
     private func openSettings() {
         closeNow()
-        store.tabRouteRequest = .aiSettings
+        store.navigation.tabRouteRequest = .aiSettings
     }
 }
 
@@ -242,7 +153,7 @@ private struct AskMessageView: View {
     var body: some View {
         switch message.kind {
         case let .user(text):
-            AskUserBubble(text: store.preferences.hideAmounts ? "金额已隐藏" : text)
+            AskUserBubble(text: store.ledger.preferences.hideAmounts ? "金额已隐藏" : text)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         case let .reply(reply, question):
             AskReplyView(messageID: message.id, reply: reply, question: question, latest: latest, onSend: onSend)
@@ -288,7 +199,7 @@ private struct AskReplyView: View {
         if let questions = reply.purchaseQuestions, !questions.isEmpty {
             AskFollowUp(questions: questions, active: latest && !store.ask.busy, onSend: onSend)
         } else if reply.purchaseVerdict == nil && reply.proposedChangeSets.isEmpty && !reply.text.isEmpty {
-            AskAnswerCard(text: store.preferences.hideAmounts ? "金额已隐藏" : reply.text, unverified: reply.unverifiedAmounts)
+            AskAnswerCard(text: store.ledger.preferences.hideAmounts ? "金额已隐藏" : reply.text, unverified: reply.unverifiedAmounts)
         }
     }
 }
@@ -316,8 +227,8 @@ private struct AskPurchaseVerdict: View {
     @State private var reminded = false
 
     var body: some View {
-        let ledger = store.current, now = store.financialNow
-        let hide = store.preferences.hideAmounts
+        let ledger = store.ledger.current, now = store.ledger.financialNow
+        let hide = store.ledger.preferences.hideAmounts
         let card = AskPurchaseCard.make(ledger: ledger, title: judgment.title, amount: judgment.amount, category: judgment.category,
                                         subcategory: judgment.subcategory, verdict: verdict.verdict,
                                         daysLeft: HomeDisplay.daysLeft(Finance.spendableBreakdown(ledger, now: now)), now: now)
@@ -396,12 +307,12 @@ private struct AskApprovalView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        let pending = store.current.pendingChanges.contains { $0.id == change.id }
+        let pending = store.ledger.current.pendingChanges.contains { $0.id == change.id }
         if pending {
-            let card = YubaiCore.AskApproval.make(change, ledger: store.current, now: store.financialNow)
-            let line = AskDisplay.change(card.change, hidden: store.preferences.hideAmounts, currency: true)
-            AskApprovalCard(title: store.preferences.hideAmounts ? "余白的建议" : card.title, change: card.change.deferredTo == nil ? (line.label, line.from, line.to, card.change.better) : nil,
-                            facts: store.preferences.hideAmounts ? [] : card.facts, action: card.action,
+            let card = YubaiCore.AskApproval.make(change, ledger: store.ledger.current, now: store.ledger.financialNow)
+            let line = AskDisplay.change(card.change, hidden: store.ledger.preferences.hideAmounts, currency: true)
+            AskApprovalCard(title: store.ledger.preferences.hideAmounts ? "余白的建议" : card.title, change: card.change.deferredTo == nil ? (line.label, line.from, line.to, card.change.better) : nil,
+                            facts: store.ledger.preferences.hideAmounts ? [] : card.facts, action: card.action,
                             onEdit: { if let id = card.editEntryID { store.requestCaptureSheet(.editEntry(id)) } },
                             onConfirm: { confirm(card) })
         } else {
@@ -412,7 +323,7 @@ private struct AskApprovalView: View {
     private func confirm(_ card: YubaiCore.AskApproval) {
         // The generic entry toast would read 已记下 1 笔; this change is an offset.
         if store.apply(change.confirmingAmounts(), label: "问余白修改", silently: true) {
-            store.toast = card.action == "确认" ? "已改好" : card.action.replacingOccurrences(of: "确认", with: "已")
+            store.navigation.toast = card.action == "确认" ? "已改好" : card.action.replacingOccurrences(of: "确认", with: "已")
         }
     }
 }
@@ -439,12 +350,12 @@ private struct AskBatchCard: View {
     }
 
     var body: some View {
-        let pending = store.current.pendingChanges.contains { $0.id == change.id }
+        let pending = store.ledger.current.pendingChanges.contains { $0.id == change.id }
         if pending {
-            let ledger = store.current, hide = store.preferences.hideAmounts
+            let ledger = store.ledger.current, hide = store.ledger.preferences.hideAmounts
             let rows = drafts
             let selected = checked ?? AskBatch.initiallyChecked(drafts, in: ledger)
-            let total = AskBatch.total(rows, checked: selected, in: ledger, now: store.financialNow)
+            let total = AskBatch.total(rows, checked: selected, in: ledger, now: store.ledger.financialNow)
             let line = AskDisplay.change(total, hidden: hide, currency: true)
             VStack(alignment: .leading, spacing: .zero) {
                 VStack(spacing: .zero) {
@@ -505,7 +416,7 @@ private struct AskLocalCard: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        let hide = store.preferences.hideAmounts
+        let hide = store.ledger.preferences.hideAmounts
         switch answer {
         case .budget(let budget):
             let warning = budget.fraction >= DSInteraction.warningFraction

@@ -61,33 +61,33 @@ struct SyncChoice {
 }
 
 extension AppStore {
-    private var locationKey: String { "ledgerLocation:" + localRepository.directory.path }
+    private var locationKey: String { "ledgerLocation:" + sync.localRepository.directory.path }
     func eraseLocalStorageAndResetLocation() async throws {
         await flushPersistence()
-        let previous = ledgerLocation
+        let previous = sync.ledgerLocation
         // storageBusy holds edits and cloud tasks while the worker erases local files.
-        ledgerLocation = .local
-        let repository = localRepository
-        do { try await ledgerWriter.submit(invalidatingOnFailure: false) { try repository.eraseAllLocalData() }.value; persistenceEpoch &+= 1 }
-        catch { ledgerLocation = previous; throw error }
+        sync.ledgerLocation = .local
+        let repository = sync.localRepository
+        do { try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try repository.eraseAllLocalData() }.value; ledger.persistenceEpoch &+= 1 }
+        catch { sync.ledgerLocation = previous; throw error }
         UserDefaults.standard.set(LedgerLocation.local.rawValue, forKey: locationKey)
-        pendingUpload = nil; syncChoice = nil; syncStatus = nil
-        syncRefreshRequested = false; syncAvailabilityNeedsRefresh = false
-        syncMonitor = nil
-        locations = LedgerLocations(local: localRepository, cloudDirectory: nil)
+        sync.pendingUpload = nil; sync.syncChoice = nil; sync.syncStatus = nil
+        sync.syncRefreshRequested = false; sync.syncAvailabilityNeedsRefresh = false
+        sync.syncMonitor = nil
+        sync.locations = LedgerLocations(local: sync.localRepository, cloudDirectory: nil)
     }
     func canEditLedger(allowLockedCapture: Bool = false) -> Bool {
-        guard !loadingLedger, !storageBusy, !recoveringWriteFailure else { return false }
-        guard !locked || allowLockedCapture else { error = "请先解锁账本。"; return false }
-        guard syncChoice == nil, !switchingLedgerLocation, !choosingSyncVersion else { error = "请先完成账本位置或同步版本的选择。"; return false }
+        guard !ledger.loadingLedger, !ledger.storageBusy, !ledger.recoveringWriteFailure else { return false }
+        guard !ledger.locked || allowLockedCapture else { navigation.error = "请先解锁账本。"; return false }
+        guard sync.syncChoice == nil, !sync.switchingLedgerLocation, !sync.choosingSyncVersion else { navigation.error = "请先完成账本位置或同步版本的选择。"; return false }
         return true
     }
     func persist(_ next: Ledger, reason: String, restoring: Bool = false, preservingRecovery: Bool = true) throws -> Ledger {
         try next.validate()
         if isDesignFixture { return next }
-        let repository = localRepository, location = ledgerLocation
-        let epoch = persistenceEpoch, revision = ledgerRevision &+ 1, id = UUID()
-        let receipt = ledgerWriter.submit {
+        let repository = sync.localRepository, location = sync.ledgerLocation
+        let epoch = ledger.persistenceEpoch, revision = ledger.ledgerRevision &+ 1, id = UUID()
+        let receipt = ledger.ledgerWriter.submit {
             let wasPending = repository.hasPendingSync
             if location == .iCloud { try repository.markPendingSync(true) }
             do {
@@ -98,152 +98,152 @@ extension AppStore {
                 throw error
             }
         }
-        persistenceTasks[id] = Task { @MainActor in
-            defer { persistenceTasks[id] = nil }
+        ledger.persistenceTasks[id] = Task { @MainActor in
+            defer { ledger.persistenceTasks[id] = nil }
             do {
                 let saved = try await receipt.value
-                guard persistenceEpoch == epoch else { return }
+                guard ledger.persistenceEpoch == epoch else { return }
                 // Adopt unloaded attachment locations only for the newest snapshot.
-                let isCurrent = ledgerRevision == revision
+                let isCurrent = ledger.ledgerRevision == revision
                 if isCurrent { adoptPersistedPayloads(saved) }
-                if location == .iCloud, isCurrent, revision >= lastUploadedPersistenceRevision {
-                    lastUploadedPersistenceRevision = revision
-                    pendingUpload = saved; pendingUploadPreservingRecovery = preservingRecovery
-                    pendingUploadRecoveryReason = reason
+                if location == .iCloud, isCurrent, revision >= ledger.lastUploadedPersistenceRevision {
+                    ledger.lastUploadedPersistenceRevision = revision
+                    sync.pendingUpload = saved; sync.pendingUploadPreservingRecovery = preservingRecovery
+                    sync.pendingUploadRecoveryReason = reason
                     Task { await synchronizeLedger() }
                 }
             } catch {
-                guard persistenceEpoch == epoch else { return }
-                persistenceEpoch &+= 1; recoveringWriteFailure = true
+                guard ledger.persistenceEpoch == epoch else { return }
+                ledger.persistenceEpoch &+= 1; ledger.recoveringWriteFailure = true
                 stopOrganizingImports()
-                cancelEntrySaveMotion(); clearUndo(); unsortedUndo = nil; unsortedUndoRestoration = nil; billUndo = nil; toast = nil
-                self.error = error.localizedDescription
-                let reload = ledgerWriter.reset { (try repository.load(), repository.hasPendingSync) }
+                cancelEntrySaveMotion(); ledger.clearUndo(); navigation.unsortedUndo = nil; navigation.unsortedUndoRestoration = nil; navigation.billUndo = nil; navigation.toast = nil
+                self.navigation.error = error.localizedDescription
+                let reload = ledger.ledgerWriter.reset { (try repository.load(), repository.hasPendingSync) }
                 do {
                     let (durable, pending) = try await reload.value
                     adoptSyncedLedger(durable)
-                    if location == .iCloud { pendingUpload = pending ? durable : nil }
-                } catch { loadFailure = error.localizedDescription }
-                recoveringWriteFailure = false
+                    if location == .iCloud { sync.pendingUpload = pending ? durable : nil }
+                } catch { ledger.loadFailure = error.localizedDescription }
+                ledger.recoveringWriteFailure = false
             }
         }
         return next
     }
     func flushPersistence() async {
-        while !persistenceTasks.isEmpty {
-            let tasks = Array(persistenceTasks.values)
+        while !ledger.persistenceTasks.isEmpty {
+            let tasks = Array(ledger.persistenceTasks.values)
             for task in tasks { await task.value }
         }
     }
     private func clearPendingSyncMarker() async {
-        let repository = localRepository
-        _ = try? await ledgerWriter.submit(invalidatingOnFailure: false) { try repository.markPendingSync(false) }.value
+        let repository = sync.localRepository
+        _ = try? await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try repository.markPendingSync(false) }.value
     }
     func configureSync() async {
         await waitForLedger()
         await flushPersistence()
-        guard syncAllowed, !storageBusy, loadFailure == nil else { return }
-        guard !syncBusy, !checkingCloudAvailability else { syncAvailabilityNeedsRefresh = true; return }
-        checkingCloudAvailability = true; syncAvailabilityNeedsRefresh = false
+        guard sync.syncAllowed, !ledger.storageBusy, ledger.loadFailure == nil else { return }
+        guard !sync.syncBusy, !sync.checkingCloudAvailability else { sync.syncAvailabilityNeedsRefresh = true; return }
+        sync.checkingCloudAvailability = true; sync.syncAvailabilityNeedsRefresh = false
         defer {
-            checkingCloudAvailability = false
-            if syncAvailabilityNeedsRefresh, !syncBusy { Task { await configureSync() } }
+            sync.checkingCloudAvailability = false
+            if sync.syncAvailabilityNeedsRefresh, !sync.syncBusy { Task { await configureSync() } }
         }
         let directory = await CloudLedgerMonitor.availableDirectory()
-        guard !syncBusy, !storageBusy else { syncAvailabilityNeedsRefresh = true; return }
+        guard !sync.syncBusy, !ledger.storageBusy else { sync.syncAvailabilityNeedsRefresh = true; return }
         guard let directory else {
             // The latest accepted/upload-pending ledger already lives in Application Support.
-            if ledgerLocation == .iCloud { syncStatus = "iCloud 不可用，继续使用本机账本。" }
-            ledgerLocation = .local; pendingUpload = nil; syncChoice = nil
-            if case .syncVersions? = sheet { sheet = nil }
+            if sync.ledgerLocation == .iCloud { sync.syncStatus = "iCloud 不可用，继续使用本机账本。" }
+            sync.ledgerLocation = .local; sync.pendingUpload = nil; sync.syncChoice = nil
+            if case .syncVersions? = navigation.sheet { navigation.sheet = nil }
             UserDefaults.standard.set(LedgerLocation.local.rawValue, forKey: locationKey)
-            locations = LedgerLocations(local: localRepository, cloudDirectory: nil); syncMonitor = nil
+            sync.locations = LedgerLocations(local: sync.localRepository, cloudDirectory: nil); sync.syncMonitor = nil
             await clearPendingSyncMarker()
             return
         }
-        guard syncChoice == nil else { return }
-        if locations.cloud?.directory != directory {
-            locations = LedgerLocations(local: localRepository, cloudDirectory: directory, ubiquitous: true)
-            syncMonitor = CloudLedgerMonitor(directory: directory, changed: { [weak self] files in
-                self?.locations.cloud?.updateDiscoveredFiles(files)
+        guard sync.syncChoice == nil else { return }
+        if sync.locations.cloud?.directory != directory {
+            sync.locations = LedgerLocations(local: sync.localRepository, cloudDirectory: directory, ubiquitous: true)
+            sync.syncMonitor = CloudLedgerMonitor(directory: directory, changed: { [weak self] files in
+                self?.sync.locations.cloud?.updateDiscoveredFiles(files)
                 Task { await self?.synchronizeLedger() }
             }, identityChanged: { [weak self] in
                 Task { await self?.configureSync() }
             })
         }
         if UserDefaults.standard.string(forKey: locationKey) == LedgerLocation.iCloud.rawValue {
-            ledgerLocation = .iCloud
-            let repository = localRepository
-            let pending = (try? await ledgerWriter.submit(invalidatingOnFailure: false) { repository.hasPendingSync }.value) ?? false
-            if pending { pendingUpload = current; pendingUploadPreservingRecovery = true; pendingUploadRecoveryReason = "修改" }
+            sync.ledgerLocation = .iCloud
+            let repository = sync.localRepository
+            let pending = (try? await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { repository.hasPendingSync }.value) ?? false
+            if pending { sync.pendingUpload = ledger.current; sync.pendingUploadPreservingRecovery = true; sync.pendingUploadRecoveryReason = "修改" }
             await synchronizeLedger()
         }
     }
     func switchLedgerLocation(to target: LedgerLocation) async {
-        guard canEditLedger(), !syncBusy, target != ledgerLocation else { return }
-        guard pendingUpload == nil || target == .local else { error = "本机修改还未同步，请重试同步或选择冲突版本后再切换。"; return }
+        guard canEditLedger(), !sync.syncBusy, target != sync.ledgerLocation else { return }
+        guard sync.pendingUpload == nil || target == .local else { navigation.error = "本机修改还未同步，请重试同步或选择冲突版本后再切换。"; return }
         await flushPersistence()
-        let locations = locations; var before = current
+        let locations = sync.locations; var before = ledger.current
         if target == .iCloud { before.preferences.lockEnabled = false }
-        switchingLedgerLocation = true
-        defer { switchingLedgerLocation = false; finishSyncOperation() }
-        syncBusy = true; syncStatus = target == .iCloud ? "正在从 iCloud 读取…" : "正在保存到本机…"
+        sync.switchingLedgerLocation = true
+        defer { sync.switchingLedgerLocation = false; finishSyncOperation() }
+        sync.syncBusy = true; sync.syncStatus = target == .iCloud ? "正在从 iCloud 读取…" : "正在保存到本机…"
         do {
-            if target == .iCloud { try await syncMonitor?.waitForDiscovery() }
+            if target == .iCloud { try await sync.syncMonitor?.waitForDiscovery() }
             let change = try await Task.detached { try locations.previewSwitch(to: target, current: before) }.value
-            syncBusy = false
+            sync.syncBusy = false
             let choice = SyncChoice(versions: change.versions, source: change.source, target: target, switching: true)
             if change.needsChoice { presentSyncChoice(choice) }
             else { await chooseSyncVersion(choice, id: change.versions[0].id) }
-        } catch { syncBusy = false; syncStatus = error.localizedDescription; self.error = error.localizedDescription }
+        } catch { sync.syncBusy = false; sync.syncStatus = error.localizedDescription; self.navigation.error = error.localizedDescription }
     }
     private func presentSyncChoice(_ choice: SyncChoice) {
-        syncChoice = choice; syncStatus = "两份账本都已保留，请选择继续使用哪一份。"
-        if !locked, sheet == nil { sheet = .syncVersions }
+        sync.syncChoice = choice; sync.syncStatus = "两份账本都已保留，请选择继续使用哪一份。"
+        if !ledger.locked, navigation.sheet == nil { navigation.sheet = .syncVersions }
     }
     func cancelSyncLocationChoice() {
-        guard syncChoice?.switching == true, !syncBusy else { return }
-        syncChoice = nil; sheet = nil; syncStatus = "已保留当前账本位置。"
+        guard sync.syncChoice?.switching == true, !sync.syncBusy else { return }
+        sync.syncChoice = nil; navigation.sheet = nil; sync.syncStatus = "已保留当前账本位置。"
     }
     func chooseSyncVersion(_ choice: SyncChoice, id: String) async {
-        guard !locked, !syncBusy else { return }
+        guard !ledger.locked, !sync.syncBusy else { return }
         let destination: LedgerRepository
-        do { destination = try locations.repository(for: choice.target) }
-        catch { self.error = error.localizedDescription; return }
-        choosingSyncVersion = true
+        do { destination = try sync.locations.repository(for: choice.target) }
+        catch { self.navigation.error = error.localizedDescription; return }
+        sync.choosingSyncVersion = true
         await flushPersistence()
-        defer { choosingSyncVersion = false; finishSyncOperation() }
-        syncBusy = true; syncStatus = "正在保存所选账本…"
+        defer { sync.choosingSyncVersion = false; finishSyncOperation() }
+        sync.syncBusy = true; sync.syncStatus = "正在保存所选账本…"
         do {
             var selected = try await Task.detached {
                 try destination.resolve(choice.versions, choosing: id, source: choice.source,
                                         reason: choice.switching ? "切换存储时的另一版本" : "同步冲突时的另一版本",
                                         prepare: { LedgerMemoryMerge.merge(chosen: $0, others: choice.versions.filter { $0.id != id }.map(\.ledger)) })
             }.value
-            selected.preferences.lockEnabled = current.preferences.lockEnabled
+            selected.preferences.lockEnabled = ledger.current.preferences.lockEnabled
             if choice.target == .iCloud {
-                let mirror = localRepository, chosen = selected
-                selected = try await ledgerWriter.submit(invalidatingOnFailure: false) { try mirror.restoreBackup(chosen) }.value
+                let mirror = sync.localRepository, chosen = selected
+                selected = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try mirror.restoreBackup(chosen) }.value
             }
             adoptSyncedLedger(selected)
             resetRootNavigation()
-            ledgerLocation = choice.target; syncChoice = nil; pendingUpload = nil
+            sync.ledgerLocation = choice.target; sync.syncChoice = nil; sync.pendingUpload = nil
             UserDefaults.standard.set(choice.target.rawValue, forKey: locationKey)
             await clearPendingSyncMarker()
-            sheet = nil; syncStatus = "已使用所选账本，另一版本在本机恢复历史中。"; syncBusy = false
+            navigation.sheet = nil; sync.syncStatus = "已使用所选账本，另一版本在本机恢复历史中。"; sync.syncBusy = false
         } catch LedgerSyncError.changed {
-            syncBusy = false; syncChoice = nil
-            self.error = "账本又有更新，请查看最新版本后重新选择。"
+            sync.syncBusy = false; sync.syncChoice = nil
+            self.navigation.error = "账本又有更新，请查看最新版本后重新选择。"
             if choice.switching { Task { await switchLedgerLocation(to: choice.target) } }
             else { Task { await synchronizeLedger() } }
-        } catch { syncBusy = false; syncStatus = error.localizedDescription; self.error = error.localizedDescription }
+        } catch { sync.syncBusy = false; sync.syncStatus = error.localizedDescription; self.navigation.error = error.localizedDescription }
     }
     private func finishSyncOperation() {
-        syncBusy = false
-        if syncAvailabilityNeedsRefresh {
-            if !checkingCloudAvailability { Task { await configureSync() } }
-        } else if syncRefreshRequested, syncChoice == nil {
-            syncRefreshRequested = false
+        sync.syncBusy = false
+        if sync.syncAvailabilityNeedsRefresh {
+            if !sync.checkingCloudAvailability { Task { await configureSync() } }
+        } else if sync.syncRefreshRequested, sync.syncChoice == nil {
+            sync.syncRefreshRequested = false
             Task { await synchronizeLedger() }
         }
     }
@@ -252,18 +252,18 @@ extension AppStore {
     }
     func synchronizeLedger() async {
         await flushPersistence()
-        guard !storageBusy, ledgerLocation == .iCloud, syncChoice == nil, !locked, let repository = locations.cloud else { return }
-        guard !syncBusy else { syncRefreshRequested = true; return }
-        syncRefreshRequested = false
-        syncBusy = true
+        guard !ledger.storageBusy, sync.ledgerLocation == .iCloud, sync.syncChoice == nil, !ledger.locked, let repository = sync.locations.cloud else { return }
+        guard !sync.syncBusy else { sync.syncRefreshRequested = true; return }
+        sync.syncRefreshRequested = false
+        sync.syncBusy = true
         defer { finishSyncOperation() }
-        syncStatus = "正在从 iCloud 读取…"
-        let submitted = pendingUpload; let before = current
-        let preservingRecovery = pendingUploadPreservingRecovery
-        let recoveryReason = pendingUploadRecoveryReason
+        sync.syncStatus = "正在从 iCloud 读取…"
+        let submitted = sync.pendingUpload; let before = ledger.current
+        let preservingRecovery = sync.pendingUploadPreservingRecovery
+        let recoveryReason = sync.pendingUploadRecoveryReason
         let source = FileLedgerVersionSource(repository: repository)
         do {
-            try await syncMonitor?.waitForDiscovery()
+            try await sync.syncMonitor?.waitForDiscovery()
             let result = try await Task.detached { () throws -> SyncResult in
                 if let submitted {
                     var shared = submitted; shared.preferences.lockEnabled = false
@@ -278,38 +278,38 @@ extension AppStore {
             }.value
             switch result {
             case .uploaded(let uploaded):
-                if pendingUpload == uploaded, persistenceTasks.isEmpty { pendingUpload = nil; await clearPendingSyncMarker() }
-                syncStatus = pendingUpload == nil ? "已保存到 iCloud。" : "本机修改等待上传…"
+                if sync.pendingUpload == uploaded, ledger.persistenceTasks.isEmpty { sync.pendingUpload = nil; await clearPendingSyncMarker() }
+                sync.syncStatus = sync.pendingUpload == nil ? "已保存到 iCloud。" : "本机修改等待上传…"
             case .loaded(var remote):
-                remote.preferences.lockEnabled = current.preferences.lockEnabled
-                if pendingUpload != nil || current != before {
+                remote.preferences.lockEnabled = ledger.current.preferences.lockEnabled
+                if sync.pendingUpload != nil || ledger.current != before {
                     var versions = try await Task.detached { try source.versions() }.value
-                    var shared = current; shared.preferences.lockEnabled = false
+                    var shared = ledger.current; shared.preferences.lockEnabled = false
                     versions.insert(LedgerVersion(id: "device", ledger: shared, deviceName: "这台设备（尚未同步）"), at: 0)
                     presentSyncChoice(SyncChoice(versions: versions, source: source, target: .iCloud, switching: false))
-                } else if remote != current {
-                    let mirror = localRepository, revision = ledgerRevision, incoming = remote
-                    let write = ledgerWriter.submit(invalidatingOnFailure: false) { try mirror.save(incoming, reason: "接收同步前", requiringUnchanged: true) }
+                } else if remote != ledger.current {
+                    let mirror = sync.localRepository, revision = ledger.ledgerRevision, incoming = remote
+                    let write = ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try mirror.save(incoming, reason: "接收同步前", requiringUnchanged: true) }
                     remote = try await write.value
-                    if ledgerRevision != revision {
+                    if ledger.ledgerRevision != revision {
                         var versions = try await Task.detached { try source.versions() }.value
-                        var shared = current; shared.preferences.lockEnabled = false
+                        var shared = ledger.current; shared.preferences.lockEnabled = false
                         versions.insert(LedgerVersion(id: "device", ledger: shared, deviceName: "这台设备（尚未同步）"), at: 0)
                         presentSyncChoice(SyncChoice(versions: versions, source: source, target: .iCloud, switching: false))
                         return
                     }
-                    adoptSyncedLedger(remote); syncStatus = "已读取 iCloud 账本。"
-                } else { syncStatus = "已读取 iCloud 账本。" }
+                    adoptSyncedLedger(remote); sync.syncStatus = "已读取 iCloud 账本。"
+                } else { sync.syncStatus = "已读取 iCloud 账本。" }
             case .conflict(var versions):
-                if var pending = pendingUpload { pending.preferences.lockEnabled = false; versions.insert(LedgerVersion(id: "device", ledger: pending, deviceName: "这台设备（尚未同步）"), at: 0) }
+                if var pending = sync.pendingUpload { pending.preferences.lockEnabled = false; versions.insert(LedgerVersion(id: "device", ledger: pending, deviceName: "这台设备（尚未同步）"), at: 0) }
                 presentSyncChoice(SyncChoice(versions: versions, source: source, target: .iCloud, switching: false))
             }
-            if pendingUpload != nil, syncChoice == nil { syncRefreshRequested = true }
+            if sync.pendingUpload != nil, sync.syncChoice == nil { sync.syncRefreshRequested = true }
         } catch LedgerSyncError.changed {
-            syncRefreshRequested = true
+            sync.syncRefreshRequested = true
         } catch {
-            syncStatus = error.localizedDescription
-            if await CloudLedgerMonitor.availableDirectory() == nil { syncAvailabilityNeedsRefresh = true }
+            sync.syncStatus = error.localizedDescription
+            if await CloudLedgerMonitor.availableDirectory() == nil { sync.syncAvailabilityNeedsRefresh = true }
             // Pending edits and their marker remain local across launch/retry.
         }
     }

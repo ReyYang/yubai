@@ -6,7 +6,7 @@ struct MemoryView: View {
     @Environment(AppStore.self) private var store
     @State private var editing: MemoryNote?
     private var notes: [MemoryNote] {
-        store.current.memories.sorted { $0.updatedAt == $1.updatedAt ? $0.id.uuidString < $1.id.uuidString : $0.updatedAt > $1.updatedAt }
+        store.ledger.current.memories.sorted { $0.updatedAt == $1.updatedAt ? $0.id.uuidString < $1.id.uuidString : $0.updatedAt > $1.updatedAt }
     }
     var body: some View {
         Page(topPadding: YubaiSpace.space8, identifier: "memoriesPage") {
@@ -16,7 +16,7 @@ struct MemoryView: View {
                 NativeCardRows(notes) { note in
                     NavigationLink { MemoryEditor(note: note) } label: {
                         VStack(alignment: .leading, spacing: YubaiSpace.space4) {
-                            Text(store.preferences.hideAmounts ? "金额已隐藏" : note.text).yubaiFont(YubaiFont.row)
+                            Text(store.ledger.preferences.hideAmounts ? "金额已隐藏" : note.text).yubaiFont(YubaiFont.row)
                             Text(metadata(note)).yubaiFont(YubaiFont.meta).foregroundStyle(YubaiColor.labelSecondary)
                         }.padding(.vertical, YubaiSpace.space8).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.hidesListDisclosure().accessibilityIdentifier("memory_" + note.id.uuidString)
@@ -26,7 +26,7 @@ struct MemoryView: View {
                         }
                 }
             }
-        }.amountPrivacy(store.preferences.hideAmounts).navigationTitle("余白记得的").yubaiNavigation()
+        }.amountPrivacy(store.ledger.preferences.hideAmounts).navigationTitle("余白记得的").yubaiNavigation()
             .sheet(item: $editing) { note in
                 NavigationStack { MemoryEditor(note: note) }.environment(store).appErrors().yubaiSheetBackground()
             }

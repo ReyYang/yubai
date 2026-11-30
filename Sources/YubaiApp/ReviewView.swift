@@ -7,11 +7,11 @@ struct ReviewView: View {
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("reviewBody")
-        let selection = store.overviewPeriod
-        let snapshot = OverviewAnalytics.review(in: store.current, selection: selection, now: store.financialNow)
-        let hidden = store.preferences.hideAmounts
+        let selection = store.overview.period
+        let snapshot = OverviewAnalytics.review(in: store.ledger.current, selection: selection, now: store.ledger.financialNow)
+        let hidden = store.ledger.preferences.hideAmounts
         VStack(alignment: .leading, spacing: .zero) {
-            Button { store.reviewPeriodSheet = selection } label: {
+            Button { store.overview.reviewPeriodSheet = selection } label: {
                 HStack(alignment: .firstTextBaseline, spacing: OverviewSpec.inlineGap) {
                     Text(OverviewPeriodChoice(selection).title).dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink)
                     Text(OverviewDisplay.range(snapshot.window.displayedRange)).dsText(DS.Font.tSub)
@@ -28,13 +28,13 @@ struct ReviewView: View {
             // Spec-Issues 9: unsorted bills make any 多花 unreliable, so the card asks for them first.
             if let unsorted = snapshot.unsorted {
                 ReviewUnsortedCard(count: unsorted.count, share: hidden || snapshot.spent <= 0 ? nil : min(1, Double(unsorted.amount) / Double(snapshot.spent))) {
-                    store.tabRouteRequest = .triage(snapshot.unsortedEntryIDs)
+                    store.navigation.tabRouteRequest = .triage(snapshot.unsortedEntryIDs)
                 }.padding(.top, DS.Space.s20)
             } else if let anomaly = snapshot.anomaly {
                 DSAlertCard(title: anomaly.category + "多花了 " + OverviewDisplay.money(anomaly.amount - anomaly.previous, hidden: hidden),
                             subtitle: OverviewDisplay.money(anomaly.amount, hidden: hidden)
                             + " · 近 \(snapshot.anomalyBaselineCycles) 期同期平均 " + OverviewDisplay.money(anomaly.previous, hidden: hidden)) {
-                    store.tabRouteRequest = .anomaly(category: anomaly.category, selection: store.overviewPeriod)
+                    store.navigation.tabRouteRequest = .anomaly(category: anomaly.category, selection: store.overview.period)
                 }.accessibilityIdentifier("overviewAnomaly").padding(.top, DS.Space.s20)
             }
             if !snapshot.slices.isEmpty {
@@ -82,7 +82,7 @@ struct ReviewView: View {
     }
 
     private func open(_ slice: OverviewCategorySlice) {
-        store.tabRouteRequest = .whereCategory(title: slice.category, categories: slice.categories, isOther: slice.isOther, selection: store.overviewPeriod)
+        store.navigation.tabRouteRequest = .whereCategory(title: slice.category, categories: slice.categories, isOther: slice.isOther, selection: store.overview.period)
     }
 }
 

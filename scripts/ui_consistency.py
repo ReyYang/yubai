@@ -374,7 +374,8 @@ def main():
         if generated.stderr:
             errors.append(generated.stderr.strip())
     module_files = sorted((ROOT / 'Sources' / DS_MODULE).rglob('*.swift'))
-    for path in sorted((ROOT / 'Sources/YubaiApp').glob('*.swift')):
+    app_files = sorted((ROOT / 'Sources/YubaiApp').rglob('*.swift'))
+    for path in app_files:
         errors.extend(violations(path.name, path.read_text()))
     for path in module_files:
         errors.extend(violations(str(path.relative_to(ROOT / 'Sources')), path.read_text()))
@@ -382,7 +383,7 @@ def main():
     # dependency output is not maintained source; App files were checked above.
     for path in sorted(ROOT.rglob('*.swift')):
         relative = path.relative_to(ROOT)
-        if path.parent == ROOT / 'Sources/YubaiApp' or path in module_files or {'.git', '.build', '.swiftpm', 'DerivedData'}.intersection(relative.parts):
+        if path in app_files or path in module_files or {'.git', '.build', '.swiftpm', 'DerivedData'}.intersection(relative.parts):
             continue
         code, _ = masks(path.read_text())
         errors.extend(design_token_violations(str(relative), code))
@@ -392,11 +393,11 @@ def main():
             if re.search(r'CashTimeline|PaceChart|LineMark|AreaMark|AnswerChart|ShowChartTool|show_chart|import\s+Charts', code):
                 errors.append(str(path.relative_to(ROOT)) + ': deleted chart reference')
     ds = '\n'.join([p.read_text() for p in module_files] + [(ROOT / 'Sources/YubaiApp' / n).read_text() for n in sorted(SHARED_APP_FILES)])
-    app_source = '\n'.join([p.read_text() for p in module_files] + [p.read_text() for p in (ROOT / 'Sources/YubaiApp').glob('*.swift')])
+    app_source = '\n'.join([p.read_text() for p in module_files] + [p.read_text() for p in app_files])
     for symbol in ('CardTextFieldRow', 'MoneyInputRow', 'Toast', 'ManualSheetHeader', 'HeaderIconButton', 'ConfirmationSheet', 'KeypadSheet', 'AmountKeypad', 'EntryCalendarView', 'EntryDateChip', 'Segmented', 'CategoryChoiceChip', 'EmptyState', 'DestructiveButtonStyle', 'TextLinkStyle', 'RowToggleStyle'):
         if len(re.findall(r'\bstruct ' + symbol + r'\b', ds)) != 1 or len(re.findall(r'\bstruct ' + symbol + r'\b', app_source)) != 1:
             errors.append('Expected one DS definition: ' + symbol)
-    for path in [*module_files, *(ROOT / 'Sources/YubaiApp').glob('*.swift')]:
+    for path in [*module_files, *app_files]:
         code, literals = masks(path.read_text())
         if '我的消费观' in literals and path.name != 'YubaiTabView.swift':
             errors.append(str(path.relative_to(ROOT)) + ': use 消费观 outside the approved 余白 entry')

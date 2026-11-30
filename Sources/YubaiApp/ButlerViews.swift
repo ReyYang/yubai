@@ -29,7 +29,7 @@ struct LetterDetailView: View {
     var body: some View {
         WeeklyReviewView()
             .onAppear {
-                if store.cards.first(where: { $0.id == cardID })?.dismissedAt == nil {
+                if store.ledger.cards.first(where: { $0.id == cardID })?.dismissedAt == nil {
                     store.update("读过周回顾", recordUndo: false) { ledger in
                         if let i = ledger.cards.firstIndex(where: { $0.id == cardID }) { ledger.cards[i].dismissedAt = Dates.now }
                     }

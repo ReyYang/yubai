@@ -13,48 +13,48 @@ struct SettingsView: View {
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("settingsBody")
-        let ledger = store.current, now = store.financialNow
-        let hidden = store.preferences.hideAmounts
+        let ledger = store.ledger.current, now = store.ledger.financialNow
+        let hidden = store.ledger.preferences.hideAmounts
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "设置")
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: SettingsSpec.groupGap) {
                         DSSettingsCard {
-                            link(.cycle, "周期起始日", SettingsDisplay.cycleDay(CycleStart.day(in: ledger, now: now)), brand: true, first: true, id: "settingsCycle") { store.settingsSheet = .cycle }
-                            link(.saveFirst, "先攒", SettingsDisplay.money(store.settingsSummary.savingTarget, hidden: hidden), brand: true, id: "settingsSaving") { store.settingsSheet = .saving }
-                            link(.floor, "底线存款", store.profile.floorAmount.map { SettingsDisplay.money($0, hidden: hidden) } ?? "未设", brand: true, id: "settingsFloor") { store.settingsSheet = .floor }
+                            link(.cycle, "周期起始日", SettingsDisplay.cycleDay(CycleStart.day(in: ledger, now: now)), brand: true, first: true, id: "settingsCycle") { store.navigation.settingsSheet = .cycle }
+                            link(.saveFirst, "先攒", SettingsDisplay.money(store.ledger.settingsSummary.savingTarget, hidden: hidden), brand: true, id: "settingsSaving") { store.navigation.settingsSheet = .saving }
+                            link(.floor, "底线存款", store.ledger.profile.floorAmount.map { SettingsDisplay.money($0, hidden: hidden) } ?? "未设", brand: true, id: "settingsFloor") { store.navigation.settingsSheet = .floor }
                         }
                         DSSettingsCard {
-                            link(.subscription, "固定收支", "每月 " + SettingsDisplay.money(store.settingsSummary.monthlyFixed, hidden: hidden), first: true, id: "settingsRecurring") { store.tabRouteRequest = .recurring }
-                            link(.catAll, "分类", "\(ledger.orderedCategories(income: false).count) 个", id: "openCategories") { store.tabRouteRequest = .categorySettings }
-                            link(.acctDebit, "账户", "\(store.accounts.filter { !$0.archived }.count.formatted()) 个", id: "settingsAccounts") { store.tabRouteRequest = .settingsAccounts }
+                            link(.subscription, "固定收支", "每月 " + SettingsDisplay.money(store.ledger.settingsSummary.monthlyFixed, hidden: hidden), first: true, id: "settingsRecurring") { store.navigation.tabRouteRequest = .recurring }
+                            link(.catAll, "分类", "\(ledger.orderedCategories(income: false).count) 个", id: "openCategories") { store.navigation.tabRouteRequest = .categorySettings }
+                            link(.acctDebit, "账户", "\(store.ledger.accounts.filter { !$0.archived }.count.formatted()) 个", id: "settingsAccounts") { store.navigation.tabRouteRequest = .settingsAccounts }
                         }
                         DSSettingsCard {
-                            link(.bolt, "快速记账", "近 7 天 \(store.quickCaptureStats.recent.formatted()) 笔", brand: true, first: true, id: "openQuickCapture") { store.tabRouteRequest = .quickCapture }
+                            link(.bolt, "快速记账", "近 7 天 \(store.ledger.quickCaptureStats.recent.formatted()) 笔", brand: true, first: true, id: "openQuickCapture") { store.navigation.tabRouteRequest = .quickCapture }
                         }
                         DSSettingsCard {
-                            link(.ai, "余白的 AI", cloudAI ? "DeepSeek" : "未开", first: true, id: "openIntelligencePrivacy") { store.tabRouteRequest = .aiSettings }
-                            link(.memory, "余白记得的", "\(store.settingsSummary.memoryCount.formatted()) 条", id: "openMemories") { store.tabRouteRequest = .memories }
-                            link(.heart, "心愿与回顾", "\(WishesHub.wishCount(in: ledger)) 件心愿", id: "openWishesHub") { store.tabRouteRequest = .wishesHub }
-                            link(.bell, "通知", "\(SettingsDisplay.noticeCount(store.preferences)) 项", id: "openNoticeSettings") { store.tabRouteRequest = .notices }
+                            link(.ai, "余白的 AI", cloudAI ? "DeepSeek" : "未开", first: true, id: "openIntelligencePrivacy") { store.navigation.tabRouteRequest = .aiSettings }
+                            link(.memory, "余白记得的", "\(store.ledger.settingsSummary.memoryCount.formatted()) 条", id: "openMemories") { store.navigation.tabRouteRequest = .memories }
+                            link(.heart, "心愿与回顾", "\(WishesHub.wishCount(in: ledger)) 件心愿", id: "openWishesHub") { store.navigation.tabRouteRequest = .wishesHub }
+                            link(.bell, "通知", "\(SettingsDisplay.noticeCount(store.ledger.preferences)) 项", id: "openNoticeSettings") { store.navigation.tabRouteRequest = .notices }
                         }
                         DSSettingsCard {
-                            DSSettingsRow(icon: .lock, name: unlockName, accessory: .toggle(Binding(get: { store.preferences.lockEnabled }, set: setLock)), separator: false)
+                            DSSettingsRow(icon: .lock, name: unlockName, accessory: .toggle(Binding(get: { store.ledger.preferences.lockEnabled }, set: setLock)), separator: false)
                                 .accessibilityIdentifier("settingsLock")
                             if SettingsDisplay.iCloudAvailable {
-                                DSSettingsRow(icon: .cloud, name: "iCloud 同步", accessory: .toggle(Binding(get: { store.ledgerLocation == .iCloud }, set: { on in
+                                DSSettingsRow(icon: .cloud, name: "iCloud 同步", accessory: .toggle(Binding(get: { store.sync.ledgerLocation == .iCloud }, set: { on in
                                     Task { await store.switchLedgerLocation(to: on ? .iCloud : .local) }
                                 })))
                                 .accessibilityIdentifier("settingsICloud")
                             }
-                            link(.half, "外观", SettingsDisplay.appearance(store.preferences.appearance), id: "settingsAppearance") { store.settingsSheet = .appearance }
+                            link(.half, "外观", SettingsDisplay.appearance(store.ledger.preferences.appearance), id: "settingsAppearance") { store.navigation.settingsSheet = .appearance }
                         }
                         DSSettingsCard {
-                            link(.clock, "备份与恢复", store.preferences.lastBackupAt.map(SettingsDisplay.monthDay) ?? "未备份", first: true, id: "openBackup") { store.tabRouteRequest = .backup }
-                            link(.inbox, "导入记录", store.imports.filter { $0.undoneAt == nil }.map(\.importedAt).max().map(SettingsDisplay.monthDay) ?? "", id: "openImportHistory") { store.tabRouteRequest = .importHistory }
-                            link(.export, "导出账单", "CSV", id: "settingsExport") { store.settingsSheet = .export }
-                            link(.disk, "存储空间", storageSize ?? "", id: "openStorage") { store.tabRouteRequest = .storage }
+                            link(.clock, "备份与恢复", store.ledger.preferences.lastBackupAt.map(SettingsDisplay.monthDay) ?? "未备份", first: true, id: "openBackup") { store.navigation.tabRouteRequest = .backup }
+                            link(.inbox, "导入记录", store.ledger.imports.filter { $0.undoneAt == nil }.map(\.importedAt).max().map(SettingsDisplay.monthDay) ?? "", id: "openImportHistory") { store.navigation.tabRouteRequest = .importHistory }
+                            link(.export, "导出账单", "CSV", id: "settingsExport") { store.navigation.settingsSheet = .export }
+                            link(.disk, "存储空间", storageSize ?? "", id: "openStorage") { store.navigation.tabRouteRequest = .storage }
                         }
                         Text("余白 " + SettingsDisplay.version).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
                             .frame(maxWidth: .infinity).id("settingsEnd")
@@ -69,7 +69,7 @@ struct SettingsView: View {
         .background(DS.Color.bg.ignoresSafeArea())
         .dsEdgeSwipeBack()
         .modifier(SettingsStorageSizeTask(storageSize: $storageSize))
-        .task(id: [store.preferences.cloudAIEnabled, IntelligenceRuntime.cloud.hasKeychainKey]) { cloudAI = await SettingsDisplay.cloudAIAvailable(store) }
+        .task(id: [store.ledger.preferences.cloudAIEnabled, IntelligenceRuntime.cloud.hasKeychainKey]) { cloudAI = await SettingsDisplay.cloudAIAvailable(store) }
         .onAppear { unlockName = SettingsDisplay.unlockName() }
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
@@ -86,13 +86,13 @@ struct SettingsView: View {
     private func setLock(_ enabled: Bool) {
         guard enabled else { store.update("关闭账本锁") { $0.preferences.lockEnabled = false }; return }
         let context = LAContext(); var failure: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &failure) else { store.error = "这台设备没有设置密码。"; return }
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &failure) else { store.navigation.error = "这台设备没有设置密码。"; return }
         Task {
             do {
                 if try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "确认你可以解锁余白账本") {
                     store.update("开启账本锁") { $0.preferences.lockEnabled = true }
                 }
-            } catch { store.error = "没有验证，账本锁没开。" }
+            } catch { store.navigation.error = "没有验证，账本锁没开。" }
         }
     }
 }
@@ -168,7 +168,7 @@ struct SettingsView: View {
 
     /// The cloud model state, read through the router; no request is sent.
     static func cloudAIAvailable(_ store: AppStore) async -> Bool {
-        let preferences = store.preferences
+        let preferences = store.ledger.preferences
         if let fixture = store.settingsFixture {
             let router = ModelRouter.configured(preferences: preferences, feature: .answers,
                                                 keyStore: APIKeyStore(storage: FixtureKeyStorage(key: fixture.apiKey)), environment: [:])
@@ -199,8 +199,8 @@ private struct SettingsStorageSizeTask: ViewModifier {
     @Environment(AppStore.self) private var store
     @Binding var storageSize: String?
     func body(content: Content) -> some View {
-        content.task(id: store.current.updatedAt) {
-            let repository = store.localRepository
+        content.task(id: store.ledger.current.updatedAt) {
+            let repository = store.sync.localRepository
             if let fixture = store.settingsFixture { storageSize = SettingsDisplay.storage(fixture.storageBytes); return }
             do { storageSize = SettingsDisplay.storage(try await Task.detached(priority: .utility) { try repository.storageUsage() }.value.totalBytes) }
             catch { storageSize = nil }
@@ -241,7 +241,7 @@ struct BackupView: View {
             if let message { Text(message).yubaiFont(YubaiFont.callout).textSelection(.enabled) }
             Card(style: .list) {
                 VStack(spacing: YubaiSpace.none) {
-                    if store.preferences.lastBackupAt != nil {
+                    if store.ledger.preferences.lastBackupAt != nil {
                         Button { exportExpanded.toggle() } label: { backupRow("备份到文件", detail: "存到「文件」或隔空投送") }.accessibilityIdentifier("backupToFile")
                         EntryFormDivider()
                     }
@@ -256,7 +256,7 @@ struct BackupView: View {
             if let pendingRestore { restorePreview(pendingRestore) }
             Card(style: .list) {
                 VStack(spacing: YubaiSpace.none) {
-                    NavigationLink { RecentlyDeletedView() } label: { SettingsRow(title: "最近删除", detail: "\(store.settingsSummary.recentlyDeletedCount.formatted()) 笔") }.accessibilityIdentifier("recentlyDeleted")
+                    NavigationLink { RecentlyDeletedView() } label: { SettingsRow(title: "最近删除", detail: "\(store.ledger.settingsSummary.recentlyDeletedCount.formatted()) 笔") }.accessibilityIdentifier("recentlyDeleted")
                     EntryFormDivider()
                     NavigationLink { RecoveryVersionsView() } label: { SettingsRow(title: "恢复版本") }.accessibilityIdentifier("openRecoveryVersions")
                     EntryFormDivider()
@@ -278,7 +278,7 @@ struct BackupView: View {
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.yubaiBackup, .json, .data]) { result in do { let url = try result.get(); Task { await acceptBackup(url) } } catch { message = error.localizedDescription } }
             .task { await store.configureSync() }
-            .onAppear { if let url = store.importedURL, url.pathExtension.lowercased() == "yubaibackup" { store.importedURL = nil; Task { await acceptBackup(url) } } }
+            .onAppear { if let url = store.navigation.importedURL, url.pathExtension.lowercased() == "yubaibackup" { store.navigation.importedURL = nil; Task { await acceptBackup(url) } } }
     }
     func acceptBackup(_ url: URL) async {
         pendingRestore = nil; restoreData = nil; restorePassword = ""; encryptedRestore = false; message = nil; busy = true
@@ -299,13 +299,13 @@ struct BackupView: View {
     }
     func exportBackup() {
         passwordFocus = false
-        let ledger = store.current; let password = password; busy = true; message = nil
+        let ledger = store.ledger.current; let password = password; busy = true; message = nil
         csvExport = false; exportedLedgerID = ledger.id; exportedAt = Dates.now
         Task { do { let data = try await Task.detached { try Backup.export(ledger, password: password) }.value; exportDocument = ExportDocument(data: data); exportName = "余白备份-" + Dates.text(Dates.now) + ".yubaibackup"; exporting = true; busy = false } catch { message = error.localizedDescription; busy = false } }
     }
     private func exportCSV() {
         passwordFocus = false
-        let ledger = store.current
+        let ledger = store.ledger.current
         busy = true; message = nil; csvExport = true; exportedLedgerID = nil; exportedAt = nil
         Task { @MainActor in
             let data = await Task.detached(priority: .userInitiated) { LedgerBackup.entriesCSV(ledger) }.value
@@ -315,28 +315,28 @@ struct BackupView: View {
         }
     }
     private var weeklyBackupToggle: some View {
-        Toggle("每周自动备份一次", isOn: Binding(get: { store.preferences.weeklyAutoBackup == true }, set: { enabled in
+        Toggle("每周自动备份一次", isOn: Binding(get: { store.ledger.preferences.weeklyAutoBackup == true }, set: { enabled in
             if !enabled {
                 store.update("保存备份偏好", entryMotion: false, showToast: false) { $0.preferences.weeklyAutoBackup = nil }
-            } else if WeeklyBackupAccess.shared.hasFolder(for: store.current.id) {
+            } else if WeeklyBackupAccess.shared.hasFolder(for: store.ledger.current.id) {
                 if store.update("保存备份偏好", entryMotion: false, showToast: false, { $0.preferences.weeklyAutoBackup = true }) { store.runAutomaticBackupIfDue() }
             } else {
-                backupFolderLedgerID = store.current.id; choosingBackupFolder = true
+                backupFolderLedgerID = store.ledger.current.id; choosingBackupFolder = true
             }
         })).yubaiFont(YubaiFont.row).tint(YubaiColor.toggleOn).frame(minHeight: YubaiSize.rowDouble)
             .accessibilityIdentifier("weeklyAutoBackup")
             .onAppear {
-                if store.preferences.weeklyAutoBackup == true && !WeeklyBackupAccess.shared.hasFolder(for: store.current.id) {
-                    backupFolderLedgerID = store.current.id; choosingBackupFolder = true
+                if store.ledger.preferences.weeklyAutoBackup == true && !WeeklyBackupAccess.shared.hasFolder(for: store.ledger.current.id) {
+                    backupFolderLedgerID = store.ledger.current.id; choosingBackupFolder = true
                 }
             }
             .fileImporter(isPresented: $choosingBackupFolder, allowedContentTypes: [.folder]) { result in
                 Task {
                     do {
-                        let folder = try result.get(), ledgerID = store.current.id
+                        let folder = try result.get(), ledgerID = store.ledger.current.id
                         guard backupFolderLedgerID == ledgerID else { return }
                         try await WeeklyBackupAccess.shared.remember(folder, for: ledgerID)
-                        guard store.current.id == ledgerID else { return }
+                        guard store.ledger.current.id == ledgerID else { return }
                         if store.update("保存备份偏好", entryMotion: false, showToast: false, { $0.preferences.weeklyAutoBackup = true }) { store.runAutomaticBackupIfDue() }
                     } catch {
                         if (error as NSError).code != NSUserCancelledError { message = error.localizedDescription }
@@ -384,7 +384,7 @@ struct BackupView: View {
     }
     private var lastBackup: some View {
         VStack(alignment: .leading, spacing: YubaiSpace.space4) {
-            if let date = store.preferences.lastBackupAt {
+            if let date = store.ledger.preferences.lastBackupAt {
                 Text("上次备份").yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
                 let days = max(0, Dates.calendar.dateComponents([.day], from: Dates.day(date), to: Dates.day(Dates.now)).day ?? 0)
                 let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: YubaiSpace.space4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: YubaiSpace.space8))
@@ -418,17 +418,17 @@ struct ImportHistoryView: View {
     var body: some View {
         Page {
             DSSettingsCard {
-                Button { store.sheet = .imports } label: {
+                Button { store.navigation.sheet = .imports } label: {
                     HStack(spacing: DS.Space.s12) {
                         DSIconView(icon: .inbox, size: DS.Size.icon, color: DS.Color.accentInk)
                         Text("导入账单").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.accentInk).dsFillWidth()
                     }.frame(minHeight: SettingsSpec.row).contentShape(Rectangle())
                 }.dsPressStyle().accessibilityIdentifier("importBills")
             }
-            CardRows(Array(store.imports.reversed())) { batch in
+            CardRows(Array(store.ledger.imports.reversed())) { batch in
                 VStack(alignment: .leading, spacing: YubaiSpace.space8) {
                     NavigationLink {
-                        ImportResultPage(batchID: batch.id, hasNext: false, next: {}, restart: { store.sheet = .imports })
+                        ImportResultPage(batchID: batch.id, hasNext: false, next: {}, restart: { store.navigation.sheet = .imports })
                             .navigationTitle("导入结果").yubaiNavigation()
                     } label: { Text(batch.filename).yubaiFont(YubaiFont.rowTitle).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, minHeight: YubaiSize.tapMin, alignment: .leading) }
                         .disabled(batch.undoneAt != nil).accessibilityIdentifier("openImportBatch_" + batch.id.uuidString)
@@ -436,16 +436,16 @@ struct ImportHistoryView: View {
                         .yubaiFont(YubaiFont.meta).foregroundStyle(YubaiColor.labelSecondary)
                     if batch.undoneAt == nil {
                         Button("整批撤销") { undoBatch = batch }
-                            .disabled(store.organizingBatchID != nil).frame(minHeight: YubaiSize.tapMin).accessibilityIdentifier("undoImportBatch")
+                            .disabled(store.organizer.organizingBatchID != nil).frame(minHeight: YubaiSize.tapMin).accessibilityIdentifier("undoImportBatch")
                     }
-                    if let attachment = store.current.attachments.first(where: { $0.id == batch.attachmentID }) {
+                    if let attachment = store.ledger.current.attachments.first(where: { $0.id == batch.attachmentID }) {
                         Button("导出原文件") {
-                            let repository = store.localRepository, id = attachment.id
+                            let repository = store.sync.localRepository, id = attachment.id
                             Task {
                                 do {
                                     let data = try await Task.detached(priority: .userInitiated) { try repository.attachmentData(id) }.value
                                     document = ExportDocument(data: data); filename = attachment.name; exporting = true
-                                } catch { store.error = error.localizedDescription }
+                                } catch { store.navigation.error = error.localizedDescription }
                             }
                         }
                             .frame(minHeight: YubaiSize.tapMin).accessibilityIdentifier("exportImportOriginal_" + batch.id.uuidString)
@@ -459,7 +459,7 @@ struct ImportHistoryView: View {
                 }.environment(store)
             }
             .fileExporter(isPresented: $exporting, document: document, contentType: .data, defaultFilename: filename) { result in
-                if case .failure(let error) = result { store.error = error.localizedDescription }
+                if case .failure(let error) = result { store.navigation.error = error.localizedDescription }
             }
     }
 }
@@ -485,12 +485,12 @@ struct RecoveryVersionsView: View {
             }
         }.navigationTitle("恢复版本").yubaiNavigation().manualSheetHeader("恢复版本", cancelTitle: "关闭", showsAction: false)
             .task {
-                let repository = store.repository
+                let repository = store.sync.repository
                 do {
                     let result = try await Task.detached(priority: .utility) { try repository.recoveries() }.value
                     guard !Task.isCancelled else { return }
                     recoveries = result
-                } catch { if !Task.isCancelled { store.error = error.localizedDescription } }
+                } catch { if !Task.isCancelled { store.navigation.error = error.localizedDescription } }
             }
             .sheet(item: $target) { recovery in
                 ConfirmationSheet(title: "恢复到这个版本？", consequence: "当前账本会先保留。") {
@@ -504,7 +504,7 @@ struct RecentlyDeletedView: View {
     @Environment(AppStore.self) private var store
     @State private var confirmingClear = false
     var body: some View {
-        let rows = RecentlyDeleted.entries(in: store.current)
+        let rows = RecentlyDeleted.entries(in: store.ledger.current)
         Page(spacing: YubaiSpace.gapSection) {
             if rows.isEmpty { EmptyState(.delete, "最近删除里没有账目", action: "记一笔", onAction: { store.requestCaptureSheet(.addEntry) }) }
             group("今天", rows: rows.filter { Dates.calendar.isDate($0.deletedAt!, inSameDayAs: Dates.now) })
@@ -516,7 +516,7 @@ struct RecentlyDeletedView: View {
             .sheet(isPresented: $confirmingClear) {
                 ConfirmationSheet(title: "全部清掉", consequence: "全部清掉后无法放回。") {
                     Button("全部清掉") {
-                        if store.update("清掉最近删除", recordUndo: false, entryMotion: false, { RecentlyDeleted.clear(in: &$0) }) { store.clearUndo(); confirmingClear = false }
+                        if store.update("清掉最近删除", recordUndo: false, entryMotion: false, { RecentlyDeleted.clear(in: &$0) }) { store.ledger.clearUndo(); confirmingClear = false }
                     }.buttonStyle(DestructiveButtonStyle())
                 }.environment(store)
             }
@@ -539,7 +539,7 @@ struct RecentlyDeletedView: View {
             Text(Classification.displayCategory(entry.category) + " · " + entry.displayTitle).yubaiFont(YubaiFont.row, weight: .medium).foregroundStyle(YubaiColor.labelMuted)
             Text("删于 " + deletedTime(entry.deletedAt!) + " · 原记 " + ManualBookkeeping.dayLabel(entry.date)).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
             if !Dates.calendar.isDate(entry.deletedAt!, inSameDayAs: Dates.now) { Text("\(RecentlyDeleted.daysRemaining(entry)) 天后清掉").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary) }
-            Text(store.preferences.hideAmounts ? "••••" : AmountLabel.text(entry.amount, sign: entry.nature.inflow ? .inflow : .outflow))
+            Text(store.ledger.preferences.hideAmounts ? "••••" : AmountLabel.text(entry.amount, sign: entry.nature.inflow ? .inflow : .outflow))
                 .yubaiFont(YubaiFont.amountSmall).foregroundStyle(YubaiColor.labelSecondary).strikethrough()
         }
     }

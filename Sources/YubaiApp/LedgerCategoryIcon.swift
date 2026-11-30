@@ -9,7 +9,7 @@ struct LedgerCategoryIcon: View {
     var income: Bool? = nil
     private var icon: DS.Icon {
         let name = category.components(separatedBy: " · ").first ?? category
-        let match = store.current.categories.first { $0.name == name && (income == nil || $0.income == income) }
+        let match = store.ledger.current.categories.first { $0.name == name && (income == nil || $0.income == income) }
         return match.map(\.entryIcon) ?? .catOther
     }
     var body: some View {
