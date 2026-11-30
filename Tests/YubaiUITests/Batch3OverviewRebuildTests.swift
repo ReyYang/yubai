@@ -34,7 +34,7 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
         // A bill opens straight into editing.
         let amount = element("entryKeypadAmount")
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
-        dismissNativeSheet(in: app, closing: amount)
+        dismissEntrySheet(in: app)
     }
 
     func testReviewPeriodsCustomCalendarAndQuickRanges() {
@@ -121,7 +121,7 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
         label("toastMessage", contains: "已记调整 −¥123.60")
     }
 
-    /// A receipt never outlives its time by a trip out of the app: back after longer than its 6 seconds, it is gone at once.
+    /// A receipt never outlives a trip to background: leaving the app dismisses it immediately, so coming back it is already gone.
     func testToastDoesNotSurviveTripToBackground() {
         launch(["-YubaiAccountFixture", "view"])
         tap("reconcileAccount")
@@ -130,9 +130,9 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
         let toast = element("toastMessage")
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
-        Thread.sleep(forTimeInterval: 8)
+        Thread.sleep(forTimeInterval: 1.5)
         app.activate()
-        XCTAssertTrue(waitForDisappearance(toast, timeout: 2), "the toast came back for another full lifetime")
+        XCTAssertTrue(waitForDisappearance(toast, timeout: 2), "the toast survived entering background")
     }
 
     func testInvestmentValuationLeavesSpendableUnchanged() {
