@@ -55,8 +55,12 @@ struct RecurringView: View {
 
     private func subscriptionRow(_ plan: Plan, due: Date, now: Date, hidden: Bool, separator: Bool) -> some View {
         let days = Dates.calendar.dateComponents([.day], from: Dates.day(now), to: due).day ?? 0
-        let schedule = plan.frequency == .yearly ? "每年 " + SettingsDisplay.monthDay(due)
-            : "每月 \(plan.monthlyDay ?? Dates.calendar.component(.day, from: plan.dueDate)) 日"
+        let schedule = switch plan.frequency {
+        case .yearly: "每年 " + SettingsDisplay.monthDay(due)
+        case .monthly: "每月 \(plan.monthlyDay ?? Dates.calendar.component(.day, from: plan.dueDate)) 日"
+        // Weekly, fortnightly, quarterly, half-yearly: the same wording the plan editor uses.
+        default: FixedFlowArrangement.schedule(plan.frequency, date: plan.dueDate, now: now, monthlyDay: plan.monthlyDay)
+        }
         let detail = [(plan.inflow && !hidden ? "+" : "") + OverviewDisplay.money(plan.amount, hidden: hidden),
                       schedule, plan.accountID.map { store.ledger.accountName($0) }].compactMap { $0 }.joined(separator: " · ")
         return Button { store.navigation.sheet = .editPlan(plan.id) } label: {
