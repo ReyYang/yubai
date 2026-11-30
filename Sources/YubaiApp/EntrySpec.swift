@@ -32,6 +32,7 @@ extension EntrySpec {
     static let galleryIconLarge: CGFloat = 24 // canvas Entry.dc.html: icon size comparison
     static let galleryChevron: CGFloat = 16 // canvas Entry.dc.html: icon size comparison
     static let galleryRepeatDay = 23 // canvas Entry.dc.html: repeat specimen
+    static let draftLifetime: TimeInterval = 10 * 60 // spec v2: closed within 10 minutes, reopening brings the draft back
     #if DEBUG
     static let galleryIconColumns = 6 // SPEC §9, Icon-light.png grid
     static let fixtureToday = Dates.parse("2026-11-25 14:20:00")! // canvas Entry.dc.html: today
