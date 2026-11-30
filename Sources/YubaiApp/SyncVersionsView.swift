@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 struct SyncVersionsView: View {
     @Environment(\.dismiss) private var dismiss

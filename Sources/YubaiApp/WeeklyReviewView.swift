@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 /// A weekly conclusion and two facts, followed by recent weeks, category breakdown, and subscriptions.
 struct WeeklyReviewView: View {

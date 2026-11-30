@@ -16,7 +16,7 @@ python3 scripts/generate-design-tokens.py
 python3 scripts/generate-design-tokens.py --check
 ```
 
-不要手改 `DSTheme.swift` / `DSMotion.swift`。网页预览也应读取同一 JSON；不要从旧预览的 CSS 反写 token。SwiftUI 实现位于 `Sources/YubaiApp`，项目只 glob 该目录第一层；增加 Swift 文件后运行 `python3 scripts/generate-project.py`，不手改 pbxproj。
+不要手改 `DSTheme.swift` / `DSMotion.swift`。网页预览也应读取同一 JSON；不要从旧预览的 CSS 反写 token。设计系统是独立模块 `Sources/YubaiDesignSystem`（生成的 token 在 `Tokens/`，组件在 `Components/<类型名>.swift`，规则见该目录的 CLAUDE.md），由 SwiftPM 编译，加文件不用改工程；App 用到的类型和成员要写 public。页面位于 `Sources/YubaiApp`，工程只 glob 该目录第一层；增加 App 的 Swift 文件后运行 `python3 scripts/generate-project.py`，不手改 pbxproj。
 
 命名保持 JSON 顺序，去掉连字符并转 lowerCamel：
 
@@ -44,7 +44,7 @@ Never derive a size by arithmetic on unrelated tokens — add a token to `design
 
 图例色块用 `DS.Size.legendSwatch`，订阅日历品牌小方块用 `DS.Size.brandTile`；两者圆角用 `DS.Radius.xs`（4）。`DSInteraction` 只保留 `reducedPressOpacity`、`warningFraction` 和 `floatScale`，不存派生几何。
 
-数量不是几何；在 `DSStyle.swift` 的 `DSLayout` 定义整数，不把 `DS.*` 或 `DSInteraction.*` 转成 `Int`：
+数量不是几何；在 `Tokens/DSLayout.swift` 的 `DSLayout` 定义整数，不把 `DS.*` 或 `DSInteraction.*` 转成 `Int`：
 
 ```swift
 enum DSLayout {
@@ -61,7 +61,7 @@ Gallery 的柱高和金额是 fixture 数据；柱高在 `private enum GallerySa
 
 ## 组件调用
 
-以下签名与 `DSComponents.swift` 一致；数据类型均为组件旁的 struct 或嵌套类型。默认闭包为空，业务由调用者提供。
+以下签名与 `Components/DS*.swift` 一致；数据类型均为组件旁的 struct 或嵌套类型。默认闭包为空，业务由调用者提供。
 
 ```swift
 DSListRow(icon: String, name: String, amount: String, detail: String? = nil,

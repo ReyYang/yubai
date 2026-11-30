@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import LocalAuthentication
 import YubaiCore
+import YubaiDesignSystem
 
 /// 设置: five groups of rows, values live from the ledger.
 struct SettingsView: View {

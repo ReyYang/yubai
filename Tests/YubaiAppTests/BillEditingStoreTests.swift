@@ -1,6 +1,7 @@
 #if DEBUG
 import XCTest
 import YubaiCore
+import YubaiDesignSystem
 @testable import YubaiApp
 
 /// The real store paths: editing a bill, 记下 with a category, the delete bar, linked refunds, the long-press menu.

@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 /// The ledger is the home. Presets only select entries; insights has its own tab.
 struct LedgerTabView: View {

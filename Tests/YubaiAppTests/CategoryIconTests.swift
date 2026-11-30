@@ -1,5 +1,6 @@
 import XCTest
 import YubaiCore
+import YubaiDesignSystem
 @testable import YubaiApp
 
 /// Category icons: one per expense category, explicit picks kept, stable when the list is reordered.

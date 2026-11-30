@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 /// 常用: long-press 记一笔. One tap records with undo; 编辑常用 opens the list.
 struct QuickRepeatMenu: View {

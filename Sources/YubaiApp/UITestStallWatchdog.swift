@@ -1,5 +1,6 @@
 #if DEBUG && os(iOS) && targetEnvironment(simulator)
 import CUITestWatchdog
+import YubaiDesignSystem
 import Foundation
 import SwiftUI
 import UIKit

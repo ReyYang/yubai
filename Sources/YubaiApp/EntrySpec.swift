@@ -1,8 +1,8 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
-enum EntrySpec {
-    static let midpoint: CGFloat = 0.5 // SPEC §§2, 6, center tab and pill rows
+extension EntrySpec {
     static let grabberWidth: CGFloat = 36 // SPEC §2
     static let grabberHeight: CGFloat = 5 // SPEC §2
     static let headerSide: CGFloat = 52 // SPEC §2
@@ -11,9 +11,7 @@ enum EntrySpec {
     static let thumbHeight: CGFloat = 3 // SPEC §2
     static let thumbBottom: CGFloat = 5 // SPEC §2
     static let bodyBottom: CGFloat = 18 // SPEC §2
-    static let gap: CGFloat = 6 // SPEC §§3–4
     static let amountHeight: CGFloat = 64 // SPEC §3
-    static let compactPadding: CGFloat = 10 // SPEC §§3, 5, 7
     static let pillChevron: CGFloat = 11 // SPEC §3
     static let caretWidth: CGFloat = 2 // SPEC §3
     static let caretHeight: CGFloat = 40 // SPEC §3
@@ -23,25 +21,14 @@ enum EntrySpec {
     static let amountBottom: CGFloat = 22 // SPEC §3
     static let subcategoryLabelWidth: CGFloat = 34 // SPEC §4
     static let categoryWidth: CGFloat = 52 // SPEC §4
-    static let categoryIcon: CGFloat = 22 // SPEC §4
-    static let guessInset: CGFloat = 3 // SPEC §4
-    static let guessRing: CGFloat = 2 // SPEC §4
     static let routeHeight: CGFloat = 40 // SPEC §5
-    static let routeIcon: CGFloat = 18 // SPEC §5
     static let avatarSize: CGFloat = 28 // SPEC §5
     static let avatarOverlap: CGFloat = -6 // SPEC §5
     static let avatarBorder: CGFloat = 2 // SPEC §5
-    static let trailingPadding: CGFloat = 14 // SPEC §§5–6, 8
-    static let pillLeading: CGFloat = 11 // SPEC §6
-    static let iconOnlyPadding: CGFloat = 9 // SPEC §6
     static let effectGap: CGFloat = 10 // canvas Entry.dc.html: gap after the visible pill edge
     static let pillHitInset: CGFloat = 5 // SPEC §6, (44 pt hit area - 34 pt pill) / 2
     static let effectLineTopPadding = effectGap - pillHitInset // canvas Entry.dc.html: exclude the transparent hit inset
     static let aboveTray: CGFloat = 14 // canvas Entry.dc.html: spacer above keypad tray
-    static let calendarWidth: CGFloat = 300 // canvas Entry.dc.html: calendar card width
-    static let calendarHeader: CGFloat = 32 // canvas Entry.dc.html: calendar header
-    static let calendarDay: CGFloat = 36 // canvas Entry.dc.html: calendar grid row
-    static let calendarGap: CGFloat = 10 // canvas Entry.dc.html: spacing above time pill and below divider
     static let galleryIconLarge: CGFloat = 24 // canvas Entry.dc.html: icon size comparison
     static let galleryChevron: CGFloat = 16 // canvas Entry.dc.html: icon size comparison
     static let galleryRepeatDay = 23 // canvas Entry.dc.html: repeat specimen

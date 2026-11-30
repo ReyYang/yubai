@@ -8,6 +8,9 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+# Generated Swift lives with the design-system module that owns the tokens.
+OUTPUT_DIR = 'Sources/YubaiDesignSystem/Tokens'
+OUTPUT = ROOT / OUTPUT_DIR
 HEADER = '// 由 scripts/generate-design-tokens.py 从 design-tokens.json 生成，不要手改。\n'
 
 
@@ -33,61 +36,61 @@ def rgba(value):
 
 def theme(data):
     lines = [HEADER.rstrip(), 'import SwiftUI', '#if os(iOS)', 'import UIKit', '#elseif os(macOS)', 'import AppKit', '#endif', '',
-             'enum DS {', '    enum Color {']
+             'public enum DS {', '    public enum Color {']
     for name, token in items(data['color']):
         light, la = rgba(token['light'])
         dark, da = rgba(token['dark'])
         lines += [f"        /// {token['usage']}",
-                  f'        static let {camel(name)}: SwiftUI.Color = DS.adaptive({light}, {dark}, lightAlpha: {la}, darkAlpha: {da})']
-    lines += ['', '        struct Sample: Identifiable {', '            let name: String', '            let lightHex: String', '            let darkHex: String', '            let color: SwiftUI.Color', '            var id: String { name }', '        }', '        static let all: [Sample] = [']
+                  f'        public static let {camel(name)}: SwiftUI.Color = DS.adaptive({light}, {dark}, lightAlpha: {la}, darkAlpha: {da})']
+    lines += ['', '        public struct Sample: Identifiable {', '            public let name: String', '            public let lightHex: String', '            public let darkHex: String', '            public let color: SwiftUI.Color', '            public var id: String { name }', '        }', '        public static let all: [Sample] = [']
     for name, token in items(data['color']):
         lines += [f'            Sample(name: {literal(name)}, lightHex: {literal(token["light"])}, darkHex: {literal(token["dark"])}, color: {camel(name)}),']
-    lines += ['        ]', '    }', '', '    struct TextStyle {', '        enum Family: Equatable {', '            case text, num', '            var design: SwiftUI.Font.Design {', '                switch self {', f'                case .text: .{data["typography"]["families"]["text"]["swift"]}', f'                case .num: .{data["typography"]["families"]["num"]["swift"]}', '                }', '            }', '        }', '        let size: CGFloat', '        let lineHeight: CGFloat', '        let weight: SwiftUI.Font.Weight', '        let tracking: CGFloat', '        let family: Family', '        let relativeTo: SwiftUI.Font.TextStyle', '        let monospacedDigit: Bool', '        var design: SwiftUI.Font.Design { family.design }', '    }', '', '    enum Font {']
+    lines += ['        ]', '    }', '', '    public struct TextStyle {', '        public enum Family: Equatable {', '            case text, num', '            public var design: SwiftUI.Font.Design {', '                switch self {', f'                case .text: .{data["typography"]["families"]["text"]["swift"]}', f'                case .num: .{data["typography"]["families"]["num"]["swift"]}', '                }', '            }', '        }', '        public let size: CGFloat', '        public let lineHeight: CGFloat', '        public let weight: SwiftUI.Font.Weight', '        public let tracking: CGFloat', '        public let family: Family', '        public let relativeTo: SwiftUI.Font.TextStyle', '        public let monospacedDigit: Bool', '        public var design: SwiftUI.Font.Design { family.design }', '        public init(size: CGFloat, lineHeight: CGFloat, weight: SwiftUI.Font.Weight, tracking: CGFloat, family: Family, relativeTo: SwiftUI.Font.TextStyle, monospacedDigit: Bool) {', '            self.size = size; self.lineHeight = lineHeight; self.weight = weight; self.tracking = tracking', '            self.family = family; self.relativeTo = relativeTo; self.monospacedDigit = monospacedDigit', '        }', '    }', '', '    public enum Font {']
     for name, token in items(data['typography']['styles']):
         family = data['typography']['families'][token['family']]
         mono = str(family.get('monospacedDigit', False)).lower()
-        lines += [f"        /// {token['usage']}", f'        static let {camel(name)} = TextStyle(size: {token["size"]}, lineHeight: {token["lineHeight"]}, weight: .{token["weight"]}, tracking: {token["tracking"]}, family: .{token["family"]}, relativeTo: .{token["relativeTo"]}, monospacedDigit: {mono})']
-    lines += ['', '        struct Sample: Identifiable {', '            let name: String', '            let style: TextStyle', '            var id: String { name }', '        }', '        static let all: [Sample] = [']
+        lines += [f"        /// {token['usage']}", f'        public static let {camel(name)} = TextStyle(size: {token["size"]}, lineHeight: {token["lineHeight"]}, weight: .{token["weight"]}, tracking: {token["tracking"]}, family: .{token["family"]}, relativeTo: .{token["relativeTo"]}, monospacedDigit: {mono})']
+    lines += ['', '        public struct Sample: Identifiable {', '            public let name: String', '            public let style: TextStyle', '            public var id: String { name }', '        }', '        public static let all: [Sample] = [']
     for name, _ in items(data['typography']['styles']):
         lines += [f'            Sample(name: {literal(name)}, style: {camel(name)}),']
     lines += ['        ]', '    }']
     for section, namespace in [('spacing', 'Space'), ('radius', 'Radius'), ('stroke', 'Stroke'), ('size', 'Size')]:
-        lines += ['', f'    enum {namespace} {{']
+        lines += ['', f'    public enum {namespace} {{']
         for name, token in items(data[section]):
             member = 's' + name.removeprefix('space-') if section == 'spacing' else camel(name.removeprefix('radius-')) if section == 'radius' else camel(name)
             lines += [f"        /// {token['usage']}"]
             if token['value'] == 'capsule':
-                lines += ['        static let isPill = true']
+                lines += ['        public static let isPill = true']
             else:
-                lines += [f'        static let {member}: CGFloat = {token["value"]}']
+                lines += [f'        public static let {member}: CGFloat = {token["value"]}']
         lines += ['    }']
-    lines += ['', '    enum Shape {', '        static var pill: Capsule { Capsule(style: .continuous) }', '    }', '', '    /// Exactly the four SwiftUI shadow arguments. No spread or inset.', '    struct Shadow {', '        let color: SwiftUI.Color', '        let radius: CGFloat', '        let x: CGFloat', '        let y: CGFloat']
+    lines += ['', '    public enum Shape {', '        public static var pill: Capsule { Capsule(style: .continuous) }', '    }', '', '    /// Exactly the four SwiftUI shadow arguments. No spread or inset.', '    public struct Shadow {', '        public let color: SwiftUI.Color', '        public let radius: CGFloat', '        public let x: CGFloat', '        public let y: CGFloat']
     for name, token in items(data['shadow']):
         light, dark = token['light'], token['dark']
         if any(light[k] != dark[k] for k in ('radius', 'x', 'y')):
             raise ValueError(f'{name}: scheme-dependent geometry needs a new schema')
         light_hex, _ = rgba(data['color'][light['color']]['light'])
         dark_hex, _ = rgba(data['color'][dark['color']]['dark'])
-        lines += [f"        /// {token['usage']}", f'        static let {camel(name.removeprefix("shadow-"))} = Shadow(color: DS.adaptive({light_hex}, {dark_hex}, lightAlpha: {light["opacity"]}, darkAlpha: {dark["opacity"]}), radius: {light["radius"]}, x: {light["x"]}, y: {light["y"]})']
-    lines += ['    }', '', '    enum Material {', '        struct Descriptor {', '            let swift: String', '            let fallbackName: String', f'            var fallback: SwiftUI.Material {{ .{data["material"]["bar"]["fallback"].removesuffix("Material")} }}', '        }']
+        lines += [f"        /// {token['usage']}", f'        public static let {camel(name.removeprefix("shadow-"))} = Shadow(color: DS.adaptive({light_hex}, {dark_hex}, lightAlpha: {light["opacity"]}, darkAlpha: {dark["opacity"]}), radius: {light["radius"]}, x: {light["x"]}, y: {light["y"]})']
+    lines += ['    }', '', '    public enum Material {', '        public struct Descriptor {', '            public let swift: String', '            public let fallbackName: String', f'            public var fallback: SwiftUI.Material {{ .{data["material"]["bar"]["fallback"].removesuffix("Material")} }}', '        }']
     for name, token in items(data['material']):
-        lines += [f"        /// {token['usage']}", f'        static let {camel(name)} = Descriptor(swift: {literal(token["swift"])}, fallbackName: {literal(token["fallback"])})']
-    lines += ['    }', '', '    enum Icon: String, CaseIterable, Identifiable, Sendable {']
+        lines += [f"        /// {token['usage']}", f'        public static let {camel(name)} = Descriptor(swift: {literal(token["swift"])}, fallbackName: {literal(token["fallback"])})']
+    lines += ['    }', '', '    public enum Icon: String, CaseIterable, Identifiable, Sendable {']
     glyphs = list(items(data['icon']['glyphs']))
     for name, _ in glyphs:
         lines += [f'        case {camel(name)} = {literal(name)}']
-    lines += ['', '        var id: String { rawValue }',
-              f'        static let grid: CGFloat = {data["icon"]["grid"]}',
-              '', '        /// Remix Icon name, or the custom 余白 glyph name.', '        var source: String {', '            switch self {']
+    lines += ['', '        public var id: String { rawValue }',
+              f'        public static let grid: CGFloat = {data["icon"]["grid"]}',
+              '', '        /// Remix Icon name, or the custom 余白 glyph name.', '        public var source: String {', '            switch self {']
     for name, token in glyphs:
         lines += [f'            case .{camel(name)}: {literal(token.get("remix") or "custom:" + token["custom"])}']
-    lines += ['            }', '        }', '', '        /// Filled outline on the 24 grid (nonzero).', '        var pathData: String {', '            switch self {']
+    lines += ['            }', '        }', '', '        /// Filled outline on the 24 grid (nonzero).', '        public var pathData: String {', '            switch self {']
     for name, token in glyphs:
         lines += [f'            case .{camel(name)}: {literal(token["d"])}']
     stroke_glyphs = [(name, token) for name, token in glyphs if 'stroke' in token]
     lines += ['            }', '        }', '',
               '        /// Extra stroked line for custom glyphs, width on the 24 grid. Nil for Remix glyphs.',
-              '        var stroke: (pathData: String, width: CGFloat)? {', '            switch self {']
+              '        public var stroke: (pathData: String, width: CGFloat)? {', '            switch self {']
     for name, token in stroke_glyphs:
         lines += [f'            case .{camel(name)}: ({literal(token["stroke"]["d"])}, {token["stroke"]["width"]})']
     lines += ['            default: nil', '            }', '        }', '    }', '',
@@ -108,19 +111,19 @@ def theme(data):
 
 def motion(data):
     tokens = data['motion']
-    lines = [HEADER.rstrip(), 'import SwiftUI', '', 'enum DSMotion {', '    struct SpringToken {', '        let mass: Double', '        let stiffness: Double', '        let damping: Double', '        var spring: Spring { Spring(mass: mass, stiffness: stiffness, damping: damping) }', '    }']
+    lines = [HEADER.rstrip(), 'import SwiftUI', '', 'public enum DSMotion {', '    public struct SpringToken {', '        public let mass: Double', '        public let stiffness: Double', '        public let damping: Double', '        public var spring: Spring { Spring(mass: mass, stiffness: stiffness, damping: damping) }', '    }']
     for name, token in items(tokens['springs']):
-        lines += [f"    /// {token['usage']}", f'    static let {name} = Spring(mass: {token["mass"]}, stiffness: {token["stiffness"]}, damping: {token["damping"]})', f'    static let {name}Token = SpringToken(mass: {token["mass"]}, stiffness: {token["stiffness"]}, damping: {token["damping"]})', f'    static let {name}Animation: Animation = .spring({name})']
-    lines += ['', '    static func interpolating(_ s: SpringToken) -> Animation {', '        .interpolatingSpring(mass: s.mass, stiffness: s.stiffness, damping: s.damping, initialVelocity: 0)', '    }', '', '    enum Press {', f'        static let scale: CGFloat = {tokens["press"]["scale"]}', f'        static let animation = {tokens["press"]["spring"]}Animation', f'        static let haptic: SensoryFeedback = .impact(weight: .{tokens["press"]["haptic"].removeprefix("impact-")})', '    }', '', '    enum Role: CaseIterable {']
+        lines += [f"    /// {token['usage']}", f'    public static let {name} = Spring(mass: {token["mass"]}, stiffness: {token["stiffness"]}, damping: {token["damping"]})', f'    public static let {name}Token = SpringToken(mass: {token["mass"]}, stiffness: {token["stiffness"]}, damping: {token["damping"]})', f'    public static let {name}Animation: Animation = .spring({name})']
+    lines += ['', '    public static func interpolating(_ s: SpringToken) -> Animation {', '        .interpolatingSpring(mass: s.mass, stiffness: s.stiffness, damping: s.damping, initialVelocity: 0)', '    }', '', '    public enum Press {', f'        public static let scale: CGFloat = {tokens["press"]["scale"]}', f'        public static let animation = {tokens["press"]["spring"]}Animation', f'        public static let haptic: SensoryFeedback = .impact(weight: .{tokens["press"]["haptic"].removeprefix("impact-")})', '    }', '', '    public enum Role: CaseIterable {']
     for name, token in items(tokens['roles']):
         lines += [f"        /// {token['usage']}", f'        case {camel(name)}']
-    lines += ['', '        var animation: Animation? {', '            switch self {']
+    lines += ['', '        public var animation: Animation? {', '            switch self {']
     for name, token in items(tokens['roles']):
         value = 'nil' if token['spring'] == 'system' else f'{token["spring"]}Animation'
         lines += [f'            case .{camel(name)}: {value}']
     lines += ['            }', '        }']
     for prop, swift_type in [('staggerDelay', 'Double'), ('offsetY', 'CGFloat')]:
-        lines += [f'        var {prop}: {swift_type} {{', '            switch self {']
+        lines += [f'        public var {prop}: {swift_type} {{', '            switch self {']
         for name, token in items(tokens['roles']):
             if prop in token:
                 lines += [f'            case .{camel(name)}: {token[prop]}']
@@ -130,18 +133,18 @@ def motion(data):
     float_scale = re.search(r'缩放 ([0-9.]+)', tokens['roles']['float-card']['usage'])
     if not float_scale:
         raise ValueError('motion.roles.float-card.usage must specify its appearance scale')
-    lines += ['        var initialScale: CGFloat {', '            switch self {', f'            case .floatCard: {float_scale[1]}', '            default: 1', '            }', '        }']
-    lines += ['    }', '', '    enum Property { case movement, opacity }', f'    static let reduceMotionAnimation: Animation = .spring({tokens["reduceMotion"]["spring"]})', f'    static let reduceMotionAllowed = {literal(tokens["reduceMotion"]["allow"])}',
+    lines += ['        public var initialScale: CGFloat {', '            switch self {', f'            case .floatCard: {float_scale[1]}', '            default: 1', '            }', '        }']
+    lines += ['    }', '', '    public enum Property { case movement, opacity }', f'    public static let reduceMotionAnimation: Animation = .spring({tokens["reduceMotion"]["spring"]})', f'    public static let reduceMotionAllowed = {literal(tokens["reduceMotion"]["allow"])}',
               '    /// Reduced motion: callers MUST apply the opacity animation to opacity only.',
               '    /// Movement, scale, rotation and numeric replacement must jump immediately.',
               '    /// Sheet returns nil because the native presenter owns its spring.',
-              '    static func animation(_ role: Role, reduceMotion: Bool) -> Animation? {', '        animation(role, reduceMotion: reduceMotion, property: .movement)', '    }', '    static func animation(_ role: Role, reduceMotion: Bool, property: Property) -> Animation? {',
-              '        if reduceMotion { return property == .opacity ? reduceMotionAnimation : nil }', '        return role.animation', '    }', '', '    enum Haptic {']
+              '    public static func animation(_ role: Role, reduceMotion: Bool) -> Animation? {', '        animation(role, reduceMotion: reduceMotion, property: .movement)', '    }', '    public static func animation(_ role: Role, reduceMotion: Bool, property: Property) -> Animation? {',
+              '        if reduceMotion { return property == .opacity ? reduceMotionAnimation : nil }', '        return role.animation', '    }', '', '    public enum Haptic {']
     for name, value in items(tokens['haptics']):
-        lines += [f'        static let {camel(name)}: SensoryFeedback = .{value}']
-    lines += ['    }', '', '    struct LoopToken {', '        let phases: [Double]', '        let property: String', '        let spring: Spring', '        let hold: Double', '        var animation: Animation { .spring(spring).delay(hold) }', '    }', '    enum Loop {']
+        lines += [f'        public static let {camel(name)}: SensoryFeedback = .{value}']
+    lines += ['    }', '', '    public struct LoopToken {', '        public let phases: [Double]', '        public let property: String', '        public let spring: Spring', '        public let hold: Double', '        public var animation: Animation { .spring(spring).delay(hold) }', '    }', '    public enum Loop {']
     for name, token in items(tokens['loops']):
-        lines += [f"        /// {token['usage']}", f'        static let {camel(name)} = LoopToken(phases: {literal(token["phases"])}, property: {literal(token["property"])}, spring: {token["spring"]}, hold: {token["hold"]})']
+        lines += [f"        /// {token['usage']}", f'        public static let {camel(name)} = LoopToken(phases: {literal(token["phases"])}, property: {literal(token["property"])}, spring: {token["spring"]}, hold: {token["hold"]})']
     lines += ['    }', '}', '']
     return '\n'.join(lines)
 
@@ -157,7 +160,7 @@ def main():
     data = json.loads((ROOT / 'design-tokens.json').read_text(encoding='utf-8'))
     stale = False
     for name, expected in outputs(data).items():
-        path = ROOT / 'Sources/YubaiApp' / name
+        path = OUTPUT / name
         actual = path.read_text(encoding='utf-8') if path.exists() else ''
         if args.check:
             if actual != expected:

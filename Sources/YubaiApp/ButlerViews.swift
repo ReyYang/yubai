@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 typealias CardDismissAnimation = (@escaping () -> Bool) -> Void
 

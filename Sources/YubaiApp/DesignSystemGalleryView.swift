@@ -1,6 +1,7 @@
 #if DEBUG
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 private enum GallerySample {
     static let barHeights: [CGFloat] = [12, 14, 10, 22, 12, 8, 16, 16, 12, 26, 10, 12, 6, 3]

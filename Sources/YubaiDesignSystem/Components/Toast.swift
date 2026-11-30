@@ -1,0 +1,129 @@
+import SwiftUI
+
+public struct Toast: View {
+    @Environment(\.yubaiReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var visible = false
+    @State private var expanded = false
+    @State private var naturalHeight: CGFloat = 0
+    @State private var intrinsicWidth: CGFloat = 0
+    @State private var availableWidth: CGFloat = 0
+    public var text: String
+    var undoTitle = "撤销"
+    public var onUndo: (() -> Void)? = nil
+    public var onDismiss: (() -> Void)? = nil
+    public var messageIdentifier = "toastMessage"
+    public var undoIdentifier = "undoLastChange"
+    /// A bar with its own end time (the 4-second delete bar) keeps it across background and hiding.
+    public var deadline: Date? = nil
+    private var truncated: Bool { !textSize.isAccessibilitySize && availableWidth > 0 && intrinsicWidth > availableWidth + 0.5 }
+    private var hasChevron: Bool { !textSize.isAccessibilitySize && (truncated || expanded) }
+    private var scrollsMessage: Bool { expanded || textSize.isAccessibilitySize }
+    private var timerKey: String { text + "-\(expanded)-\(visible)-\(phase)-\(voiceOver)" }
+    public var body: some View {
+        ZStack { if visible { surface } }
+            .task(id: text) {
+                expanded = false
+                if let deadline, deadline <= Date(), !voiceOver { onDismiss?(); return }
+                withAnimation(YubaiMotion.toastIn(reduceMotion: reduceMotion)) { visible = true }
+                #if os(iOS)
+                AccessibilityNotification.Announcement(text + (onUndo == nil ? "" : "，可撤销")).post()
+                #endif
+            }
+            .task(id: timerKey) {
+                // A bar with its own deadline ends there even when expanded; with VoiceOver on it waits
+                // for the next action instead (deviates from the canvas' 4 seconds on purpose).
+                guard visible, deadline != nil || !expanded, phase == .active, deadline == nil || !voiceOver else { return }
+                #if DEBUG && targetEnvironment(simulator)
+                if onUndo != nil && DSUITestHooks.keepsUndoReceipt { return }
+                #endif
+                let wait = deadline.map { max(0, $0.timeIntervalSinceNow) } ?? (onUndo == nil ? 4 : 6)
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                guard !Task.isCancelled, deadline != nil || !expanded else { return }
+                dismiss()
+            }
+    }
+    private var surface: some View {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: YubaiSpace.space8))
+            : AnyLayout(HStackLayout(alignment: expanded ? .top : .center, spacing: YubaiSpace.space8))
+        return layout {
+            HStack(alignment: expanded ? .top : .center, spacing: YubaiSpace.none) {
+                    ScrollView { message }
+                        .frame(height: min(max(YubaiSize.tapMin, naturalHeight), scrollsMessage ? YubaiSize.toastExpandedMaximumHeight : .greatestFiniteMagnitude))
+                        .scrollBounceBehavior(.basedOnSize).scrollDisabled(!scrollsMessage)
+                        .padding(.trailing, hasChevron ? YubaiSpace.space8 : YubaiSpace.none)
+                    if hasChevron {
+                        Button(action: toggle) {
+                            DSIconView(icon: expanded ? .chevronUp : .chevronDown, size: YubaiFont.caption.size)
+                                .foregroundStyle(YubaiColor.labelSecondary)
+                        }.buttonStyle(TextLinkStyle()).accessibilityIdentifier("expandToast")
+                            .accessibilityLabel(expanded ? "关闭提示" : "展开完整提示")
+                            .accessibilityValue(expanded ? "已展开" : "")
+                            .accessibilityHint("也可以点提示文字或向下划关闭")
+                    }
+            }.frame(maxWidth: .infinity, minHeight: YubaiSize.tapMin, alignment: .leading)
+                .layoutPriority(1)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("toastBody")
+            if let onUndo {
+                Button(action: onUndo) {
+                    Text(undoTitle).yubaiFont(YubaiFont.row, weight: .semibold).foregroundStyle(YubaiColor.brandInk)
+                        .fixedSize().padding(.horizontal, YubaiSpace.space16).frame(minHeight: YubaiSize.tapMin)
+                        .background(YubaiColor.brandTint, in: Capsule()).yubaiHitTarget()
+                }.fixedSize().buttonStyle(PressButtonStyle())
+                    .accessibilityIdentifier(undoIdentifier)
+            }
+        }.padding(.leading, YubaiSpace.insetCard).padding(.trailing, YubaiSpace.space8).padding(.vertical, YubaiSpace.space4)
+            .frame(maxWidth: .infinity)
+            // The unconstrained ruler must not be a descendant of the
+            // message's accessible button: SwiftUI unions those bounds even
+            // when the ruler is hidden from accessibility.
+            .background(alignment: .topLeading) {
+                Text(text).yubaiFont(YubaiFont.body).lineLimit(1).fixedSize()
+                    .deferredGeometryChange(for: CGFloat.self, of: { $0.size.width }) { intrinsicWidth = $0 }
+                    .hidden().accessibilityHidden(true).allowsHitTesting(false)
+                    .frame(width: 0, height: 0).clipped()
+            }
+            .frame(minHeight: YubaiSize.buttonHeight).background(YubaiColor.raised, in: RoundedRectangle(cornerRadius: YubaiRadius.row, style: .continuous)).yubaiShadow(YubaiShadow.card)
+            .padding(.horizontal, YubaiSpace.insetPage).padding(.bottom, YubaiSpace.gapGroup)
+            .transition(YubaiMotion.toastTransition(reduceMotion: reduceMotion))
+            .simultaneousGesture(DragGesture(minimumDistance: YubaiSpace.gapGroup).onEnded { value in
+                if value.translation.height > YubaiSpace.gapSection { dismiss() }
+            })
+    }
+    private var message: some View {
+        Button(action: toggle) {
+            Text(text).yubaiFont(YubaiFont.body).foregroundStyle(YubaiColor.label)
+                // Only a measured long message may collapse. Short receipts must
+                // retain every glyph, including during the first layout pass.
+                .lineLimit(expanded || textSize.isAccessibilitySize || !truncated ? nil : 1).truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true).yubaiTextLineBox(YubaiFont.body)
+                .frame(maxWidth: .infinity, minHeight: YubaiSize.tapMin, alignment: .leading)
+                .yubaiHitTarget(alignment: .leading)
+                .deferredGeometryChange(for: CGSize.self, of: { $0.size }) { size in
+                    availableWidth = size.width; naturalHeight = size.height
+                }
+        }.buttonStyle(.plain)
+            .accessibilityLabel(text).accessibilityIdentifier(messageIdentifier)
+    }
+    private func toggle() {
+        if expanded || !truncated { dismiss() }
+        else { withAnimation(YubaiMotion.layout(reduceMotion: reduceMotion)) { expanded = true } }
+    }
+    private func dismiss() {
+        withAnimation(YubaiMotion.toastOut(reduceMotion: reduceMotion)) { visible = false; onDismiss?() }
+    }
+    public init(text: String, undoTitle: String = "撤销", onUndo: (() -> Void)? = nil, onDismiss: (() -> Void)? = nil, messageIdentifier: String = "toastMessage", undoIdentifier: String = "undoLastChange", deadline: Date? = nil) {
+        self.text = text
+        self.undoTitle = undoTitle
+        self.onUndo = onUndo
+        self.onDismiss = onDismiss
+        self.messageIdentifier = messageIdentifier
+        self.undoIdentifier = undoIdentifier
+        self.deadline = deadline
+    }
+}

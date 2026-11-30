@@ -1,5 +1,6 @@
 import Foundation
 import YubaiCore
+import YubaiDesignSystem
 
 enum HomeFixture: Equatable {
     case home(Home)

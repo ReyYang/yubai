@@ -2,6 +2,7 @@ import SwiftUI
 import Observation
 import UserNotifications
 import YubaiCore
+import YubaiDesignSystem
 
 /// What opens 问余白: text to fill or send now.
 struct AskRequest: Identifiable, Equatable {

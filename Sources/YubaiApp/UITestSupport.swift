@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import YubaiDesignSystem
 
 enum UITestDesignSystemGallery {
     private static let flag = "-YubaiDesignSystemGallery"
@@ -367,10 +368,14 @@ struct UITestWindowMetrics: UIViewRepresentable {
             }
             let safe = window.convert(window.safeAreaLayoutGuide.layoutFrame, to: nil)
             let paper = paperSurface(in: window)
+            let bamboo = BambooRasterCache.shared.diagnostics
             return UITestMetricsPayload.dictionary(safeArea: rect(safe), transitioning: !activeTransitions.isEmpty,
                 activeTransitions: activeTransitions, focused: focused,
                 focusedAfterAppearance: focused.isEmpty ? nil : focusedAfterAppearance, scrolls: scrolls,
-                bamboo: BambooRasterCache.shared.diagnostics, bambooSurface: paper.value,
+                bamboo: UITestMetricsPayload.bamboo(ready: bamboo.ready, pending: bamboo.pending, pendingKeys: bamboo.pendingKeys,
+                    failed: bamboo.failed, failedStages: bamboo.failedStages, renders: bamboo.renders, mainRenders: bamboo.mainRenders,
+                    activeRenders: bamboo.activeRenders, maxConcurrentRenders: bamboo.maxConcurrentRenders, lastFailure: bamboo.lastFailure),
+                bambooSurface: paper.value,
                 paperDiagnostics: paper.description + " " + UITestPaperSurface.Probe.diagnostics(in: window),
                 inputFocusEvents: UITestWindowMetrics.inputFocusEvents,
                 focusedHost: focused.isEmpty ? nil : ((focusedResponder as? UIView)?.superview as? NativeInputAppearance)?.focusHostIdentifier,
@@ -778,6 +783,21 @@ struct UITestTransport: ChatTransport {
         let verdict = facts["allowed_verdicts"]?.arrayValue?.compactMap(\.stringValue).last ?? "skip"
         let args: JSONValue = .object(["verdict": .string(verdict), "reason": .string(reason), "need": .string("want")])
         return ChatMessage(role: .assistant, toolCalls: [ChatToolCall(id: "ask-verdict", name: "submit_verdict", arguments: try args.jsonText())])
+    }
+}
+#endif
+
+#if DEBUG && targetEnvironment(simulator)
+extension UITestSupport {
+    /// The design system reads launch state and probes only through these hooks.
+    @MainActor static func installDesignSystemHooks() {
+        DSUITestHooks.isScripted = script != nil
+        DSUITestHooks.reduceMotion = reduceMotion
+        DSUITestHooks.keepsUndoReceipt = keepsUndoReceipt
+        #if os(iOS)
+        DSUITestHooks.paperSurface = { AnyView(UITestPaperSurface(bambooKey: $0)) }
+        DSUITestHooks.recordInputFocus = { UITestWindowMetrics.recordInputFocus($0, in: $1) }
+        #endif
     }
 }
 #endif

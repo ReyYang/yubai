@@ -2,7 +2,8 @@
 
 Xcode 26 / Apple SDK，Swift 5 语言模式；最低 iOS 26 / macOS 14。Linux 的 Core 构建与单元测试使用下方 SwiftPM 路径；Apple 应用与 UI 仍须在 Xcode 验证，历史 1.0 的验证报告不覆盖 2.0。
 
-- `Sources/YubaiApp`：当前界面（2026-11 起按新设计从零重写，旧界面在新界面替换它的 PR 里删除）、设计系统 `DSTheme` / `DSMotion`（由 `design-tokens.json` 生成）、小组件与快捷入口支持。
+- `Sources/YubaiApp`：当前界面（2026-11 起按新设计从零重写，旧界面在新界面替换它的 PR 里删除）、读 `AppStore` 或根页面的共享组件、小组件与快捷入口支持。
+- `Sources/YubaiDesignSystem`：设计系统模块（Apple 平台专用，只依赖 YubaiCore）：`Tokens/` 里的 `DSTheme` / `DSMotion` 由 `design-tokens.json` 生成，另有修饰符、表面、样式、布局、图标和通用组件。App、小组件链接 `YubaiDesignSystem` 产品；hosted 快照测试用宿主 App 里的那一份。模块规则见 [Sources/YubaiDesignSystem/CLAUDE.md](../Sources/YubaiDesignSystem/CLAUDE.md)。
 - `Sources/YubaiCore`：schema 2（兼容 schema 1）、财务计算、导入解析与去重、ChangeSet、助手工具、管家与来信、加密备份和原子存储。还能花默认观察到下一次符合条件的固定收入；90 天内没有时看 90 天。「始终留着」目标取 `profile.floorAmount`，不扣减还能花或预测余额，日常预留自动估算。旧 horizonDays / emergencyReserve / dailyLiving / isSample 等字段保留解码与往返，不再控制 UI 或资金默认值。主动问答的指定日期预测通过函数参数传入范围。
 - `Tests/YubaiCoreTests`：计算、兼容、整理、撤销、隐私和备份测试；SampleData.swift 仅属于测试目标。Fixtures 是合成资料；SPM 和 Xcode 原生测试目标使用同一份文件。
 - `Tests/YubaiUITests`：旧界面的流程测试与截图走查，随旧界面一起删除；合并门禁只跑核心流程。
@@ -53,7 +54,7 @@ swift build
 swift test
 ```
 
-`CArchive`、`YubaiCore` 和 `YubaiCoreTests` 可在 Linux 构建；包清单在 Linux 排除 `YubaiApp` 与 `YubaiDesktop`，不编译 SwiftUI 源码。首次运行需从 GitHub 获取依赖，版本由 `Package.resolved` 固定。受限容器若无法写默认模块缓存，可在上述命令前设置：
+`CArchive`、`YubaiCore` 和 `YubaiCoreTests` 可在 Linux 构建；包清单在 Linux 排除 `YubaiDesignSystem`、`YubaiApp` 与 `YubaiDesktop`，不编译 SwiftUI 源码。首次运行需从 GitHub 获取依赖，版本由 `Package.resolved` 固定。受限容器若无法写默认模块缓存，可在上述命令前设置：
 
 ```sh
 export CLANG_MODULE_CACHE_PATH=/tmp/yubai-clang-module-cache

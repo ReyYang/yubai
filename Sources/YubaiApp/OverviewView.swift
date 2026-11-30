@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 func savingNumber(_ value: Int64) -> String {
     AmountLabel.text(value)

@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 private struct CategoryDetailRoute: Identifiable, Hashable { let name: String; let income: Bool; var id: String { CategoryNamespace.key(name, income: income) } }
 private struct CategorySmallItem: Identifiable { let name: String; var id: String { name } }

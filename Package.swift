@@ -30,10 +30,12 @@ let package = Package(
 )
 
 #if !os(Linux)
+package.products.append(.library(name: "YubaiDesignSystem", targets: ["YubaiDesignSystem"]))
 package.products.append(.executable(name: "YubaiDesktop", targets: ["YubaiApp"]))
+package.targets.append(.target(name: "YubaiDesignSystem", dependencies: ["YubaiCore"], exclude: ["CLAUDE.md"]))
 package.targets.append(.executableTarget(
     name: "YubaiApp",
-    dependencies: ["YubaiCore", "CUITestWatchdog"],
+    dependencies: ["YubaiCore", "YubaiDesignSystem", "CUITestWatchdog"],
     exclude: ["Info.plist", "Assets.xcassets", "PrivacyInfo.xcprivacy", "Yubai-iCloud.entitlements",
               "Yubai-macOS.entitlements", "Yubai-macOS-iCloud.entitlements", "Yubai-AppGroup.entitlements", "Yubai-iCloud-AppGroup.entitlements"]
 ))

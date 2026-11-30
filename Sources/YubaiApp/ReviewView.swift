@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 struct ReviewView: View {
     @Environment(AppStore.self) private var store

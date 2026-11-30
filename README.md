@@ -65,6 +65,7 @@ AI 负责理解和整理，数字永远由代码来算。
 | 层 | 说明 |
 |---|---|
 | `Sources/YubaiApp` | SwiftUI App，iPhone 优先，同一份代码也能在 Mac 上运行。最低 iOS 26（Liquid Glass 只用于浮层）。 |
+| `Sources/YubaiDesignSystem` | 设计系统模块：生成的 token、修饰符、表面和通用组件，App 与小组件共用。 |
 | `Sources/YubaiCore` | 纯 Swift 业务核心：账本模型与迁移、财务计算、导入解析与去重、整理与助手工具、管家卡片、每周来信、加密备份、原子存储与恢复版本。**不依赖 UI，可在 Linux 上编译和测试。** |
 | `Sources/YubaiWidgets` | 小组件与控制中心按钮，通过 App Group 共享快照。 |
 | `Sources/CArchive` | 读取 XLSX 用的极小 C 解压层。 |
@@ -73,7 +74,8 @@ AI 负责理解和整理，数字永远由代码来算。
 
 ```
 Sources/
-├── YubaiApp/        SwiftUI 界面、设计系统、App Intents
+├── YubaiApp/        SwiftUI 界面、App Intents
+├── YubaiDesignSystem/ 设计系统（token、组件）
 ├── YubaiCore/       业务核心（含 Assistant/ 助手与整理）
 ├── YubaiWidgets/    小组件
 └── CArchive/        XLSX 解压

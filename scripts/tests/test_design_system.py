@@ -44,7 +44,7 @@ class TokenGenerationTests(unittest.TestCase):
         self.assertEqual(self.outputs, GEN.outputs(self.data))
         for name, content in self.outputs.items():
             self.assertTrue(content.startswith(GEN.HEADER))
-            self.assertEqual((ROOT / 'Sources/YubaiApp' / name).read_text(), content)
+            self.assertEqual((GEN.OUTPUT / name).read_text(), content)
 
     def test_rgba_keeps_srgb_channels_and_alpha(self):
         self.assertEqual(GEN.rgba('#112233'), ('0x112233', '1'))
@@ -93,7 +93,7 @@ class TokenGenerationTests(unittest.TestCase):
     def test_shadow_has_four_fields_and_separate_scheme_opacity(self):
         theme = self.outputs['DSTheme.swift']
         shadow = theme.split('struct Shadow {', 1)[1].split('enum Material', 1)[0]
-        self.assertEqual(re.findall(r'^        let (\w+):', shadow, re.M), ['color', 'radius', 'x', 'y'])
+        self.assertEqual(re.findall(r'^        public let (\w+):', shadow, re.M), ['color', 'radius', 'x', 'y'])
         self.assertIn('lightAlpha: 0.22, darkAlpha: 0.55', shadow)
         self.assertNotIn('spread', shadow)
 
@@ -101,22 +101,22 @@ class TokenGenerationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'scripts').mkdir()
-            (root / 'Sources/YubaiApp').mkdir(parents=True)
+            (root / GEN.OUTPUT_DIR).mkdir(parents=True)
             (root / 'scripts/generate-design-tokens.py').write_text((ROOT / 'scripts/generate-design-tokens.py').read_text())
             (root / 'design-tokens.json').write_text(json.dumps(self.data))
             command = [sys.executable, str(root / 'scripts/generate-design-tokens.py')]
             missing = subprocess.run(command + ['--check'], capture_output=True, text=True)
             self.assertEqual(missing.returncode, 1)
-            self.assertFalse((root / 'Sources/YubaiApp/DSTheme.swift').exists())
+            self.assertFalse((root / GEN.OUTPUT_DIR / 'DSTheme.swift').exists())
             self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
             self.assertEqual(subprocess.run(command + ['--check'], capture_output=True).returncode, 0)
-            stale = root / 'Sources/YubaiApp/DSMotion.swift'
+            stale = root / GEN.OUTPUT_DIR / 'DSMotion.swift'
             stale.write_text(stale.read_text().replace('stiffness: 300', 'stiffness: 301'))
             before = stale.read_bytes()
             result = subprocess.run(command + ['--check'], capture_output=True, text=True)
             self.assertEqual(result.returncode, 1)
-            self.assertIn('--- Sources/YubaiApp/DSMotion.swift', result.stdout)
-            self.assertIn('+    static let snappy = Spring(mass: 1, stiffness: 300, damping: 22)', result.stdout)
+            self.assertIn(f'--- {GEN.OUTPUT_DIR}/DSMotion.swift', result.stdout)
+            self.assertIn('+    public static let snappy = Spring(mass: 1, stiffness: 300, damping: 22)', result.stdout)
             self.assertEqual(stale.read_bytes(), before)
 
 
@@ -141,8 +141,15 @@ class HostedProjectTests(unittest.TestCase):
         self.assertIn(ident('snapshot-link'), obj('snapshot-frameworks'))
         self.assertIn('BUNDLE_LOADER = "$(TEST_HOST)"', obj('snapshot-config:Debug'))
         self.assertIn('TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Yubai.app/Yubai"', obj('snapshot-config:Debug'))
-        for file in ('DSTheme.swift', 'DSMotion.swift', 'DSStyle.swift', 'DSComponents.swift', 'DesignSystemGalleryView.swift', 'DSIconView.swift'):
-            self.assertIn(ident('Sources/YubaiApp/' + file), pbx)
+        self.assertIn(ident('Sources/YubaiApp/DesignSystemGalleryView.swift'), pbx)
+        # The app and the widget link the design-system product; the hosted
+        # snapshot bundle uses the host's copy instead of linking a second one.
+        self.assertIn('productName = YubaiDesignSystem;', obj('design-system-dependency'))
+        self.assertIn(ident('design-system-link'), obj('frameworks'))
+        self.assertIn(ident('widget-design-system-link'), obj('widget-frameworks'))
+        self.assertNotIn(ident('design-system-dependency'), obj('snapshot-target'))
+        self.assertNotIn(ident('design-system-link'), obj('snapshot-frameworks'))
+        self.assertNotIn('Sources/YubaiDesignSystem', pbx)
         testables = ET.parse(paths[1]).findall('./TestAction/Testables/TestableReference/BuildableReference')
         self.assertIn('YubaiDesignSystemTests', [element.attrib['BlueprintName'] for element in testables])
 

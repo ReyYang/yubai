@@ -1,8 +1,9 @@
 import OSLog
+import YubaiDesignSystem
 import SwiftUI
 
 /// Settings, account and first-open numbers with no design token.
-enum SettingsSpec {
+extension SettingsSpec {
     // Shared
     /// The small accent-soft action pill: 快速记账 · 打开 / 添加.
     static let pillLabel = DS.TextStyle(size: 14, lineHeight: 20, weight: .semibold, tracking: 0, family: .text, relativeTo: .subheadline, monospacedDigit: false)
@@ -17,7 +18,6 @@ enum SettingsSpec {
     static let groupGap: CGFloat = 22 // canvas Settings.dc.html: gap between cards and above the version
     static let cardInset: CGFloat = 14 // canvas Settings.dc.html: card leading inset, weekend row, key field
     static let chevron: CGFloat = 14 // canvas Settings.dc.html: row chevron
-    static let knobInset: CGFloat = 2 // canvas Settings.dc.html: switch knob inset
     static let previewBar: CGFloat = 10 // canvas Settings.dc.html: cycle preview, SettingsMore.dc.html: split bar, Onboard.dc.html: progress
     static let barRadius: CGFloat = 5 // canvas SettingsMore.dc.html: split bar outer radius
     static let labelsTop: CGFloat = 6 // canvas SettingsMore.dc.html: split labels, Onboard.dc.html: progress labels
@@ -68,10 +68,7 @@ enum SettingsSpec {
     static let shareChip: CGFloat = 40 // canvas Settings.dc.html: share chips
     static let shareColumns = 4 // canvas Settings.dc.html: four chips
     static let shareMark: CGFloat = 13 // canvas Settings.dc.html: chip check and cross
-    static let disabledOpacity = 0.4 // SPEC §5: chips while cloud AI is off
     static let toneWidth: CGFloat = 120 // canvas Settings.dc.html: 温和 / 直接 segmented control
-    static let toneHeight: CGFloat = 30 // canvas Settings.dc.html: 温和 / 直接 segmented control
-    static let toneInset: CGFloat = 2 // canvas Settings.dc.html: compact segmented inset
     static let keyButtonsTop: CGFloat = 16 // canvas Settings.dc.html: 粘贴 / 保存 row
     static let pasteShare: CGFloat = 1.0 / 3.0 // canvas Settings.dc.html: 1fr / 2fr buttons
     static let linkIcon: CGFloat = 12 // canvas Settings.dc.html: 去 DeepSeek 申请 arrow

@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 private struct ImportResultSnapshot: Sendable {
     var plans: [RecognizedImportPlan] = []

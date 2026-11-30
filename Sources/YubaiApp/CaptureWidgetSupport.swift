@@ -1,5 +1,6 @@
 import Foundation
 import YubaiCore
+import YubaiDesignSystem
 #if canImport(WidgetKit)
 import WidgetKit
 #endif

@@ -2,6 +2,7 @@ import Foundation
 import UserNotifications
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 @MainActor enum WeeklyPush {
     static let identifier = "yubai.weekly-letter"

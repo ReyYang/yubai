@@ -1,5 +1,6 @@
 import Foundation
 import YubaiCore
+import YubaiDesignSystem
 
 /// Canvas data for the settings, account and first-open boards. Debug launch arguments only.
 enum SettingsFixture: Equatable {

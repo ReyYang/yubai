@@ -1,5 +1,6 @@
 import Foundation
 import YubaiCore
+import YubaiDesignSystem
 
 struct RecognizedReceipt: Sendable {
     let shop: String

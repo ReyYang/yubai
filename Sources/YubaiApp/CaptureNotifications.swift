@@ -2,6 +2,7 @@
 import Foundation
 import UserNotifications
 import YubaiCore
+import YubaiDesignSystem
 
 final class CaptureNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     static let shared = CaptureNotificationDelegate()
