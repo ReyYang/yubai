@@ -175,16 +175,16 @@ private struct HomePage: View {
         // 超支 / 这个月花了 (no take-home yet) / 还能花: the title and its amount come as one pair.
         let amount = period.headlineAmount
         let days = HomeDisplay.daysLeft(period)
-        let daily = Int64((Double(period.available) / Double(days)).rounded())
-        let elapsed = max(1, period.daysTotal - days + 1)
-        let burn = max(1, period.spent / Int64(elapsed))
+        let daily = HomePace.daily(available: period.available, daysLeft: days)
+        let burn = HomePace.burn(spent: period.spent, daysTotal: period.daysTotal, daysLeft: days)
         let projected: Int
         if fixture?.isTight == true, let today = series.amounts.last(where: { $0 > 0 }) {
-            projected = Int((Double(period.available) / Double(today)).rounded(.up))
+            projected = HomePace.daysUntilSpent(available: period.available, perDay: today)
         } else {
-            projected = Int((Double(period.available) / Double(burn)).rounded(.up))
+            projected = HomePace.daysUntilSpent(available: period.available, perDay: burn)
         }
-        let tight = fixture?.isTight == true || (fixture == nil && period.available > 0 && period.waterBar?.fast == true && projected < days)
+        let tight = fixture?.isTight == true
+            || (fixture == nil && HomePace.isTight(available: period.available, fast: period.waterBar?.fast == true, daysUntilSpent: projected, daysLeft: days))
         let tint = over || tight ? DS.Color.warnInk : period.income == 0 ? DS.Color.ink3 : DS.Color.ink
         let budgets = HomeBudgets(in: ledger, now: now).home.map { HomeDisplay.dsBudget($0, hidden: hide) }
         return VStack(spacing: .zero) {
@@ -223,7 +223,7 @@ private struct HomePage: View {
         ForEach(groups.days) { day in
             Section {
                 // The day line is the section's first row, not its header, so it scrolls away like the canvas.
-                DSDayHeader(title: dayTitle(day.day),
+                DSDayHeader(title: HomeBillList.dayTitle(day.day, now: now),
                             total: day.net == 0 || fixture == .home(.empty) ? "" : HomeDisplay.signed(day.net, hidden: hide),
                             today: day.day == Dates.day(now), first: day.day == groups.days.first?.day)
                     .accessibilityAddTraits(.isHeader)
@@ -237,23 +237,7 @@ private struct HomePage: View {
         }
     }
 
-    private var pendingIDs: Set<UUID> {
-        let recovered = Dictionary(grouping: ledger.activeEntries.filter { $0.nature == .refund && $0.date <= now }, by: \.relatedEntryID)
-        return Set(ledger.activeEntries.filter {
-            $0.pendingRecovery != nil && EntryRecovery.pendingAmount(for: $0) > (recovered[$0.id] ?? []).reduce(0) { $0 + $1.amount }
-        }.map(\.id))
-    }
-
-    private func dayTitle(_ day: Date) -> String {
-        let label = ManualBookkeeping.dayLabel(day, now: now)
-        guard day < Dates.day(Dates.addDays(-1, to: now)),
-              day >= Dates.day(Dates.addDays(-7, to: now)) else { return label }
-        let weekday = Dates.calendar.component(.weekday, from: day)
-        let days = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
-        return label + " " + days[weekday - 1]
-    }
-
-    private func billNet(_ rows: [Entry]) -> Int64 { HomeBillGroups.net(rows) }
+    private var pendingIDs: Set<UUID> { ledger.billsAwaitingRecovery(now: now) }
 
     private func billRow(_ entry: Entry, account: Account?, pending: Bool, separator: Bool) -> some View {
         let category = ledger.normalizedCategory(for: entry).category
@@ -314,12 +298,7 @@ private struct HomePage: View {
         if needle.isEmpty, preset?.categories != nil {
             billDays
         } else if !needle.isEmpty {
-            let results = ledger.searchBills(needle, now: now).filter { entry in
-                guard let preset, let categories = preset.categories else { return true }
-                return (preset.entryIDs?.contains(entry.id) ?? true)
-                    && (preset.interval.map { $0.start <= entry.date && entry.date < $0.end } ?? true)
-                    && categories.contains(ledger.normalizedCategory(for: entry).category)
-            }
+            let results = ledger.searchBills(needle, now: now, scope: preset?.billFilter)
             let accounts = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
             let pending = pendingIDs
             Button {
@@ -335,7 +314,7 @@ private struct HomePage: View {
                 }.foregroundStyle(DS.Color.accentInk).frame(height: SettingsSpec.row).contentShape(Rectangle())
             }.dsPressStyle().padding(.top, DS.Space.s4).accessibilityIdentifier("askHomeSearch")
             DS.Color.separator.frame(height: DS.Stroke.hairline)
-            DSDayHeader(title: "\(results.count.formatted()) 笔", total: HomeDisplay.signed(billNet(results), hidden: hide))
+            DSDayHeader(title: "\(results.count.formatted()) 笔", total: HomeDisplay.signed(HomeBillList.net(results), hidden: hide))
                 .accessibilityIdentifier("entriesSearchTotal")
             ForEach(Array(results.enumerated()), id: \.element.id) { index, entry in
                 billRow(entry, account: accounts[entry.accountID], pending: pending.contains(entry.id), separator: index > 0)
@@ -361,60 +340,17 @@ private struct HomePage: View {
     }
 }
 
-/// Home's bills by day, newest first, with each day's net and where its rows start (for the entrance stagger).
-struct HomeBillGroups {
-    struct Day: Identifiable {
-        var id: Date { day }
-        let day: Date
-        let entries: [Entry]
-        let net: Int64
-        let offset: Int
-    }
-    let days: [Day]
-    let count: Int
-    let net: Int64
-
-    static func net(_ rows: [Entry]) -> Int64 {
-        rows.reduce(0) { net, entry in
-            guard !entry.nature.paired else { return net }
-            return net + (entry.nature.inflow ? entry.amount : -entry.amount)
-        }
-    }
-
-    init(ledger: Ledger, now: Date, preset: LedgerPreset?, fixture: HomeFixture?) {
-        let rows = ledger.activeEntries.filter { entry in
-            guard entry.date <= now, fixture?.shows(entry) ?? true else { return false }
-            guard let preset else { return true }
-            return (preset.entryIDs?.contains(entry.id) ?? true)
-                && (preset.interval.map { $0.start <= entry.date && entry.date < $0.end } ?? true)
-                && (preset.categories?.contains(ledger.normalizedCategory(for: entry).category) ?? true)
-                && (preset.category.map { $0 == ledger.normalizedCategory(for: entry).category } ?? true)
-        }.sorted { a, b in
-            (a.date, a.recordedAt ?? a.date, a.id.uuidString) > (b.date, b.recordedAt ?? b.date, b.id.uuidString)
-        }
-        let grouped = Dictionary(grouping: rows, by: { Dates.day($0.date) })
-        var offset = 0
-        days = grouped.keys.sorted(by: >).map { day in
-            let entries = grouped[day] ?? []
-            defer { offset += entries.count }
-            return Day(day: day, entries: entries, net: Self.net(entries), offset: offset)
-        }
-        count = rows.count
-        net = Self.net(rows)
-    }
-}
-
 /// Keeps the last grouping; a body pass with the same ledger version, moment and preset reuses it.
 final class HomeBillGroupsCache {
     private var key: (ledger: UUID, updated: Date, entries: Int, now: Date, preset: LedgerPreset?, fixture: HomeFixture?)?
-    private var value: HomeBillGroups?
+    private var value: HomeBillList?
 
-    func groups(ledger: Ledger, now: Date, preset: LedgerPreset?, fixture: HomeFixture?) -> HomeBillGroups {
+    func groups(ledger: Ledger, now: Date, preset: LedgerPreset?, fixture: HomeFixture?) -> HomeBillList {
         if let key, let value, key.ledger == ledger.id, key.updated == ledger.updatedAt, key.entries == ledger.entries.count,
            key.now == now, key.preset == preset, key.fixture == fixture {
             return value
         }
-        let fresh = HomeBillGroups(ledger: ledger, now: now, preset: preset, fixture: fixture)
+        let fresh = HomeBillList(ledger: ledger, now: now, filter: preset?.billFilter, include: { fixture?.shows($0) ?? true })
         key = (ledger.id, ledger.updatedAt, ledger.entries.count, now, preset, fixture)
         value = fresh
         return fresh
