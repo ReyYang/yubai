@@ -6,19 +6,19 @@ import YubaiDesignSystem
 struct SettingsEntryRow: View {
     let row: SettingsEntry
     let first: Bool
-    /// The tap, with the switch's new position for toggles.
-    let perform: (SettingsAction, Bool) -> Void
+    let onLink: (SettingsAction) -> Void
+    /// The page's live binding for each switch, read from the store every time.
+    let onToggle: (SettingsToggle) -> Binding<Bool>
 
     var body: some View {
         switch row.accessory {
-        case .link(let value):
-            Button { perform(row.action, false) } label: {
-                DSSettingsRow(icon: row.icon.map(\.dsIcon), name: row.title, tint: row.tint == .brand ? DS.Color.accentInk : DS.Color.ink2,
+        case .link(let value, let action):
+            Button { onLink(action) } label: {
+                DSSettingsRow(icon: row.icon.dsIcon, name: row.title, tint: row.tint == .brand ? DS.Color.accentInk : DS.Color.ink2,
                               accessory: .link(value), separator: !first)
             }.dsPressStyle().accessibilityIdentifier(row.id)
-        case .toggle(let isOn):
-            DSSettingsRow(icon: row.icon.map(\.dsIcon), name: row.title,
-                          accessory: .toggle(Binding(get: { isOn }, set: { perform(row.action, $0) })), separator: !first)
+        case .toggle(let toggle):
+            DSSettingsRow(icon: row.icon.dsIcon, name: row.title, accessory: .toggle(onToggle(toggle)), separator: !first)
                 .accessibilityIdentifier(row.id)
         }
     }
@@ -45,20 +45,6 @@ extension SettingsIcon {
         case .imports: .inbox
         case .export: .export
         case .storage: .disk
-        case .mail: .mail
-        case .compass: .compass
-        }
-    }
-}
-
-/// What each row's action asks of the store: a sheet, a pushed page or a valuation.
-@MainActor enum SettingsActions {
-    static func perform(_ action: SettingsAction, store: AppStore) {
-        switch action {
-        case .sheet(let sheet): store.navigation.settingsSheet = sheet.settingsSheet
-        case .route(let route): store.navigation.tabRouteRequest = route.tabRoute
-        case .valueAccount(let id, let investment): store.openAccountValuation(investment ? .invest(id) : .reconcile(id))
-        case .toggle: break   // Switches are handled by their page, which owns the confirmation.
         }
     }
 }
@@ -71,10 +57,6 @@ extension SettingsAction.Sheet {
         case .floor: .floor
         case .appearance: .appearance
         case .export: .export
-        case .accountName(let id): .accountName(id)
-        case .accountType(let id): .accountType(id)
-        case .accountLimit(let id): .accountLimit(id)
-        case .accountDay(let id, let statement): .accountDay(id, statement: statement)
         }
     }
 }
@@ -93,9 +75,6 @@ extension SettingsAction.Route {
         case .backup: .backup
         case .importHistory: .importHistory
         case .storage: .storage
-        case .wishlist: .wishlist
-        case .weeklyLetter: .weekly(nil)
-        case .profile: .profile
         }
     }
 }

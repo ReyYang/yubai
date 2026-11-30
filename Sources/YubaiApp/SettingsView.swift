@@ -22,7 +22,7 @@ struct SettingsView: View {
                         ForEach(sections) { section in
                             DSSettingsCard {
                                 ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
-                                    SettingsEntryRow(row: row, first: index == 0, perform: perform)
+                                    SettingsEntryRow(row: row, first: index == 0, onLink: open, onToggle: binding)
                                 }
                             }
                         }
@@ -58,18 +58,26 @@ struct SettingsView: View {
             quickCaptureRecent: store.ledger.quickCaptureStats.recent, cloudAIAvailable: cloudAI,
             memoryCount: summary.memoryCount, wishCount: WishesHub.wishCount(in: ledger),
             noticeCount: SettingsDisplay.noticeCount(store.ledger.preferences), lockName: unlockName,
-            lockEnabled: store.ledger.preferences.lockEnabled, iCloudAvailable: SettingsDisplay.iCloudAvailable,
-            iCloudOn: store.sync.ledgerLocation == .iCloud, appearance: store.ledger.preferences.appearance,
-            lastBackupAt: store.ledger.preferences.lastBackupAt, lastImportAt: SettingsHome.Input.lastImport(in: store.ledger.current),
+            iCloudAvailable: SettingsDisplay.iCloudAvailable, appearance: store.ledger.preferences.appearance,
+            lastBackupAt: store.ledger.preferences.lastBackupAt, lastImportAt: SettingsHome.lastImport(in: store.ledger.imports),
             storageSize: storageSize, hideAmounts: store.ledger.preferences.hideAmounts)
     }
 
-    /// Every tap on the page, in one place.
-    private func perform(_ action: SettingsAction, on: Bool) {
+    /// A link row: a sheet over the page, or a page pushed on top.
+    private func open(_ action: SettingsAction) {
         switch action {
-        case .toggle(.lock): setLock(on)
-        case .toggle(.iCloud): Task { await store.switchLedgerLocation(to: on ? .iCloud : .local) }
-        default: SettingsActions.perform(action, store: store)
+        case .sheet(let sheet): store.navigation.settingsSheet = sheet.settingsSheet
+        case .route(let route): store.navigation.tabRouteRequest = route.tabRoute
+        }
+    }
+
+    /// A switch's position, read from the store each time; flipping the lock asks to authenticate first.
+    private func binding(_ toggle: SettingsToggle) -> Binding<Bool> {
+        switch toggle {
+        case .lock: Binding(get: { store.ledger.preferences.lockEnabled }, set: setLock)
+        case .iCloud: Binding(get: { store.sync.ledgerLocation == .iCloud }, set: { on in
+            Task { await store.switchLedgerLocation(to: on ? .iCloud : .local) }
+        })
         }
     }
 
@@ -101,7 +109,6 @@ struct SettingsView: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
     }
 
-    static func money(_ cents: Int64, hidden: Bool) -> String { SettingsFormat.money(cents, hidden: hidden) }
     /// What a keypad sheet starts from.
     static func inputMoney(_ cents: Int64) -> String { Money.text(cents, currency: false) }
     /// A keypad box: 「¥」 and what is typed.
@@ -116,13 +123,9 @@ struct SettingsView: View {
         return (cents < 0 ? "−" : cents > 0 ? "+" : "") + cny(abs(cents), hidden: false, symbol: true)
     }
 
-    static func cycleDay(_ day: Int) -> String { SettingsFormat.cycleDay(day) }
-
     static func monthDay(_ date: Date) -> String { SettingsFormat.monthDay(date) }
 
     static func range(_ start: Date, _ end: Date) -> String { monthDay(start) + " – " + monthDay(end) }
-
-    static func appearance(_ value: String) -> String { SettingsFormat.appearance(value) }
 
     static func noticeCount(_ preferences: Preferences) -> Int { SettingsFormat.noticeCount(preferences) }
 

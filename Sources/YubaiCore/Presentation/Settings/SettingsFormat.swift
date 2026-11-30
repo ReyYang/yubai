@@ -2,10 +2,10 @@ import Foundation
 
 /// Text for settings values. Pure, so list entries and their tests read the same strings the app shows.
 public enum SettingsFormat {
-    /// An amount, or dots while amounts are hidden.
-    public static func money(_ cents: Int64, hidden: Bool) -> String { hidden ? "••••" : Money.text(cents, currency: false) }
-    /// A balance that can go below zero, with a typographic minus like 全景 · 资产.
-    public static func signedMoney(_ cents: Int64, hidden: Bool) -> String { money(cents, hidden: hidden).replacingOccurrences(of: "-", with: "\u{2212}") }
+    /// An amount with a typographic minus, or dots while amounts are hidden. Same text as 全景 · 资产.
+    public static func money(_ cents: Int64, hidden: Bool) -> String {
+        hidden ? "••••" : Money.text(cents, currency: false).replacingOccurrences(of: "-", with: "\u{2212}")
+    }
 
     public static func cycleDay(_ day: Int) -> String { day == CycleStart.lastDay ? "每月最后一天" : "每月 \(day) 日" }
 
