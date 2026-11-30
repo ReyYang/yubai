@@ -4,6 +4,7 @@ import LocalAuthentication
 import YubaiCore
 #if os(iOS)
 import UIKit
+import BackgroundTasks
 #elseif os(macOS)
 import AppKit
 #endif
@@ -1159,6 +1160,13 @@ enum AppSheet: Identifiable {
     @NSApplicationDelegateAdaptor(LedgerTerminationDelegate.self) private var terminationDelegate
     #endif
     @State private var store = AppStore.shared
+    init() {
+        // Builds before 余白 dropped currencies queued a daily rate refresh and kept its state here.
+        #if os(iOS)
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: "app.yubai.personal.rates")
+        #endif
+        UserDefaults.standard.removeObject(forKey: "yubai.rateSync")
+    }
     private var colorScheme: ColorScheme? {
         switch store.preferences.appearance {
         case "dark": .dark
