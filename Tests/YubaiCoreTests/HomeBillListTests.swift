@@ -231,4 +231,48 @@ final class HomeBillListTests: XCTestCase {
         XCTAssertFalse(HomePace.isTight(available: 95_000, fast: false, daysUntilSpent: 9, daysLeft: 10))
         XCTAssertFalse(HomePace.isTight(available: 0, fast: true, daysUntilSpent: 0, daysLeft: 10))
     }
+
+    // MARK: Edge branches
+
+    func testMissingRecordedTimeFallsBackToTheBillDate() {
+        // Both dated 15:00; the one without a recorded time sorts as if recorded at 15:00, after 14:00.
+        let list = HomeBillList(ledger: ledger([
+            bill("早记的", 1_000, "2026-11-30 15:00:00", id: "00000000-0000-0000-0000-0000000000FF", recorded: "2026-11-30 14:00:00"),
+            bill("没记录时间", 1_000, "2026-11-30 15:00:00", id: "00000000-0000-0000-0000-000000000001"),
+        ]), now: now, filter: nil)
+        XCTAssertEqual(titles(list), [["没记录时间", "早记的"]])
+    }
+
+    func testDrillDownScopeKeepsIdsAndHalfOpenDates() {
+        let first = bill("月初咖啡", 1_800, "2026-11-01 00:00:00", id: "00000000-0000-0000-0000-000000000021")
+        let other = bill("月中咖啡", 1_800, "2026-11-15 10:00:00", id: "00000000-0000-0000-0000-000000000022")
+        let next = bill("下月咖啡", 1_800, "2026-12-01 00:00:00", id: "00000000-0000-0000-0000-000000000023")
+        let book = ledger([first, other, next])
+        let november = DateInterval(start: at("2026-11-01 00:00:00"), end: at("2026-12-01 00:00:00"))
+        let later = at("2026-12-05 12:00:00")
+        // The start is included, the end is not; a conflicting single category is ignored inside search.
+        XCTAssertEqual(book.searchBills("咖啡", now: later, scope: HomeBillFilter(interval: november, category: "交通", categories: ["餐饮"])).map(\.title),
+                       ["月中咖啡", "月初咖啡"])
+        XCTAssertEqual(book.searchBills("咖啡", now: later, scope: HomeBillFilter(categories: ["餐饮"], entryIDs: [first.id])).map(\.title), ["月初咖啡"])
+        // Without a category set nothing narrows, even ids that match nothing.
+        XCTAssertEqual(book.searchBills("咖啡", now: later, scope: HomeBillFilter(interval: november, entryIDs: [])).map(\.title),
+                       ["下月咖啡", "月中咖啡", "月初咖啡"])
+    }
+
+    func testSplitWithOnlyParticipantAmountsSettlesWhenTheRefundArrives() {
+        var split = bill("老账本 AA", 30_000, "2026-11-28 19:00:00", id: "00000000-0000-0000-0000-000000000031")
+        split.pendingRecovery = .split
+        split.recoveryParticipants = [RecoveryParticipant(name: "小王", amount: 12_000), RecoveryParticipant(name: "小李", amount: 8_000)]
+        var refund = bill("回款", 20_000, "2026-11-30 20:00:00", nature: .refund)
+        refund.relatedEntryID = split.id
+        let book = ledger([split, refund])
+        XCTAssertEqual(book.billsAwaitingRecovery(now: at("2026-11-30 19:59:59")), [split.id])
+        XCTAssertEqual(book.billsAwaitingRecovery(now: now), [])
+    }
+
+    func testPaceTruncatesBurnAndRoundsDaysUp() {
+        // Day 21 of 30: 210,020 cents spent truncates to 10,000 a day; 90,005 left lasts 10 days, not 9.
+        XCTAssertEqual(HomePace.burn(spent: 210_020, daysTotal: 30, daysLeft: 10), 10_000)
+        XCTAssertEqual(HomePace.daysUntilSpent(available: 90_005, perDay: 10_000), 10)
+    }
 }

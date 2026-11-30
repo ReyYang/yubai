@@ -12,12 +12,14 @@ public struct HomeBillFilter: Equatable, Sendable {
         self.interval = interval; self.category = category; self.categories = categories; self.entryIDs = entryIDs
     }
 
-    /// `category` is the bill's normalized category (a refund counts under the bill it refunds).
-    func matches(_ entry: Entry, category: String) -> Bool {
-        (entryIDs?.contains(entry.id) ?? true)
-            && (interval.map { $0.start <= entry.date && entry.date < $0.end } ?? true)
-            && (categories?.contains(category) ?? true)
-            && (self.category.map { $0 == category } ?? true)
+    /// `category` gives the bill's normalized category (a refund counts under the bill it refunds); it is
+    /// only worked out once the cheap id and date checks pass and a category condition is set.
+    func matches(_ entry: Entry, category: () -> String) -> Bool {
+        guard entryIDs?.contains(entry.id) ?? true,
+              interval.map({ $0.start <= entry.date && entry.date < $0.end }) ?? true else { return false }
+        guard categories != nil || self.category != nil else { return true }
+        let normalized = category()
+        return (categories?.contains(normalized) ?? true) && (self.category.map { $0 == normalized } ?? true)
     }
 }
 
@@ -35,7 +37,7 @@ public struct HomeBillList: Equatable, Sendable {
     public let count: Int
     public let net: Int64
 
-    /// Spending minus income; transfers move money between the user's own accounts and count for nothing.
+    /// Income minus spending (spending counts negative); transfers move money between the user's own accounts and count for nothing.
     public static func net(_ rows: [Entry]) -> Int64 {
         rows.reduce(0) { net, entry in
             guard !entry.nature.paired else { return net }
@@ -44,7 +46,7 @@ public struct HomeBillList: Equatable, Sendable {
     }
 
     /// Newest first; bills on the same date by when they were recorded, then by id so the order never flickers.
-    static func newestFirst(_ a: Entry, _ b: Entry) -> Bool {
+    public static func newestFirst(_ a: Entry, _ b: Entry) -> Bool {
         (a.date, a.recordedAt ?? a.date, a.id.uuidString) > (b.date, b.recordedAt ?? b.date, b.id.uuidString)
     }
 
@@ -53,7 +55,7 @@ public struct HomeBillList: Equatable, Sendable {
         let rows = ledger.activeEntries.filter { entry in
             guard entry.date <= now, include(entry) else { return false }
             guard let filter else { return true }
-            return filter.matches(entry, category: ledger.normalizedCategory(for: entry).category)
+            return filter.matches(entry) { ledger.normalizedCategory(for: entry).category }
         }.sorted(by: Self.newestFirst)
         let grouped = Dictionary(grouping: rows, by: { Dates.day($0.date) })
         var offset = 0
@@ -66,7 +68,7 @@ public struct HomeBillList: Equatable, Sendable {
         net = Self.net(rows)
     }
 
-    /// The day line: 今天 / 昨天 / a date, with the weekday for the five days before yesterday.
+    /// The day line: 今天 / 昨天 / a date, with the weekday for the six days before yesterday.
     public static func dayTitle(_ day: Date, now: Date) -> String {
         let label = ManualBookkeeping.dayLabel(day, now: now)
         guard day < Dates.day(Dates.addDays(-1, to: now)),
@@ -92,7 +94,7 @@ public extension Ledger {
         let results = searchBills(query, now: now)
         guard let scope, scope.categories != nil else { return results }
         let within = HomeBillFilter(interval: scope.interval, categories: scope.categories, entryIDs: scope.entryIDs)
-        return results.filter { within.matches($0, category: normalizedCategory(for: $0).category) }
+        return results.filter { entry in within.matches(entry) { normalizedCategory(for: entry).category } }
     }
 }
 

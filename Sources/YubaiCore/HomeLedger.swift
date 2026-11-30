@@ -159,8 +159,6 @@ public extension Ledger {
             let fields = [entry.title, entry.purpose ?? "", entry.category, entry.subcategory ?? "", entry.note,
                           assignment.category, assignment.subcategory ?? "", Classification.displayCategory(assignment.category)]
             return terms.allSatisfy { term in fields.contains { $0.localizedStandardContains(term) } }
-        }.sorted {
-            ($0.date, $0.recordedAt ?? $0.date, $0.id.uuidString) > ($1.date, $1.recordedAt ?? $1.date, $1.id.uuidString)
-        }
+        }.sorted(by: HomeBillList.newestFirst)
     }
 }
