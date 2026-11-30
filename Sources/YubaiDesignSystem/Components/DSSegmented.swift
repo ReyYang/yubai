@@ -20,7 +20,9 @@ public struct DSSegmented<Value: Hashable>: View {
 
     public var body: some View {
         let inset = compact ? SettingsSpec.toneInset : DS.Size.segmentedInset
-        let height = compact ? SettingsSpec.toneHeight : DS.Size.pillH
+        // At accessibility sizes the text outgrows the 34 pt track: track and segments grow from the 44 pt target.
+        let large = typeSize.isAccessibilitySize
+        let height = large ? DS.Size.tapMin : compact ? SettingsSpec.toneHeight : DS.Size.pillH
         let layout = stacked ? AnyLayout(VStackLayout(spacing: .zero)) : AnyLayout(HStackLayout(spacing: .zero))
         layout {
             ForEach(choices.indices, id: \.self) { index in
@@ -28,12 +30,11 @@ public struct DSSegmented<Value: Hashable>: View {
             }
         }
         .padding(.horizontal, inset)
-        .padding(.vertical, stacked ? inset : .zero)
         .background {
             RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).fill(DS.Color.surface)
-                .frame(height: stacked ? nil : height)
+                .frame(height: large ? nil : height)
         }
-        .frame(width: typeSize.isAccessibilitySize ? nil : width)
+        .frame(width: large ? nil : width)
         .animation(enabled ? DSMotion.animation(.control, reduceMotion: reduceMotion) : nil, value: selection)
         .sensoryFeedback(DSMotion.Haptic.toggle, trigger: selection)
     }
