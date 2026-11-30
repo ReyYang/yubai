@@ -68,7 +68,7 @@ TEST_RUNNER_DS_SNAPSHOT_RECORD=1 TEST_RUNNER_DS_SNAPSHOT_EXPORT_DIR=/tmp/ds-png 
 | layout / settle | `.layout`；替用户滚动用 `.scroll` |
 | control / snappy | `.control` |
 | instant / quick（按压变暗） | `.pressDim` |
-| quick（分类展开） | `.accordion` |
+| quick（分类展开） | `.accordion`（2026-11-30 起所有展开收起统一用它，分段滑块统一 `.control`，菜单弹出统一 `.menu`） |
 | quick / wash（原地换状态） | `.stateChange` |
 | number | `.number` |
 | progress / chart | `.progress` |

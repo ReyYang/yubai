@@ -112,7 +112,7 @@ public struct Toast: View {
     }
     private func toggle() {
         if expanded || !truncated { dismiss() }
-        else { withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) { expanded = true } }
+        else { withAnimation(DSMotion.animation(.accordion, reduceMotion: reduceMotion)) { expanded = true } }
     }
     private func dismiss() {
         withAnimation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion)) { visible = false; onDismiss?() }

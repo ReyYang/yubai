@@ -5,7 +5,7 @@ import YubaiDesignSystem
 /// The one motion entry: every role's spring, and the Reduce Motion rule decided in one place.
 final class DSMotionRulesTests: XCTestCase {
     private let springs: [DSMotion.Role: Animation?] = [
-        .segmentedThumb: DSMotion.smoothAnimation, .accordion: DSMotion.standardAnimation, .chevronRotate: DSMotion.snappyAnimation,
+        .accordion: DSMotion.standardAnimation, .chevronRotate: DSMotion.snappyAnimation,
         .rowEnter: DSMotion.smoothAnimation, .barGrow: DSMotion.standardAnimation, .number: DSMotion.standardAnimation,
         .floatCard: DSMotion.bouncyAnimation, .sheet: nil,
         .press: DSMotion.snappyAnimation, .pressDim: DSMotion.standardAnimation, .control: DSMotion.snappyAnimation,

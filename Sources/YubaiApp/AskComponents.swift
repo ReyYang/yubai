@@ -66,7 +66,7 @@ struct AskVerdictCard: View {
                     ForEach(expanders) { expander in
                         let isOpen = open.contains(expander.id)
                         Button {
-                            withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
+                            withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) {
                                 if isOpen { open.remove(expander.id) } else { open.insert(expander.id) }
                             }
                         } label: {
@@ -84,7 +84,7 @@ struct AskVerdictCard: View {
                             VStack(spacing: .zero) {
                                 ForEach(expander.rows) { AskFactRow(key: $0.key, value: $0.value) }
                             }.padding(.bottom, DS.Space.s8)
-                                .transition((reduced ? AnyTransition.opacity : .opacity.combined(with: .move(edge: .top))).animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                                .transition((reduced ? AnyTransition.opacity : .opacity.combined(with: .move(edge: .top))).animation(DSMotion.animation(.accordion, reduceMotion: reduced, property: .opacity)))
                         }
                     }
                 }.padding(.top, DS.Space.s12).clipped()

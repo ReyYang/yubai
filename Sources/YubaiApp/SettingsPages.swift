@@ -210,15 +210,16 @@ struct CategorySettingsView: View {
                         .init(title: "改名") { self.menu = nil; store.navigation.settingsSheet = .renameSubcategory(category: menu.category, sub: menu.sub, income: income) },
                         .init(title: "删除", warning: true) {
                             self.menu = nil
-                            store.update("删除小类") { try CategoryModel.removeSubcategory(menu.sub, from: menu.category, income: income, in: &$0) }
+                            _ = withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
+                                store.update("删除小类") { try CategoryModel.removeSubcategory(menu.sub, from: menu.category, income: income, in: &$0) }
+                            }
                         },
                     ])
-                    .transition((reduced ? AnyTransition.opacity : .scale(scale: DSInteraction.floatScale).combined(with: .opacity))
-                        .animation(DSMotion.animation(.popIn, reduceMotion: reduced, property: .opacity)))
                 }
+                .transition((reduced ? AnyTransition.opacity : .scale(scale: DSInteraction.floatScale).combined(with: .opacity))
+                    .animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
             }
         }
-        .animation(DSMotion.animation(.popIn, reduceMotion: reduced), value: menu?.sub)
         .onChange(of: segment) { open = nil }
         .onAppear { if open == nil, let fixture = store.settingsFixture?.openCategory { open = fixture } }
         .dsEdgeSwipeBack()
@@ -230,7 +231,7 @@ struct CategorySettingsView: View {
     private func categoryRow(_ category: YubaiCore.Category, open isOpen: Bool, separator: Bool) -> some View {
         VStack(spacing: .zero) {
             Button {
-                withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { open = isOpen ? nil : category.name }
+                withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) { open = isOpen ? nil : category.name }
             } label: {
                 HStack(spacing: DS.Space.s12) {
                     DSIconView(icon: category.entryIcon, size: DS.Size.icon, color: isOpen ? DS.Color.accentInk : DS.Color.ink2)
@@ -243,6 +244,7 @@ struct CategorySettingsView: View {
                     }
                     DSIconView(icon: .chevron, size: SettingsSpec.categoryChevron, color: isOpen ? DS.Color.ink : DS.Color.chevron)
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .animation(DSMotion.animation(.chevronRotate, reduceMotion: reduced), value: isOpen)
                         .frame(width: SettingsSpec.chevronColumn)
                 }
                 .padding(.leading, DS.Space.s12).padding(.trailing, SettingsSpec.cardInset)
