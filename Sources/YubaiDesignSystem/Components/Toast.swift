@@ -7,6 +7,9 @@ public struct Toast: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var visible = false
     @State private var expanded = false
+    /// When this bar ends, fixed the first time it shows in the foreground. Time in the background counts,
+    /// so a bar never outlives its remaining time by a trip out of the app.
+    @State private var endsAt: Date?
     @State private var naturalHeight: CGFloat = 0
     @State private var intrinsicWidth: CGFloat = 0
     @State private var availableWidth: CGFloat = 0
@@ -35,16 +38,28 @@ public struct Toast: View {
             .task(id: timerKey) {
                 // A bar with its own deadline ends there even when expanded; with VoiceOver on it waits
                 // for the next action instead (deviates from the canvas' 4 seconds on purpose).
-                guard visible, deadline != nil || !expanded, phase == .active, deadline == nil || !voiceOver else { return }
+                guard visible, deadline != nil || !expanded, phase != .background, deadline == nil || !voiceOver else { return }
                 #if DEBUG && targetEnvironment(simulator)
                 if onUndo != nil && DSUITestHooks.keepsUndoReceipt { return }
                 #endif
-                let wait = deadline.map { max(0, $0.timeIntervalSinceNow) } ?? (onUndo == nil ? 4 : 6)
-                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                let end: Date
+                if let deadline { end = deadline }
+                else if let endsAt { end = endsAt }
+                else {
+                    // The clock starts once the bar has been seen: not while the app is only coming back.
+                    guard phase == .active else { return }
+                    end = Date().addingTimeInterval(onUndo == nil ? Self.plainLifetime : Self.undoLifetime)
+                    endsAt = end
+                }
+                let wait = end.timeIntervalSinceNow
+                if wait > 0 { do { try await Task.sleep(for: .seconds(wait)) } catch { return } }
                 guard !Task.isCancelled, deadline != nil || !expanded else { return }
                 dismiss()
             }
     }
+    /// Seconds a bar stays: a plain receipt, and one with 撤销.
+    public static let plainLifetime: TimeInterval = 4
+    public static let undoLifetime: TimeInterval = 6
     private var surface: some View {
         let layout = textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .trailing, spacing: YubaiSpace.space8))
