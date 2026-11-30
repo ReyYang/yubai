@@ -135,7 +135,7 @@ DSSwitch(title: String, isOn: Binding<Bool>)
 | `.pressDim` | standard | 旧按钮样式按下变暗 0.75 |
 | `.control` | snappy | 开关、分段、勾选框、日历翻月、周期预览标记、记一笔类型标签滑块 |
 | `.chevronRotate` | snappy | 箭头旋转 |
-| `.accordion` | standard | 抽屉、分类、展开区域的展开收起（设置分类行、用途抽屉、问余白展开、复盘自定义区间、长提示条展开） |
+| `.accordion` | standard | 抽屉、分类、展开区域的展开收起（设置分类行、用途抽屉、AA 分摊抽屉、问余白展开、复盘自定义区间、长提示条展开） |
 | `.menu` | snappy | 长按菜单、常用菜单、小菜单、抽屉气泡、浮动卡菜单 |
 | `.layout` | smooth | 面板进出、步骤切换、列表插删、搜索态 |
 | `.scroll` | smooth | 替用户滚动：回到顶部、跳到最新一条 |

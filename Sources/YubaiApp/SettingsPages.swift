@@ -244,6 +244,7 @@ struct CategorySettingsView: View {
                     }
                     DSIconView(icon: .chevron, size: SettingsSpec.categoryChevron, color: isOpen ? DS.Color.ink : DS.Color.chevron)
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .animation(DSMotion.animation(.chevronRotate, reduceMotion: reduced), value: isOpen)
                         .frame(width: SettingsSpec.chevronColumn)
                 }
                 .padding(.leading, DS.Space.s12).padding(.trailing, SettingsSpec.cardInset)
