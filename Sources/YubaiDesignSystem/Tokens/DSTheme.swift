@@ -25,7 +25,7 @@ public enum DS {
         /// 小字：日期、单位、总额、说明行。最小 11pt。
         public static let ink3: SwiftUI.Color = DS.adaptive(0x6A604F, 0xA89D88, lightAlpha: 1, darkAlpha: 1, contrast: (0x534939, 0xC6BDA9))
         /// 列表行里的线性图标（ink-3 再淡一档，代替网页的 opacity .75）。
-        public static let iconQuiet: SwiftUI.Color = DS.adaptive(0x6A604F, 0xA89D88, lightAlpha: 191 / 255.0, darkAlpha: 191 / 255.0)
+        public static let iconQuiet: SwiftUI.Color = DS.adaptive(0x6A604F, 0xA89D88, lightAlpha: 191 / 255.0, darkAlpha: 191 / 255.0, contrast: (0x534939, 0xC6BDA9))
         /// 箭头、拖动把手、最弱的图标。
         public static let chevron: SwiftUI.Color = DS.adaptive(0xB9AC93, 0x6B604D, lightAlpha: 1, darkAlpha: 1, contrast: (0x8E836D, 0x827865))
         /// 下一步：记一笔胶囊、键盘上的记下。一屏只有一个。

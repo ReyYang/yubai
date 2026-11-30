@@ -42,6 +42,9 @@ def theme(data):
         dark, da = rgba(token['dark'])
         contrast = ''
         if 'contrast' in token:
+            for scheme in ('light', 'dark'):
+                if len(token['contrast'][scheme].removeprefix('#')) != 6:
+                    raise ValueError(f'color.{name}.contrast.{scheme} must be opaque #RRGGBB; alpha comes from {scheme}')
             high_light, _ = rgba(token['contrast']['light'])
             high_dark, _ = rgba(token['contrast']['dark'])
             contrast = f', contrast: ({high_light}, {high_dark})'

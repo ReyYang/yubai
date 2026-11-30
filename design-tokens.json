@@ -2,7 +2,7 @@
   "$comment": "余白设计系统唯一真源。SwiftUI 的 DSTheme.swift / DSMotion.swift 与网页设计系统预览都由这份文件生成，不要手改生成物。所有数值都按 SwiftUI 语义存：长度单位 pt，阴影 radius 是 SwiftUI .shadow(radius:)（网页端画成 blur = radius × 2），弹簧是 mass / stiffness / damping。",
   "version": 4,
   "color": {
-    "$comment": "值是 #RRGGBB 或 #RRGGBBAA（sRGB）。contrast 是系统「增强对比度」打开时的值，没有就沿用 light / dark。usage 同时是设计系统文档和 Swift 注释。",
+    "$comment": "值是 #RRGGBB 或 #RRGGBBAA（sRGB）。contrast 是系统「增强对比度」打开时的值（只写 #RRGGBB，透明度沿用 light / dark 的），没有就沿用 light / dark。usage 同时是设计系统文档和 Swift 注释。",
     "bg": {
       "light": "#F5F1E5",
       "dark": "#1F1B14",
@@ -54,6 +54,10 @@
     "icon-quiet": {
       "light": "#6A604FBF",
       "dark": "#A89D88BF",
+      "contrast": {
+        "light": "#534939",
+        "dark": "#C6BDA9"
+      },
       "usage": "列表行里的线性图标（ink-3 再淡一档，代替网页的 opacity .75）。"
     },
     "chevron": {
