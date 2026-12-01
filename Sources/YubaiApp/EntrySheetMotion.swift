@@ -25,17 +25,14 @@ struct SpringFlight {
     private(set) var flight: SpringFlight?
     private(set) var opacity = 1.0
     private(set) var closing = false
-    /// True while the sheet springs up after opening. A tap on the scrim then is meant for the sheet
-    /// still rising into place, so it must not close it (产品审计 42).
-    private(set) var opening = false
-    /// When the opening spring settled. A tap is recognised on lift, so a press that began while the
-    /// sheet was still rising can land just after `opening` clears; it still belongs to the opening.
-    @ObservationIgnored private var settledAt: Date?
+    /// Uptime when the opening spring started. For `EntrySpec.openingTapBlock` after that, a scrim tap is
+    /// meant for the sheet still rising into place (tap recognised on lift included), so it must not
+    /// close it (产品审计 42). Cleared once the user drags or the sheet closes.
+    @ObservationIgnored private var openedAt: TimeInterval?
     /// Whether a scrim tap recognised now may close the sheet.
     var acceptsScrimTap: Bool {
-        guard !opening else { return false }
-        guard let settledAt else { return true }
-        return Date.now.timeIntervalSince(settledAt) > EntrySpec.scrimTapGrace
+        guard let openedAt else { return true }
+        return ProcessInfo.processInfo.systemUptime - openedAt > EntrySpec.openingTapBlock
     }
     @ObservationIgnored private var dragOrigin: CGFloat?
     @ObservationIgnored private var sealed = false
@@ -58,7 +55,7 @@ struct SpringFlight {
         } else {
             offset = height
             opacity = 1
-            opening = true
+            openedAt = ProcessInfo.processInfo.systemUptime
             spring(to: 0, velocity: 0)
         }
     }
@@ -87,7 +84,7 @@ struct SpringFlight {
             offset = current
             flight = nil
             closing = false
-            opening = false
+            openedAt = nil
         }
         let movement = (dragOrigin ?? 0) + value.translation.height
         // Spec-Gestures: 向下 1:1；向上橡皮筋 y = 40 × (1 − 1 / (1 + d / 120)).
@@ -126,7 +123,7 @@ struct SpringFlight {
         guard !closing else { return }
         dragOrigin = nil
         closing = true
-        opening = false
+        openedAt = nil
         self.sealed = sealed
         pendingCompletion = onClose
         if reduced {
@@ -150,8 +147,6 @@ struct SpringFlight {
         guard flight?.date == current.date else { return }
         offset = current.target
         flight = nil
-        if opening { settledAt = .now }
-        opening = false
         if closing { completeClose(fallback: onClose) }
     }
 

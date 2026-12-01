@@ -76,7 +76,7 @@ extension EntrySpec {
     static let popoverSpace = "entryPopover" // coordinate space shared by the pills and their pop-out list
     static let dragMinimum: CGFloat = 6 // design-v2 Spec-Gestures: 竖向位移 > 6 才接管
     static let dismissVelocity: CGFloat = 600 // design-v2 Spec-Gestures: 下行速度 > 600 → 收起
-    static let scrimTapGrace: TimeInterval = 0.25 // 产品审计 42：弹出刚停时松手的点按仍算弹出途中
+    static let openingTapBlock: TimeInterval = 0.6 // 产品审计 42：smooth 弹出看上去停稳约 0.45s，再留 0.15s 给弹出途中按下、之后才松手的点按
     static let dismissDistance: CGFloat = 140 // design-v2 Spec-Gestures: 位移 > 140 → 收起
     static let rubberLimit: CGFloat = 40 // design-v2 Spec-Gestures: 向上橡皮筋 40 × (1 − 1/(1 + d/120))
     static let rubberScale: CGFloat = 120 // design-v2 Spec-Gestures: 向上橡皮筋
