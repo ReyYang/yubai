@@ -25,6 +25,7 @@ final class Batch2HomeTests: XCTestCase {
         ledger.entries[1].amount = 800_000
         ledger.savingRule = .fixed(200_000)
         ledger.fixedSavings = 300_000
+        ledger.accounts[0].anchorBalance = 300_000
         ledger.entries.append(Entry(date: now, amount: 620_000, accountID: bank.id, title: "日常"))
         let over = Finance.spendableBreakdown(ledger, now: now)
         XCTAssertEqual(over.rawR, -20_000)
@@ -47,7 +48,7 @@ final class Batch2HomeTests: XCTestCase {
         XCTAssertEqual(Finance.spendableBreakdown(ledger, now: now).spendableDisplayAmount, 20_000)
     }
 
-    func testReimbursementRestoresOnlyThePostingCyclesBucket() throws {
+    func testReimbursementRestoresCashInAnyCycle() throws {
         let prior = date("2026-10-28"), today = date("2026-11-23")
         for originalDate in [today, prior] {
             var (ledger, bank) = sample()
@@ -62,14 +63,12 @@ final class Batch2HomeTests: XCTestCase {
             XCTAssertEqual(receipt.nature, .refund)
             XCTAssertEqual(EntryRecovery.status(for: original, in: ledger, now: today)?.remaining, 0)
             let after = Finance.spendableBreakdown(ledger, now: today)
-            XCTAssertEqual(after.spent, originalDate == today ? before.spent - original.amount : before.spent)
-            XCTAssertEqual(after.available, originalDate == today ? before.available + original.amount : before.available)
-            let expectedReserve = reserve + (originalDate == today ? 0 : original.amount)
+            XCTAssertEqual(after.spent, before.spent - original.amount)
+            XCTAssertEqual(after.available, before.available + original.amount)
             let overview = Reserve.overview(ledger, now: today)
-            XCTAssertEqual(overview.total, expectedReserve)
-            XCTAssertEqual(overview.lines.first(where: { $0.id == "recovery:" + receipt.id.uuidString })?.amount,
-                           originalDate == today ? nil : original.amount)
-            XCTAssertEqual(Reserve.overview(ledger, now: date("2026-12-04")).total, expectedReserve)
+            XCTAssertEqual(overview.total, reserve)
+            XCTAssertFalse(overview.lines.contains { $0.id == "recovery:" + receipt.id.uuidString })
+            XCTAssertEqual(Reserve.overview(ledger, now: date("2026-12-04")).total, reserve)
             XCTAssertThrowsError(try EntryRecovery.receive(originalID: original.id, into: bank.id, in: &ledger, now: today))
             try ledger.validate()
 
@@ -105,9 +104,12 @@ final class Batch2HomeTests: XCTestCase {
         XCTAssertEqual(EntryRecovery.status(for: original, in: ledger, now: october)?.remaining, 2_600)
         XCTAssertThrowsError(try EntryRecovery.receive(originalID: original.id, participantID: people[0].id, into: bank.id, in: &ledger, now: november))
 
+        let before = Finance.spendableBreakdown(ledger, now: november)
         let second = try EntryRecovery.receive(originalID: original.id, participantID: people[1].id, into: bank.id, in: &ledger, now: november)
-        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: november).spent, 0)
-        XCTAssertEqual(Reserve.overview(ledger, now: november).total, 22_600)
+        let after = Finance.spendableBreakdown(ledger, now: november)
+        XCTAssertEqual(after.spent, -2_600)
+        XCTAssertEqual(after.rawR, before.rawR + 2_600)
+        XCTAssertEqual(Reserve.overview(ledger, now: november).total, 20_000)
         let decoded = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(ledger))
         let full = try XCTUnwrap(EntryRecovery.status(for: original, in: decoded, now: november))
         XCTAssertEqual(full.people.compactMap(\.receipt?.id), [first.id, second.id])
@@ -196,7 +198,7 @@ final class Batch2HomeTests: XCTestCase {
         XCTAssertEqual(EntryRecovery.status(for: edited, in: ledger, now: now)?.people.first?.receipt?.id, receipt.id)
     }
 
-    func testBookedRecoveryBucketsSurviveAnchorChangeAndCodableRoundTrip() throws {
+    func testLegacyBookedRecoveryBucketsSurviveAnchorChangeAndCodableRoundTrip() throws {
         let now = date("2026-11-03")
         for anchor in [CycleAnchor.calendarMonth, .payday] {
             var (ledger, bank) = sample()
@@ -205,9 +207,9 @@ final class Batch2HomeTests: XCTestCase {
             var original = Entry(date: date("2026-10-28"), amount: 5_000, accountID: bank.id, title: "报销")
             original.pendingRecovery = .reimbursement
             ledger.entries.append(original)
-            let receipt = try EntryRecovery.receive(originalID: original.id, into: bank.id, in: &ledger, now: now)
+            try EntryRecovery.receive(originalID: original.id, into: bank.id, in: &ledger, now: now)
             let bookedToReserve = anchor == .calendarMonth
-            XCTAssertEqual(receipt.recoveryIntoReserve, bookedToReserve)
+            ledger.entries[ledger.entries.count - 1].recoveryIntoReserve = bookedToReserve
             ledger = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(ledger))
             ledger.cycleAnchor = bookedToReserve ? .payday : .calendarMonth
             XCTAssertEqual(ledger.fixedSavingsTotal(now: now), bookedToReserve ? 25_000 : 20_000)

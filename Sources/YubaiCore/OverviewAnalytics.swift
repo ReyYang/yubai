@@ -317,19 +317,14 @@ public enum OverviewAnalytics {
                 .filter { abs($0.cycleStart.timeIntervalSince(cycle.start)) <= 36 * 3600 }
                 .min { abs($0.cycleStart.timeIntervalSince(cycle.start)) < abs($1.cycleStart.timeIntervalSince(cycle.start)) }
             if let history {
-                if matched.insert(history.cycleStart).inserted { closed += history.saved }
+                if matched.insert(history.cycleStart).inserted { closed += history.savedAtClose }
             } else {
                 closed += Finance.closedFormula(ledger, cycleStart: cycle.start).saving
             }
         }
         let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
-        let deposits = ledger.entries.reduce(Int64(0)) { total, entry in
-            guard entry.deletedAt == nil else { return total }
-            let posting = entry.nature == .investBuy ? entry.date
-                : ledger.fixedSavingsPosting(for: entry, accountsByID: accountsByID, now: now)?.date
-            guard let posting, posting <= now, contains(interval, posting) else { return total }
-            return total + entry.amount
-        }
+        let deposits = ledger.savingsDeposits(accountsByID: accountsByID, now: now)
+            .filter { contains(interval, $0.date) }.reduce(Int64(0)) { $0 + $1.amount }
         return active + closed + deposits
     }
 

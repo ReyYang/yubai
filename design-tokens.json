@@ -2,7 +2,7 @@
   "$comment": "余白设计系统唯一真源。SwiftUI 的 DSTheme.swift / DSMotion.swift 与网页设计系统预览都由这份文件生成，不要手改生成物。所有数值都按 SwiftUI 语义存：长度单位 pt，阴影 radius 是 SwiftUI .shadow(radius:)（网页端画成 blur = radius × 2），弹簧是 mass / stiffness / damping。",
   "version": 4,
   "color": {
-    "$comment": "值是 #RRGGBB 或 #RRGGBBAA（sRGB）。usage 同时是设计系统文档和 Swift 注释。",
+    "$comment": "值是 #RRGGBB 或 #RRGGBBAA（sRGB）。contrast 是系统「增强对比度」打开时的值（只写 #RRGGBB，透明度沿用 light / dark 的），没有就沿用 light / dark。usage 同时是设计系统文档和 Swift 注释。",
     "bg": {
       "light": "#F5F1E5",
       "dark": "#1F1B14",
@@ -26,6 +26,10 @@
     "separator": {
       "light": "#E0D8C9",
       "dark": "#3A3428",
+      "contrast": {
+        "light": "#8A8272",
+        "dark": "#817A6B"
+      },
       "usage": "列表行之间的细线，从文字开始画，不穿过图标。"
     },
     "ink": {
@@ -41,16 +45,28 @@
     "ink-3": {
       "light": "#6A604F",
       "dark": "#A89D88",
+      "contrast": {
+        "light": "#534939",
+        "dark": "#C6BDA9"
+      },
       "usage": "小字：日期、单位、总额、说明行。最小 11pt。"
     },
     "icon-quiet": {
       "light": "#6A604FBF",
       "dark": "#A89D88BF",
+      "contrast": {
+        "light": "#534939",
+        "dark": "#C6BDA9"
+      },
       "usage": "列表行里的线性图标（ink-3 再淡一档，代替网页的 opacity .75）。"
     },
     "chevron": {
       "light": "#B9AC93",
       "dark": "#6B604D",
+      "contrast": {
+        "light": "#8E836D",
+        "dark": "#827865"
+      },
       "usage": "箭头、拖动把手、最弱的图标。"
     },
     "accent": {
@@ -462,19 +478,6 @@
         "y": 1
       },
       "usage": "键盘按键底边。"
-    }
-  },
-  "material": {
-    "$comment": "旧浮层留下的系统材质。底栏、问余白条和其他控件已全部自绘，新界面不用毛玻璃。",
-    "bar": {
-      "swift": "glassEffect",
-      "fallback": "regularMaterial",
-      "css": {
-        "background": "raised",
-        "alpha": 0.84,
-        "blur": 20
-      },
-      "usage": "旧浮层的系统材质；底栏和问余白条已改为自绘，不再用它。"
     }
   },
   "size": {

@@ -147,7 +147,7 @@ final class SalaryDetectionTests: XCTestCase {
         XCTAssertGreaterThan(after.horizonDays, original.horizonDays)
         // The newly known payday starts October 10, excluding October 1–9.
         XCTAssertEqual(after.spendable.income, 800_000); XCTAssertEqual(after.spendable.spent, 90_000)
-        XCTAssertEqual(after.available, original.available + 45_000)
+        XCTAssertEqual(after.available, original.available)
         XCTAssertNil(SalaryDetection.candidate(in: ledger, now: now))
         XCTAssertNil(SalaryDetection.confirm(candidate, in: &ledger, now: now)); XCTAssertEqual(ledger.plans.count, 1)
         ledger = before

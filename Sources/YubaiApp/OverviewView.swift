@@ -53,13 +53,13 @@ struct SavingsView: View {
     // MARK: 每月存
     private var hero: some View {
         VStack(alignment: sharing ? .center : .leading, spacing: YubaiSpace.space4) {
-            Text(sharing ? "存下的钱" : "每月存").yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
+            Text(sharing ? "存着" : "每月存").yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
             HStack(spacing: YubaiSpace.gapGroup) {
                 AmountLabel(cents: sharing ? fixed : fixedTarget, hide: hide, role: .hero)
                 Button { editing = sharing ? .fixed : .target } label: {
                     DSIconView(icon: .edit, size: YubaiFont.callout.size, color: YubaiColor.brandInk)
                         .frame(width: YubaiSize.iconButton, height: YubaiSize.iconButton).controlSurface(in: Circle()).yubaiHitTarget()
-                }.buttonStyle(PressButtonStyle()).accessibilityLabel(sharing ? "修改存下的钱" : "修改每月存")
+                }.buttonStyle(PressButtonStyle()).accessibilityLabel(sharing ? "修改存着" : "修改每月存")
                     .accessibilityIdentifier(sharing ? "editFixedSavings" : "editSavingTarget")
             }
             Text("这个月已存进 " + amount2(store.ledger.reserve.setAside, hide: hide)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk)
@@ -68,7 +68,7 @@ struct SavingsView: View {
     private var fixedSavingsRow: some View {
         Button { editing = .fixed } label: {
             Card(style: .list) {
-                EntryFormRow(title: "存下的钱") {
+                EntryFormRow(title: "存着") {
                     HStack(spacing: YubaiSpace.space8) {
                         AmountLabel(cents: fixed, hide: hide, role: .small, ink: YubaiColor.labelSecondary)
                         DSIconView(icon: .chevron, size: YubaiFont.meta.size, color: YubaiColor.labelSecondary)
@@ -83,12 +83,12 @@ struct SavingsView: View {
         Card {
             VStack(alignment: .leading, spacing: YubaiSpace.gapGroup) {
                 Text("怎么存").yubaiFont(YubaiFont.rowTitle)
-                Segmented(choices: [(false, "固定金额"), (true, "每笔进账留几成")], selection: Binding(get: { sharing }, set: { value in
+                DSSegmented(choices: [(false, "固定金额"), (true, "每笔进账留几成")], selection: Binding(get: { sharing }, set: { value in
                     store.update("存钱") { ledger in
                         ledger.switchSavingMode(sharing: value)
                         if value { ledger.cycleAnchor = .calendarMonth }
                     }
-                }), identifier: { $0 ? "savingMode_share" : "savingMode_fixed" }).accessibilityIdentifier("savingMode")
+                }), width: nil, identifier: { $0 ? "savingMode_share" : "savingMode_fixed" }).accessibilityIdentifier("savingMode")
                 if sharing { EntryFormDivider(); shareChoices }
                 EntryFormDivider()
                 Text("每月从哪天算").yubaiFont(YubaiFont.rowTitle)
@@ -127,14 +127,14 @@ struct SavingsView: View {
         }
     }
     private var cycleAnchorControl: some View {
-        Segmented(choices: [(true, "发工资那天"), (false, "每月 1 号")], selection: Binding(get: { store.ledger.funds.cycleIsPayday }, set: { payday in
+        DSSegmented(choices: [(true, "发工资那天"), (false, "每月 1 号")], selection: Binding(get: { store.ledger.funds.cycleIsPayday }, set: { payday in
             if payday {
                 var monthly = store.ledger.current
                 monthly.plans.removeAll { $0.frequency != .monthly }
                 if Finance.nextPayday(in: monthly, now: Dates.now) == nil { store.navigation.settingsSheet = .cycle; return }
             }
             store.update("存钱") { $0.cycleAnchor = payday ? .payday : .calendarMonth }
-        }), identifier: { $0 ? "savingCycleAnchor_payday" : "savingCycleAnchor_month" }).accessibilityIdentifier("savingCycleAnchor")
+        }), width: nil, identifier: { $0 ? "savingCycleAnchor_payday" : "savingCycleAnchor_month" }).accessibilityIdentifier("savingCycleAnchor")
     }
 
     // MARK: 直接放进来的
@@ -186,7 +186,7 @@ struct SavingsAmountEditor: View {
     init(field: SavingsAmountField, initial: Int64, save: @escaping (Int64) -> Bool) {
         self.field = field; self.save = save; _keypad = State(initialValue: EntryKeypad(amount: initial))
     }
-    private var title: String { field == .fixed ? "存下的钱" : field == .target ? "每月存" : "每笔进账留" }
+    private var title: String { field == .fixed ? "存着" : field == .target ? "每月存" : "每笔进账留" }
     private var valid: Bool {
         guard let value = keypad.amount else { return false }
         return field == .share ? value % 100 == 0 && (100...9000).contains(value) : value >= 0

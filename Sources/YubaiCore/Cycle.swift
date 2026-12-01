@@ -216,7 +216,7 @@ public enum Payday {
             }
             next.entries.append(opening)
             let openingIndex = next.entries.count - 1
-            next.entries[openingIndex].amount = try startingIncome(for: available, in: next, now: now)
+            next.entries[openingIndex].amount = try startingIncome(for: available, at: openingIndex, in: next, now: now)
             if !next.plans[index].settledOccurrences.contains(where: { Dates.day($0) == thisMonth }) {
                 next.plans[index].settledOccurrences.append(thisMonth)
             }
@@ -251,11 +251,11 @@ public enum Payday {
         ledger = next
     }
 
-    private static func startingIncome(for available: Int64, in ledger: Ledger, now: Date) throws -> Int64 {
-        let base = Finance.spendableBreakdown(ledger, now: now)
+    private static func startingIncome(for available: Int64, at index: Int, in ledger: Ledger, now: Date) throws -> Int64 {
+        var projected = ledger
         func remaining(after income: Int64) -> Int64 {
-            base.rawR + base.plannedSaving + income -
-                Finance.plannedSaving(in: ledger, income: base.income + income, cycleStart: base.cycleStart, now: now)
+            projected.entries[index].amount = income
+            return Finance.spendableBreakdown(projected, now: now).rawR
         }
         // Percentage saving rounds to cents. Find the first positive income
         // that yields the requested remainder using that same rounding rule.

@@ -53,7 +53,7 @@ enum AskFixture: String {
         switch self {
         case .nobuy:
             return [user("想买个 1,299 的降噪耳机"),
-                    answer(reply(judgment("降噪耳机", 129_900, "购物"), .skip, "购物只剩 182.00，买了要从机动余钱补 1,117.00",
+                    answer(reply(judgment("降噪耳机", 129_900, "购物"), .skip, "购物只剩 182.00，买了要从存着补 1,117.00",
                                  questions: [PurchaseQuestion(text: "现在这副哪里不满意？", options: ["降噪不够", "坏了", "就是想要"])]), "想买个 1,299 的降噪耳机")]
         case .questions:
             var value = AssistantReply(proposedChangeSets: [], text: "")

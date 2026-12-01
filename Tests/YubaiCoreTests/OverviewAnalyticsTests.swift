@@ -53,9 +53,9 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(result.spent, Finance.spendableBreakdown(ledger, now: now).spent)
         XCTAssertEqual(result.spent, 20_000)
         XCTAssertEqual(result.previousSpent, 12_000)
-        XCTAssertEqual(result.saved, 25_000)
+        XCTAssertEqual(result.saved, 20_000)
         XCTAssertEqual(result.previousSaved, 15_000)
-        XCTAssertEqual(result.savedDelta, 10_000)
+        XCTAssertEqual(result.savedDelta, 5_000)
     }
 
     private func history(_ amounts: [String: Int64], account: Account, months: [String] = ["2026-08", "2026-09", "2026-10"]) -> [Entry] {
@@ -276,7 +276,8 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(adjustment?.amount, 5_000)
         XCTAssertEqual(adjustment?.nature, .adjustmentOut)
         XCTAssertEqual(adjustment?.source, "对余额")
-        XCTAssertEqual(ledger.periodReconciliations.last?.floor, preview.floor)
+        XCTAssertTrue(ledger.periodReconciliations.isEmpty)
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: now), preview.spendableAfter)
         XCTAssertEqual(ledger.cards[0].dismissedAt, now)
         XCTAssertNil(ledger.cards[1].dismissedAt)
         let creditAdjustment = try Reconciliation.reconcileAccount(&ledger, accountID: credit.id, actualBalance: -7_500, now: now)
@@ -409,7 +410,7 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(result.highlightLabel, "11.20 转账到账")
     }
 
-    func testNonCashReconciliationsPreserveCashMismatchAndSettlement() throws {
+    func testNonCashReconciliationsPreserveCashReminderAndReflectCreditDebtAtClose() throws {
         var (ledger, bank) = sample()
         let credit = Account(name: "信用卡", kind: .credit, balance: -10_000, at: date("2026-10-01"))
         let receivable = Account(name: "待收", kind: .receivable, balance: 30_000, at: date("2026-10-01"))
@@ -430,7 +431,8 @@ final class OverviewAnalyticsTests: XCTestCase {
         for index in ledger.entries.indices.dropFirst() { ledger.entries[index].source = "对余额" }
         Savings.closeCycles(&ledger, now: now)
         XCTAssertNotNil(expected.savingHistory.last)
-        XCTAssertEqual(ledger.savingHistory, expected.savingHistory)
+        XCTAssertEqual(ledger.savingHistory.last?.saved, expected.savingHistory.last?.saved)
+        XCTAssertEqual(ledger.savingHistory.last?.unspent, expected.savingHistory.last!.unspent! - 30_000)
     }
 
     func testCreditReconciliationSupportsEitherSignAndZero() throws {
