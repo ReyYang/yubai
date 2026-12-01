@@ -191,8 +191,15 @@ extension AppStore {
 
     func openEntrySheet(_ prefill: QuickEntryPrefill? = nil) {
         if let current = entry.entrySheet {
-            guard prefill != nil else { return }
-            current.retainDraft()
+            if current.leaving {
+                // The old sheet is already on its way out; finish it now so this tap opens the next one.
+                let session = entry.homeEntrySession
+                closeEntrySheet(current.id)
+                entry.homeEntrySession = session
+            } else {
+                guard prefill != nil else { return }
+                current.retainDraft()
+            }
         }
         navigation.sheet = nil
         navigation.sheetSource = nil

@@ -11,7 +11,7 @@ struct ReviewView: View {
         let snapshot = store.ledger.overviewReview(selection: selection)
         let hidden = store.ledger.preferences.hideAmounts
         VStack(alignment: .leading, spacing: .zero) {
-            Button { store.overview.reviewPeriodSheet = selection } label: {
+            Button { store.overview.reviewPeriodOpening &+= 1; store.overview.reviewPeriodSheet = selection } label: {
                 HStack(alignment: .firstTextBaseline, spacing: OverviewSpec.inlineGap) {
                     Text(OverviewPeriodChoice(selection).title).dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink)
                     Text(OverviewDisplay.range(snapshot.window.displayedRange)).dsText(DS.Font.tSub)
