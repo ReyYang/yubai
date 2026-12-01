@@ -9,6 +9,31 @@ final class ImportTests: XCTestCase {
         let rows = try CSV.parse(CSV.decode(Data(text.utf8))); XCTAssertEqual(rows.count, 2); let last = try XCTUnwrap(rows.last); XCTAssertGreaterThan(last.count, 1); if last.count > 1 { XCTAssertEqual(last[1], "咖啡,\"双份\"\n第二行") }
         XCTAssertThrowsError(try CSV.parse("a,b\n\"broken"))
     }
+    func testOwnExportImportsWithoutCategoryQuestions() throws {
+        var l = ledger()
+        let csv = """
+        "日期","金额","性质","用途","分类","小项","账户","转入账户","备注","来源"
+        "2025-11-04 00:00","42.02","支出","麻辣香锅","餐饮","","银行卡","","","手动"
+        "2025-11-05 00:00","600.00","收入","兼职","其他支出","","银行卡","","","手动"
+        "2025-11-06 00:00","30.00","消费退款","退货","其他收入","","银行卡","","","手动"
+        "2025-11-07 00:00","18.00","支出","","没分类","","银行卡","","","手动"
+        "2025-11-08 00:00","50.00","支出","话费","自己起的分类","","银行卡","","","手动"
+
+        """
+        let data = Data(csv.utf8)
+        let p = try BillImporter.preview(data: data, filename: "yubai.csv", accountID: l.accounts[0].id, ledger: l, accountMappings: ["银行卡": l.accounts[0].id], requireAccountMapping: true)
+        XCTAssertEqual(p.rows.map(\.status), Array(repeating: .ready, count: 5))
+        let waiting = p.rows.filter { CategoryMapping.needsChoice($0.sourceCategory, in: l, income: $0.entry?.nature.categoryIncome ?? false, mappings: [:]) }
+        XCTAssertEqual(waiting.map(\.sourceCategory), ["自己起的分类"])
+        XCTAssertEqual(p.rows[1].entry?.category, "其他支出")
+        XCTAssertEqual(p.rows[2].entry?.category, "其他收入")
+        XCTAssertTrue(Classification.isPending(try XCTUnwrap(p.rows[3].entry)))
+        XCTAssertFalse(CategoryMapping.needsChoice("自己起的分类", in: l, income: false, mappings: ["自己起的分类": "其他支出"]))
+        XCTAssertNil(CategoryMapping.known("自己起的分类", in: l, income: false))
+        let mapped = try BillImporter.preview(data: data, filename: "yubai.csv", accountID: l.accounts[0].id, ledger: l, accountMappings: ["银行卡": l.accounts[0].id], requireAccountMapping: true, categoryMappings: ["自己起的分类": "其他支出"])
+        _ = try BillImporter.commit(mapped, data: data, to: &l)
+        XCTAssertEqual(l.activeEntries.count, 5)
+    }
     func testWeChatPreambleIDsAndIncompleteRows() throws {
         let l = ledger(); let p = try BillImporter.preview(data: file("wechat.csv"), filename: "wechat.csv", accountID: l.accounts[0].id, ledger: l)
         XCTAssertEqual(p.source, "微信"); XCTAssertEqual(p.readyCount, 3)

@@ -300,6 +300,7 @@ public enum BillImporter {
                 var entry = Entry(date: date, amount: abs(signed), nature: nature, accountID: mappedAccount, title: title, category: Classification.pendingCategory)
                 let label = rawSub.isEmpty ? rawMain : rawMain + "/" + rawSub
                 let hint = explicitCategory.flatMap { CategoryMapping.match($0, in: ledger, income: nature != .refund && nature.inflow) }
+                    ?? (CategoryMapping.match(sourceCategory, in: ledger, income: nature.categoryIncome) == nil ? CategoryMapping.known(sourceCategory, in: ledger, income: nature.categoryIncome) : nil)
                     ?? CategoryGuesser.guess(entry, in: ledger, billLabel: label)
                 if let hint { entry.category = hint.category; entry.subcategory = hint.subcategory }
                 if isTransfer { entry.category = "内部移动" }
