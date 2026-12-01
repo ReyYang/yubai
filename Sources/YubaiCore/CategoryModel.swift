@@ -193,9 +193,10 @@ public enum CategoryMapping {
     }
 
     /// Whether an imported row still waits for the person to say where its
-    /// category goes. Empty and 「没分类」 labels never do: they land in 待整理.
+    /// category goes. Empty and 「没分类」 labels never do (they land in 待整理), nor system names like 「内部移动」.
     public static func needsChoice(_ label: String, in ledger: Ledger, income: Bool, mappings: [String: String]) -> Bool {
         !label.isEmpty && !Classification.isPending(label) && mappings[label] == nil && known(label, in: ledger, income: income) == nil
+            && !ledger.categories.contains(where: { $0.system && $0.name == label.trimmingCharacters(in: .whitespacesAndNewlines) })
     }
 }
 

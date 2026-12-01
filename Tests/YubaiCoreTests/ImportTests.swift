@@ -41,14 +41,18 @@ final class ImportTests: XCTestCase {
         let csv = """
         "日期","金额","性质","用途","分类","小项","账户","转入账户","备注","来源"
         "2025-11-04 08:00","8.00","支出","包子","餐饮","早餐","银行卡","","","手动"
+        "2025-11-04 22:00","30.00","支出","烧烤","餐饮","夜宵不存在","银行卡","","","手动"
         "2025-11-05 00:00","100.00","自有账户转账","","内部移动","","银行卡","微信零钱","","手动"
 
         """
         let p = try BillImporter.preview(data: Data(csv.utf8), filename: "yubai.csv", accountID: l.accounts[0].id, ledger: l, requireAccountMapping: true)
-        XCTAssertEqual(p.rows.map(\.status), [.needsAccount, .ready])
+        XCTAssertEqual(p.rows.map(\.status), [.needsAccount, .needsAccount, .ready])
         XCTAssertEqual(p.rows[0].entry?.subcategory, "早餐")
-        XCTAssertEqual(p.rows[1].entry?.accountID, l.accounts[0].id)
-        XCTAssertEqual(p.rows[1].entry?.otherAccountID, l.accounts[1].id)
+        XCTAssertEqual(p.rows[1].entry?.category, "餐饮")
+        XCTAssertNil(p.rows[1].entry?.subcategory)
+        XCTAssertEqual(p.rows[2].entry?.accountID, l.accounts[0].id)
+        XCTAssertEqual(p.rows[2].entry?.otherAccountID, l.accounts[1].id)
+        XCTAssertEqual(p.rows.filter { CategoryMapping.needsChoice($0.sourceCategory, in: l, income: $0.entry?.nature.categoryIncome ?? false, mappings: [:]) }.count, 0)
         _ = l
     }
     func testWeChatPreambleIDsAndIncompleteRows() throws {

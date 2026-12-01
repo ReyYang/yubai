@@ -191,7 +191,9 @@ public enum BillImporter {
         let idCol = index(["交易单号", "交易号", "交易流水号", "流水号", "交易参考号", "凭证号", "交易序号", "订单号", "交易订单号", "id"]) ?? index(["商户单号"])
         let noteCol = mapping?.note ?? (mapping == nil ? index(["备注", "memo", "notes", "note"]) : nil)
         let categoryCol = mapping?.category ?? index(["分类", "交易分类", "消费分类", "账单分类", "收支分类", "一级分类", "类别", "分类名称", "category"])
-        let subcategoryCol = mapping?.subcategory ?? index(["二级分类", "子分类", "子类别", "小项", "subcategory"])
+        let subcategoryCol = mapping?.subcategory ?? index(["二级分类", "子分类", "子类别", "subcategory"])
+        // Yubai's own export: 「小项」 only fills in a small item of the main the row already landed in.
+        let smallItemCol = mapping == nil ? index(["小项"]) : nil
         let fromAccountCol = index(["转出账户", "转出帐户", "支出账户", "from account"])
         let toAccountCol = index(["转入账户", "转入帐户", "收入账户", "to account"])
         let currencyCol = index(["币种", "货币", "currency"])
@@ -304,6 +306,8 @@ public enum BillImporter {
                     ?? (CategoryMapping.match(sourceCategory, in: ledger, income: nature.categoryIncome) == nil ? CategoryMapping.known(sourceCategory, in: ledger, income: nature.categoryIncome) : nil)
                     ?? CategoryGuesser.guess(entry, in: ledger, billLabel: label)
                 if let hint { entry.category = hint.category; entry.subcategory = hint.subcategory }
+                if subcategoryCol == nil, entry.subcategory == nil, case let small = field(smallItemCol), !small.isEmpty,
+                   ledger.selectableCategories.contains(where: { $0.name == entry.category && $0.income == nature.categoryIncome && $0.subcategories.contains(small) }) { entry.subcategory = small }
                 if isTransfer { entry.category = "内部移动" }
                 if isTransfer { entry.otherAccountID = toAccount }
                 entry.note = [field(noteCol), rawCounterparty.isEmpty ? "" : "对手信息：" + rawCounterparty, status.isEmpty ? "" : "原账单状态：" + status, method.isEmpty ? "" : "收付款方式：" + method].filter { !$0.isEmpty }.joined(separator: "\n"); entry.source = source; entry.sourceRow = line; entry.externalID = field(idCol).replacingOccurrences(of: "\t", with: "")
