@@ -103,7 +103,7 @@ struct ReviewDrillView: View {
                 OverviewBillRow(entry: entry, amount: HomeDisplay.billAmount(entry, hidden: hidden),
                                 date: OverviewDisplay.day(entry.date, now: now),
                                 tint: entry.nature.inflow ? DS.Color.accentInk : DS.Color.ink,
-                                swatch: color, separator: index > 0) { store.navigation.billCardID = entry.id }
+                                swatch: color, separator: index > 0) { store.openBill(entry.id) }
             }
             if data.totalCount > 0 {
                 Button {

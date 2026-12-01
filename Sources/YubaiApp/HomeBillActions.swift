@@ -9,7 +9,7 @@ struct BillUndoNotice: Identifiable, Equatable {
     let label: String
     let entryIDs: Set<UUID>
     let deletedAt: Date
-    /// Wall-clock end of the 4-second bar; coming back from background keeps it.
+    /// Wall-clock end of the 4-second bar. Entering the background clears it immediately.
     let deadline: Date
 
     /// Still undoable: before its deadline, or any time while VoiceOver is on (it waits for the next action).
@@ -48,6 +48,18 @@ extension Entry {
 }
 
 extension AppStore {
+    func dismissToastsOnBackground() {
+        navigation.toast = nil
+        navigation.billUndo = nil
+        navigation.billUndoExpiry?.cancel()
+        navigation.billUndoExpiry = nil
+        navigation.unsortedUndo = nil
+        navigation.unsortedUndoRestoration = nil
+        entry.saveToastTask?.cancel()
+        entry.saveToastTask = nil
+        entry.pendingSaveToast = nil
+    }
+
     func perform(_ action: BillMenuAction, on entry: Entry) {
         switch action {
         case .edit: openBillEditor(entry)

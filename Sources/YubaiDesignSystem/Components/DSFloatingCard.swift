@@ -26,6 +26,8 @@ public struct DSFloatingCard: View {
     public var amountColor = DS.Color.ink
     public var effectValue = ""
     public var effectTail = ""
+    /// The effect pill turns amber when the bill pushes a budget to 85% or over it.
+    public var effectWarning = false
     public var route: (Route, Route)?
     public var recovery: AnyView?
     public var recategorizationEnabled = true
@@ -57,10 +59,10 @@ public struct DSFloatingCard: View {
                         if !effectValue.isEmpty { Text(effectValue).fontWeight(.semibold) }
                         if !effectTail.isEmpty { Text(effectTail) }
                     }.dsText(DS.Font.tLabel).monospacedDigit()
-                        .foregroundStyle(DS.Color.accentInk)
+                        .foregroundStyle(effectWarning ? DS.Color.warnInk : DS.Color.accentInk)
                         .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                         .padding(.horizontal, DS.Space.s12).frame(minHeight: HomeSpec.effectHeight)
-                        .dsPill(DS.Color.accentSoft).padding(.top, HomeSpec.formulaTop)
+                        .dsPill(effectWarning ? DS.Color.warnSoft : DS.Color.accentSoft).padding(.top, HomeSpec.formulaTop)
                 }
             }.padding(.horizontal, HomeSpec.billCenterInset)
             if let recovery { recovery.padding(.horizontal, DS.Space.s16).padding(.top, HomeSpec.recoveryTop) }
@@ -104,7 +106,7 @@ public struct DSFloatingCard: View {
             .padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.chipH)
             .dsPill(positive ? DS.Color.accentSoft : DS.Color.surface)
     }
-    public init(name: String, amount: String, impact: String, metadata: String, note: String? = nil, warning: String? = nil, showsMenu: Bool = false, onMore: @escaping () -> Void = {}, onDone: @escaping () -> Void = {}, onEdit: @escaping () -> Void = {}, onRecategorize: @escaping () -> Void = {}, onDuplicate: @escaping () -> Void = {}, onDelete: @escaping () -> Void = {}, amountColor: Color = DS.Color.ink, effectValue: String = "", effectTail: String = "", route: (Route, Route)? = nil, recovery: AnyView? = nil, recategorizationEnabled: Bool = true) {
+    public init(name: String, amount: String, impact: String, metadata: String, note: String? = nil, warning: String? = nil, showsMenu: Bool = false, onMore: @escaping () -> Void = {}, onDone: @escaping () -> Void = {}, onEdit: @escaping () -> Void = {}, onRecategorize: @escaping () -> Void = {}, onDuplicate: @escaping () -> Void = {}, onDelete: @escaping () -> Void = {}, amountColor: Color = DS.Color.ink, effectValue: String = "", effectTail: String = "", effectWarning: Bool = false, route: (Route, Route)? = nil, recovery: AnyView? = nil, recategorizationEnabled: Bool = true) {
         self.name = name
         self.amount = amount
         self.impact = impact
@@ -121,6 +123,7 @@ public struct DSFloatingCard: View {
         self.amountColor = amountColor
         self.effectValue = effectValue
         self.effectTail = effectTail
+        self.effectWarning = effectWarning
         self.route = route
         self.recovery = recovery
         self.recategorizationEnabled = recategorizationEnabled
