@@ -194,8 +194,8 @@ struct EntrySheetPositionModifier: ViewModifier {
                     if y < 0 { fill.frame(height: -y).allowsHitTesting(false) }
                 }
                 .opacity(motion.opacity)
-                // The sheet itself keeps taking touches while it closes, so a drag can still catch it
-                // mid-way (animations stay interruptible); only the scrim lets go (产品审计 4).
+                // A closing sheet is leaving: touches go to what it uncovers, not to the sheet (产品审计 4).
+                .allowsHitTesting(!motion.closing)
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) {
             motion.updateHeight($0, reduced: reduced)
