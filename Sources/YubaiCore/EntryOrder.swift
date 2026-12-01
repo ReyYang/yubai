@@ -6,12 +6,18 @@ import Foundation
 /// and use their own transaction time instead. Ties fall back to the bill's own time, then the id, so rows never swap.
 public enum EntryOrder {
     public struct Key: Comparable, Sendable {
-        let day: Date, recorded: Date, date: Date, id: String
-        public static func < (a: Key, b: Key) -> Bool { (a.day, a.recorded, a.date, a.id) < (b.day, b.recorded, b.date, b.id) }
+        let day: Date, recorded: Date, date: Date, id: UUID
+        /// The id's string is only built on a full tie.
+        public static func < (a: Key, b: Key) -> Bool {
+            if a.day != b.day { return a.day < b.day }
+            if a.recorded != b.recorded { return a.recorded < b.recorded }
+            if a.date != b.date { return a.date < b.date }
+            return a.id.uuidString < b.id.uuidString
+        }
     }
 
     public static func key(_ entry: Entry, day: Date) -> Key {
-        Key(day: day, recorded: entry.recordedAt ?? entry.date, date: entry.date, id: entry.id.uuidString)
+        Key(day: day, recorded: entry.recordedAt ?? entry.date, date: entry.date, id: entry.id)
     }
     public static func key(_ entry: Entry, calendar: Calendar = Dates.calendar) -> Key {
         key(entry, day: calendar.startOfDay(for: entry.date))

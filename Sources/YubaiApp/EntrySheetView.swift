@@ -1071,17 +1071,26 @@ struct BalanceAfterLine: View {
     /// One Text per row: the words stay put, only changed digits roll, and at large sizes a row wraps
     /// as one sentence. From AX1 a transfer gives each account its own row.
     @ViewBuilder private var rows: some View {
-        if lines.count > 1 && typeSize.isAccessibilitySize {
-            VStack(spacing: .zero) {
-                ForEach(lines, id: \.accountID) { line in
-                    row("记完 " + line.accountName + " " + text(line), value: line.balance)
-                }
-            }
-        } else if lines.count == 1, let line = lines.first {
+        if lines.count == 1, let line = lines.first {
             row((line.owes && !hidden ? "记完欠 " : "记完余额 ") + text(line), value: line.balance)
+        } else if typeSize.isAccessibilitySize {
+            perAccount
         } else {
-            row("记完 " + lines.map { $0.accountName + " " + text($0) }.joined(separator: " · "),
-                value: lines.reduce(0) { $0 &+ $1.balance })
+            // A transfer stays on one line while both balances fit; otherwise each account gets its own row,
+            // so the second balance is never cut off.
+            ViewThatFits(in: .horizontal) {
+                row("记完 " + lines.map { $0.accountName + " " + text($0) }.joined(separator: " · "),
+                    value: lines.first?.balance ?? 0)
+                perAccount
+            }
+        }
+    }
+
+    private var perAccount: some View {
+        VStack(spacing: .zero) {
+            ForEach(lines, id: \.accountID) { line in
+                row("记完 " + line.accountName + " " + text(line), value: line.balance)
+            }
         }
     }
 

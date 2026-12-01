@@ -431,6 +431,8 @@ public enum EntrySaveMapper {
         edited.amount = draft.amount
         edited.date = draft.date
         edited.accountID = draft.accountID
+        // A matched far-side posting day belongs to that account only; another destination posts on the bill's date.
+        if draft.otherAccountID != original.otherAccountID { edited.otherDate = nil }
         edited.otherAccountID = draft.otherAccountID
         edited.intoFixedSavings = draft.intoFixedSavings
         edited.fromReserve = draft.fromReserve

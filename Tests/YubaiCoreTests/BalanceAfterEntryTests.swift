@@ -81,4 +81,23 @@ final class BalanceAfterEntryTests: XCTestCase {
         let kept = bill(1_000, "2026-11-30 10:00:00")
         XCTAssertEqual(balances(kept, ledger([gone, kept])), [329_000])
     }
+
+    func testABillNotPostedYetIsLeftOutLikeTheBalanceNow() {
+        // Recorded yesterday by an import merge, but it only posts at 18:00 today.
+        let later = bill(20_000, "2026-11-30 18:00:00", recorded: "2026-11-29 20:00:00")
+        let seen = bill(5_000, "2026-11-30 09:00:00", recorded: "2026-11-30 09:00:00")
+        let book = ledger([later, seen])
+        let now = at("2026-11-30 10:00:00")
+        XCTAssertEqual(BalanceAfterEntry.lines(for: seen, in: book, now: now).map(\.balance), [325_000])
+        XCTAssertEqual(325_000, Finance.balance(card, in: book, at: now))
+    }
+
+    func testTransferFarSidePostingLaterCountsOnItsOwnDay() {
+        var move = bill(10_000, "2026-11-29 10:00:00", nature: .transfer)
+        move.otherAccountID = fund.id; move.otherDate = at("2026-11-30 10:00:00")
+        let spend = bill(1_000, "2026-11-29 20:00:00", account: fund)
+        let book = ledger([move, spend])
+        XCTAssertEqual(BalanceAfterEntry.lines(for: spend, in: book, now: at("2026-11-30 12:00:00")).map(\.balance), [1_199_000])
+        XCTAssertEqual(BalanceAfterEntry.lines(for: move, in: book, now: at("2026-11-30 12:00:00")).map(\.balance), [320_000, 1_209_000])
+    }
 }

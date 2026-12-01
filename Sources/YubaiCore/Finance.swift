@@ -455,7 +455,7 @@ public struct LedgerPresentationCache {
         prepare(ledger, revision: revision)
         let key = RecordsKey(categories: categories, income: income, interval: interval, subcategory: subcategory)
         if let value = records[key] { return value }
-        if sortedEntries == nil { sortedEntries = ledger.entries.sorted { $0.date > $1.date } }
+        if sortedEntries == nil { sortedEntries = EntryOrder.newestFirst(ledger.entries) }
         if byID == nil { byID = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) }) }
         let lookup = byID!
         let resolved = Set(categories.map { ledger.resolveCategory($0, income: income) })
@@ -480,7 +480,7 @@ public struct LedgerPresentationCache {
         prepare(ledger, revision: revision)
         let key = EvidenceKey(ids: ids, activeOnly: activeOnly)
         if let value = evidence[key] { return value }
-        if sortedEntries == nil { sortedEntries = ledger.entries.sorted { $0.date > $1.date } }
+        if sortedEntries == nil { sortedEntries = EntryOrder.newestFirst(ledger.entries) }
         let value = sortedEntries!.filter { ids.contains($0.id) && (!activeOnly || $0.deletedAt == nil) }
         if evidence.count >= 32 { evidence.removeAll(keepingCapacity: true) }
         evidence[key] = value; return value

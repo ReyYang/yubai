@@ -264,7 +264,10 @@ public enum OverviewAnalytics {
                                      highlightIndex: highlight.map { dayCount(from: start, to: $0) },
                                      highlightLabel: highlight.flatMap { date in title.map { monthDay(date) + " " + $0 } },
                                      startLabel: monthDay(start), endLabel: "今天",
-                                     recentEntries: postings.reversed().filter { $0.date <= now }.map(\.entry))
+                                     recentEntries: postings.filter { $0.date <= now }
+                                         // The list order, read at the day each bill reaches this account.
+                                         .map { (EntryOrder.Key(day: Dates.day($0.date), recorded: $0.entry.recordedAt ?? $0.date, date: $0.date, id: $0.entry.id), $0.entry) }
+                                         .sorted { $0.0 > $1.0 }.map(\.1))
     }
 
     public static func changePercent(_ amount: Int64, previous: Int64) -> Double? {
