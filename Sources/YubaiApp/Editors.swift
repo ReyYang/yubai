@@ -4,12 +4,12 @@ import YubaiDesignSystem
 
 struct AccountsView: View {
     @Environment(AppStore.self) private var store
-    private var handAccounts: [Account] { store.ledger.accounts.filter { !$0.archived && ($0.kind == .cash || $0.kind == .bank) } }
-    private var otherAccounts: [Account] { store.ledger.accounts.filter { $0.archived || ($0.kind != .cash && $0.kind != .bank) } }
+    private var handAccounts: [Account] { store.ledger.current.visibleAccounts.filter { !$0.archived && ($0.kind == .cash || $0.kind == .bank) } }
+    private var otherAccounts: [Account] { store.ledger.current.visibleAccounts.filter { $0.archived || ($0.kind != .cash && $0.kind != .bank) } }
     var body: some View {
         let hand = handAccounts, other = otherAccounts
         Page(spacing: YubaiSpace.gapSection, topPadding: YubaiSpace.gapGroup) {
-            if store.ledger.accounts.isEmpty { EmptyState(.acctDebit, "还没有账户", action: "添加账户", actionIdentifier: "addAccount", onAction: { store.navigation.settingsSheet = .accountAdd(nil, onboarding: false) }) }
+            if store.ledger.current.visibleAccounts.isEmpty { EmptyState(.acctDebit, "还没有账户", action: "添加账户", actionIdentifier: "addAccount", onAction: { store.navigation.settingsSheet = .accountAdd(nil, onboarding: false) }) }
             if !hand.isEmpty { totalBlock(hand) }
             if !hand.isEmpty { accountGroup(hand, heading: nil) }
             if !other.isEmpty { accountGroup(other, heading: "不算在手上的") }
@@ -57,13 +57,13 @@ struct AccountsView: View {
         }
     }
     @ViewBuilder private func actions(hasHand: Bool) -> some View {
-        if hasHand || !store.ledger.accounts.isEmpty {
+        if hasHand || !store.ledger.current.visibleAccounts.isEmpty {
             ChipFlow {
                 if hasHand {
                     Button("对一下余额") { store.openBalanceReconciliation() }
                         .buttonStyle(SecondaryButtonStyle(compact: true)).accessibilityIdentifier("reconcileAll")
                 }
-                if !store.ledger.accounts.isEmpty {
+                if !store.ledger.current.visibleAccounts.isEmpty {
                     Button { store.navigation.settingsSheet = .accountAdd(nil, onboarding: false) } label: { Text("加一个账户") }
                         .buttonStyle(SecondaryButtonStyle(background: YubaiColor.raised, compact: true)).accessibilityIdentifier("addAccount")
                 }

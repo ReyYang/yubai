@@ -3,10 +3,12 @@ import YubaiCore
 import YubaiDesignSystem
 
 enum EntryDrawer: Equatable {
-    case purpose, calendar, source, destination, more, split
+    case purpose, calendar, source, destination, more, split, lend
 
     /// Lists that pop out of a pill above the sheet; only one is open at a time.
-    var isPopover: Bool { [.calendar, .source, .destination, .more].contains(self) }
+    var isPopover: Bool { [.calendar, .source, .destination, .more, .lend].contains(self) }
+    /// The pill a list pops out of: 借给谁 rises from ··· like the list it was picked in.
+    var anchor: EntryDrawer { self == .lend ? .more : self }
 }
 
 /// The two accounts of a 转账 read back, its nature and whether it was 存入. While the draft keeps
@@ -42,6 +44,8 @@ struct EntrySheetDraft: Equatable {
     var keptRoute: EntryKeptRoute?
     /// The person picked a 从 or 到 account in this sheet; until then an edited 转账 replays its own route.
     var routeTouched = false
+    /// Canvas Q-Lend 借出：借给谁。Set, the bill saves as a lend and needs no category.
+    var lendTo: String?
 
     var nature: Nature {
         if let originalNature { return originalNature }
@@ -152,6 +156,8 @@ struct EntryCategoryState: Equatable {
     /// 算作存入: what this cycle will have saved once this transfer lands.
     var depositedThisCycle: Int64?
     var categoryPulse = 0
+    /// 借出: 还能花 before and after, worked out like the other effects.
+    var lendEffect: EntryLendEffect?
     var failure: String?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     private var fixtureBaseline: EntrySheetDraft?
@@ -190,7 +196,7 @@ struct EntryCategoryState: Equatable {
             draft = EntrySheetDraft()
             draft.date = HomeFixture.current?.now ?? Dates.now
             draft.type = store.entry.lastEntryType == .deposit ? .transfer : store.entry.lastEntryType
-            if store.ledger.accounts.contains(where: { $0.id == store.entry.lastEntryAccountID && !$0.archived }) {
+            if store.ledger.current.visibleAccounts.contains(where: { $0.id == store.entry.lastEntryAccountID && !$0.archived }) {
                 draft.accountID = store.entry.lastEntryAccountID
             }
         }
@@ -225,7 +231,7 @@ struct EntryCategoryState: Equatable {
     var hasReceipt: Bool { draft.screenshot != nil }
     var hidesKeypad: Bool { drawer == .purpose }
     var canRepeat: Bool {
-        guard editingID == nil else { return false }
+        guard editingID == nil, draft.lendTo == nil else { return false }
         return draft.originalNature == nil && (draft.type == .income || draft.type == .expense ||
             (savesAsDeposit && account(draft.destinationID)?.kind == .investment))
     }
@@ -253,7 +259,7 @@ struct EntryCategoryState: Equatable {
     /// What 记下 needs: an amount, and a category unless the money only moves between accounts.
     /// Editing keeps an untouched 待整理 bill as it was; a changed direction or a cleared category asks again.
     var categoryReady: Bool {
-        draft.isRoute || draft.relatedEntryID != nil || selectedCategory != nil || (editingID == nil && shownSuggestion != nil)
+        draft.isRoute || draft.lendTo != nil || draft.relatedEntryID != nil || selectedCategory != nil || (editingID == nil && shownSuggestion != nil)
             || (!categoryTouched && initialCategory?.route == false && initialCategory?.category == nil
                 && initialCategory == EntryCategoryState(draft))
     }
@@ -301,6 +307,8 @@ struct EntryCategoryState: Equatable {
         let selectedID = destination ? draft.destinationID : draft.accountID
         return EntrySaveMapper.selectableAccounts(in: ledger, keeping: originalID).filter { account in
             if account.id == originalID && account.id == selectedID { return true }
+            // A lend comes out of cash or a bank card only.
+            if draft.lendTo != nil && !destination && account.kind != .cash && account.kind != .bank { return false }
             if destination { return draft.isRoute && account.id != draft.accountID }
             return true
         }
@@ -338,6 +346,7 @@ struct EntryCategoryState: Equatable {
         draft.incomeNextCycle = false
         draft.personalShare = ""
         draft.recoveryParticipants = nil
+        draft.lendTo = nil
         fixtureSplitNames = []
         suggestion = nil
         drawer = nil
@@ -391,6 +400,7 @@ struct EntryCategoryState: Equatable {
 
     /// The ··· list: pick one to set it, pick the current one again to clear it. Either way the list closes.
     func choose(_ exception: EntryException) {
+        draft.lendTo = nil
         draft.exception = draft.exception == exception ? nil : exception
         if draft.exception != nil { draft.repeatMonthly = false }
         drawer = nil
@@ -398,7 +408,45 @@ struct EntryCategoryState: Equatable {
 
     func clearException() {
         draft.exception = nil
+        draft.lendTo = nil
         if drawer == .split { drawer = nil }
+    }
+
+    /// 借给谁: a name picked or typed. The bill becomes a lend; 从存着出、待报销、待 AA and 每月 go.
+    func lend(to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        draft.lendTo = name
+        // Q-Lend: only cash or a bank card can lend; a credit card switches to the last one used, else the first.
+        if let current = account(draft.accountID), current.kind != .cash && current.kind != .bank,
+           let cash = lendingAccount {
+            draft.accountID = cash
+        }
+        draft.exception = nil
+        draft.repeatMonthly = false
+        needsCategory = false
+        drawer = nil
+    }
+
+    /// The account a lend moves money from when the picked one cannot lend: the last cash or bank card used, else the first.
+    private var lendingAccount: UUID? {
+        let cash = accounts(destination: false).filter { $0.kind == .cash || $0.kind == .bank }
+        let last = store?.entry.lastEntryAccountID
+        return cash.first { $0.id == last }?.id ?? cash.first?.id
+    }
+
+    /// Everyone lent to before, with what each still owes (0 once paid back).
+    var borrowers: [(name: String, owed: Int64)] {
+        let ledger = ledger
+        let owed = (store?.ledger.pendingRecoveries ?? PendingRecoveries(in: ledger, now: now)).items.reduce(into: [String: Int64]()) { result, item in
+            if case .loan(let person) = item.source { result[person, default: 0] += item.outstanding }
+        }
+        var seen = Set<String>()
+        return ledger.accounts.filter { $0.kind == .receivable }.compactMap { account in
+            let name = account.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, seen.insert(name.lowercased()).inserted else { return nil }
+            return (name, owed[name] ?? 0)
+        }.sorted { $0.owed == $1.owed ? $0.name < $1.name : $0.owed > $1.owed }
     }
 
     var dayLabel: String {
@@ -539,7 +587,9 @@ struct EntryCategoryState: Equatable {
         let date = draft.date
         let deposit = savesAsDeposit && editingID == nil
         let amount = money
+        let lend = draft.lendTo.flatMap { person in draft.accountID.map { (person: person, account: $0) } }
         if !deposit { depositedThisCycle = nil }
+        if lend == nil || amount <= 0 { lendEffect = nil }
         if currentInput?.exception == nil, currentInput?.repeatMonthly != true { effect = nil }
         previewTask = Task { [weak self] in
             do { try await Task.sleep(for: EntrySpec.inputDebounce) }
@@ -548,14 +598,16 @@ struct EntryCategoryState: Equatable {
                 let deposited = deposit
                     ? EntrySaveMapper.depositedThisCycle(in: ledger, now: now, adding: amount, on: date)
                     : nil
-                return (currentInput.flatMap { EntrySaveMapper.effect(for: $0, in: ledger, now: now) }, deposited)
+                let lent = lend.flatMap { EntryLendEffect(lending: amount, from: $0.account, to: $0.person, on: date, in: ledger, now: now) }
+                return (lend == nil ? currentInput.flatMap { EntrySaveMapper.effect(for: $0, in: ledger, now: now) } : nil, deposited, lent)
             }
-            let (preview, deposited) = await withTaskCancellationHandler {
+            let (preview, deposited, lent) = await withTaskCancellationHandler {
                 await computation.value
             } onCancel: { computation.cancel() }
             guard !Task.isCancelled else { return }
             self?.effect = preview
             self?.depositedThisCycle = deposited
+            self?.lendEffect = lent
         }
     }
 
@@ -603,6 +655,9 @@ struct EntryCategoryState: Equatable {
             didSave = result
             return result
         }
+        if editingID == nil, let person = draft.lendTo {
+            return saveLend(to: person)
+        }
         let selection = selectedCategory ?? (draft.isRoute || editingID != nil ? nil : shownSuggestion)
         guard let input = input(category: selection) else {
             failure = draft.accountID == nil ? "先选择一个账户。" : "请核对金额。"
@@ -646,6 +701,32 @@ struct EntryCategoryState: Equatable {
         }
     }
 
+    /// Canvas Q-Lend: a lend moves money to the person's 借出待收, never a spending category.
+    private func saveLend(to person: String) -> Bool {
+        guard let accountID = draft.accountID else {
+            failure = "先选择一个账户。"
+            return false
+        }
+        let amount = money, date = draft.date, now = now
+        func apply(_ ledger: inout Ledger) throws {
+            try LendingOperations.lend(amount, from: accountID, to: person, in: &ledger, date: date, now: now)
+        }
+        let saved: Bool
+        if let store {
+            saved = store.update("借出", apply)
+            if saved {
+                if !isPrefilled { store.entry.retainedEntryDraft = nil }
+                store.entry.lastEntryType = draft.tab
+                store.entry.lastEntryAccountID = accountID
+            }
+        } else {
+            do { try apply(&fixtureLedger); saved = true }
+            catch { failure = error.localizedDescription; return false }
+        }
+        didSave = saved
+        return saved
+    }
+
     #if DEBUG
     func restoreFixtureDraft(_ previous: EntrySheetViewModel) {
         fixtureLedger = previous.fixtureLedger
@@ -669,5 +750,26 @@ struct EntryCategoryState: Equatable {
     func retainDraft() {
         guard let store, editingID == nil, !didSave, !isPrefilled || draft.hasContent else { return }
         store.entry.retainedEntryDraft = draft.hasContent ? RetainedDraft(draft) : nil
+    }
+}
+
+/// 借出 shown before it is saved: 还能花 now and once the money has gone to the person.
+struct EntryLendEffect: Equatable, Sendable {
+    let before: Int64
+    let after: Int64
+
+    init?(lending amount: Int64, from accountID: UUID, to person: String, on date: Date, in ledger: Ledger, now: Date) {
+        guard amount > 0 else { return nil }
+        var lent = ledger
+        guard (try? LendingOperations.lend(amount, from: accountID, to: person, in: &lent, date: date, now: now)) != nil else { return nil }
+        before = Finance.spendableBreakdown(ledger, now: now).available
+        after = Finance.spendableBreakdown(lent, now: now).available
+        // Already overspent: 还能花 stays 0 either way, so there is nothing to show.
+        if before == 0 && after == 0 { return nil }
+    }
+
+    /// Canvas Q-Lend: 还能花 a → b, the canvas's numbers only.
+    var text: String {
+        "还能花 " + Money.text(before, currency: false) + " → " + Money.text(after, currency: false)
     }
 }

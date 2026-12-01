@@ -54,7 +54,7 @@ struct SettingsView: View {
             cycleDay: CycleStart.day(in: ledger, now: now), savingTarget: summary.savingTarget,
             monthlyFixed: summary.monthlyFixed,
             expenseCategoryCount: ledger.orderedCategories(income: false).count,
-            activeAccountCount: store.ledger.accounts.filter { !$0.archived }.count,
+            activeAccountCount: store.ledger.current.visibleAccounts.filter { !$0.archived }.count,
             quickCaptureRecent: store.ledger.quickCaptureStats.recent, cloudAIAvailable: cloudAI,
             memoryCount: summary.memoryCount, wishCount: WishesHub.wishCount(in: ledger),
             noticeCount: SettingsDisplay.noticeCount(store.ledger.preferences), lockName: unlockName,
@@ -353,7 +353,7 @@ struct BackupView: View {
         Card {
             VStack(alignment: .leading, spacing: YubaiSpace.gapGroup) {
                 Text("已验证的备份").yubaiFont(YubaiFont.navTitle)
-                Text("\(ledger.accounts.count.formatted()) 个账户 · \(ledger.activeEntries.count.formatted()) 笔有效记录 · \(ledger.attachments.count.formatted()) 份附件")
+                Text("\(ledger.visibleAccounts.count.formatted()) 个账户 · \(ledger.activeEntries.count.formatted()) 笔有效记录 · \(ledger.attachments.count.formatted()) 份附件")
                 Text("最后修改：\(Dates.text(ledger.updatedAt, time: true))").yubaiFont(YubaiFont.caption)
                 Button("确认恢复这份账本") {
                     if store.restore(ledger) { pendingRestore = nil; restoreData = nil; encryptedRestore = false; restorePassword = ""; message = "已恢复" }

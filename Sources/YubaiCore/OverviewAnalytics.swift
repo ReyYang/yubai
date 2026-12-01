@@ -233,7 +233,7 @@ public enum OverviewAnalytics {
     }
 
     public static func assets(in ledger: Ledger, now: Date) -> OverviewAssetsSnapshot {
-        let balances = ledger.accounts.filter { !$0.archived }.map {
+        let balances = ledger.visibleAccounts.filter { !$0.archived }.map {
             OverviewAssetsSnapshot.Balance(account: $0, amount: Finance.balance($0, in: ledger, at: now))
         }
         return OverviewAssetsSnapshot(accounts: balances.filter { $0.account.kind != .investment },
