@@ -153,12 +153,12 @@ public extension Ledger {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !terms.isEmpty else { return [] }
         let lookup = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
-        return activeEntries.filter { entry in
+        return EntryOrder.newestFirst(activeEntries.filter { entry in
             guard entry.date <= now else { return false }
             let assignment = normalizedCategory(for: entry, entriesByID: lookup)
             let fields = [entry.title, entry.purpose ?? "", entry.category, entry.subcategory ?? "", entry.note,
                           assignment.category, assignment.subcategory ?? "", Classification.displayCategory(assignment.category)]
             return terms.allSatisfy { term in fields.contains { $0.localizedStandardContains(term) } }
-        }.sorted(by: HomeBillList.newestFirst)
+        })
     }
 }

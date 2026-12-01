@@ -455,9 +455,7 @@ public enum OverviewAnalytics {
     }
 
     private static func sortedEntries(_ entries: [Entry]) -> [Entry] {
-        entries.sorted {
-            ($0.date, $0.recordedAt ?? $0.date, $0.id.uuidString) > ($1.date, $1.recordedAt ?? $1.date, $1.id.uuidString)
-        }
+        EntryOrder.newestFirst(entries)
     }
 
     private static func contains(_ interval: DateInterval, _ date: Date) -> Bool {
