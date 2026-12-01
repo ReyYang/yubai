@@ -3,8 +3,6 @@ import YubaiCore
 import YubaiDesignSystem
 #if os(iOS)
 import UIKit
-#elseif os(macOS)
-import AppKit
 #endif
 
 struct CloudSendLogView: View {
@@ -208,8 +206,6 @@ private struct CloudSendLogDetailView: View {
             guard !removed, revision == expectedRevision else { return }
             #if os(iOS)
             UIPasteboard.general.string = text
-            #elseif os(macOS)
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
             #endif
             copied = true
         }

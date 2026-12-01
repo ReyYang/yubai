@@ -42,9 +42,6 @@ struct ProfileView: View {
                     case .principle(let old): ProfilePrincipleEditor(original: old)
                     }
                 }.environment(store).tint(YubaiColor.brandInk).appErrors().yubaiSheetBackground()
-                    #if os(macOS)
-                    .frame(minWidth: YubaiSize.sheetMinimumWidth, minHeight: YubaiSize.sheetMinimumHeight)
-                    #endif
             }
     }
 

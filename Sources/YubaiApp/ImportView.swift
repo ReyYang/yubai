@@ -6,8 +6,6 @@ import YubaiCore
 import YubaiDesignSystem
 #if os(iOS)
 import UIKit
-#elseif os(macOS)
-import AppKit
 #endif
 
 struct ReceiptCandidate: Sendable {
@@ -81,8 +79,6 @@ struct ImportView: View {
     @State private var data: Data?
     #if os(iOS)
     @State private var screenshotImage: UIImage?
-    #elseif os(macOS)
-    @State private var screenshotImage: NSImage?
     #endif
     @State private var tableData: Data?
     @State private var filename = ""
@@ -387,8 +383,6 @@ struct ImportView: View {
         Page {
             #if os(iOS)
             if let image = screenshotImage { Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("账单原图") }
-            #elseif os(macOS)
-            if let image = screenshotImage { Image(nsImage: image).resizable().scaledToFit().accessibilityLabel("账单原图") }
             #endif
         }.navigationTitle("原图").yubaiNavigation().manualSheetHeader("原图", cancelTitle: "关闭", showsAction: false)
     }
@@ -638,8 +632,6 @@ struct ImportView: View {
         confirmedNewCategories = item.confirmedNewCategories
         #if os(iOS)
         screenshotImage = item.screenshot ? item.original.flatMap { UIImage(data: $0) } : nil
-        #elseif os(macOS)
-        screenshotImage = item.screenshot ? item.original.flatMap { NSImage(data: $0) } : nil
         #endif
         screenshot = item.screenshot; screenshotConfirmed = item.screenshotConfirmed; filter = "全部"; preview = prepared
         refreshPreview()

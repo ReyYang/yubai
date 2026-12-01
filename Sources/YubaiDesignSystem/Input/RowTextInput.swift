@@ -44,26 +44,13 @@ struct RowTextInput: View {
                 // Otherwise a keyboard/detent relayout can clear an unowned
                 // focus binding and updateUIView immediately resigns the field.
                 .focused(focus)
-            #else
-            nativeFallback.textFieldStyle(.plain).yubaiFont(style).focused(focus)
-                .onSubmit { submit?(); focus.wrappedValue = false }
-                .accessibilityLabel(label).accessibilityIdentifier(identifier)
             #endif
         }.frame(maxWidth: .infinity, minHeight: minimum)
             .onDisappear { inputSession?.setEditing(false, id: editingID) }
             .contentShape(Rectangle())
-            #if os(macOS)
-            .onTapGesture { if enabled { focus.wrappedValue = true } }
-            #endif
             .privacySensitive(secure)
             #if os(iOS)
             .background { if numeric { NumberKeyboardAccessory().frame(width: 0, height: 0) } }
             #endif
     }
-    #if os(macOS)
-    @ViewBuilder private var nativeFallback: some View {
-        if secure { SecureField(placeholder, text: $text) }
-        else { TextField(placeholder, text: $text, axis: multiline ? .vertical : .horizontal).lineLimit(multiline ? 1...maximumLines : 1...1) }
-    }
-    #endif
 }

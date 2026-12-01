@@ -243,9 +243,6 @@ private struct StorageEraseSheet: View {
         }.sheet(isPresented: $backingUp) {
             NavigationStack { BackupView() }.environment(store).environment(\.yubaiSheetSurface, true).appErrors()
                 .presentationDragIndicator(.visible).yubaiSheetBackground()
-                #if os(macOS)
-                .frame(minWidth: YubaiSize.sheetMinimumWidth, minHeight: YubaiSize.sheetMinimumHeight)
-                #endif
         }
     }
     @ViewBuilder private var backupStatus: some View {
@@ -297,9 +294,6 @@ private struct StorageSheet<Content: View>: View {
             .onPreferenceChange(StorageSheetHeight.self) { contentHeight = $0 + YubaiSpace.gapSection + YubaiSize.headerHeight + YubaiSpace.sheetHeaderTop }
             .presentationDetents([.height(contentHeight), .large]).presentationDragIndicator(.visible)
             .yubaiSheetBackground().presentationCornerRadius(YubaiSize.sheetCorner)
-            #if os(macOS)
-            .frame(minWidth: YubaiSize.sheetMinimumWidth, idealWidth: YubaiSize.sheetIdealWidth, minHeight: YubaiSize.sheetMinimumHeight, idealHeight: YubaiSize.sheetIdealHeight)
-            #endif
     }
 }
 

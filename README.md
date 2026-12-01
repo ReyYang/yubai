@@ -8,7 +8,6 @@
 AI 负责理解和整理，数字永远由代码来算。
 
 ![iOS 26+](https://img.shields.io/badge/iOS-26%2B-2f6f5e)
-![macOS 14+](https://img.shields.io/badge/macOS-14%2B-2f6f5e)
 ![Swift](https://img.shields.io/badge/Swift-6.2%20toolchain%20·%20v5%20mode-f05138)
 ![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-0a84ff)
 ![Local first](https://img.shields.io/badge/data-local--first-6b5b3e)
@@ -64,7 +63,7 @@ AI 负责理解和整理，数字永远由代码来算。
 
 | 层 | 说明 |
 |---|---|
-| `Sources/YubaiApp` | SwiftUI App，iPhone 优先，同一份代码也能在 Mac 上运行。最低 iOS 26；控件外观全部自绘，不用系统 Liquid Glass 外观。 |
+| `Sources/YubaiApp` | SwiftUI App，只做 iPhone。最低 iOS 26；控件外观全部自绘，不用系统 Liquid Glass 外观。 |
 | `Sources/YubaiDesignSystem` | 设计系统模块：生成的 token、修饰符、表面和通用组件，App 与小组件共用。 |
 | `Sources/YubaiCore` | 纯 Swift 业务核心：账本模型与迁移、财务计算、导入解析与去重、整理与助手工具、管家卡片、每周来信、加密备份、原子存储与恢复版本。**不依赖 UI，可在 Linux 上编译和测试。** |
 | `Sources/YubaiWidgets` | 小组件与控制中心按钮，通过 App Group 共享快照。 |

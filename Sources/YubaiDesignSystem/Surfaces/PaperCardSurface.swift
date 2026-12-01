@@ -35,8 +35,6 @@ private struct PaperCardSurface<S: InsettableShape>: ViewModifier {
         } else {
             highlightedPaper.yubaiShadow(YubaiShadow.cardNear).yubaiShadow(YubaiShadow.card)
         }
-        #else
-        highlightedPaper.yubaiShadow(YubaiShadow.cardNear).yubaiShadow(YubaiShadow.card)
         #endif
     }
     private var highlightedPaper: some View {

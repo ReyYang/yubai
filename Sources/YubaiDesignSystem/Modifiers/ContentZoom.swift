@@ -11,8 +11,6 @@ private struct ContentZoom: ViewModifier {
             if source { content.matchedTransitionSource(id: id, in: namespace) }
             else { content.navigationTransition(.zoom(sourceID: id, in: namespace)) }
         } else { content }
-        #else
-        content
         #endif
     }
 }

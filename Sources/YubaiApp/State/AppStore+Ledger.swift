@@ -351,8 +351,6 @@ extension AppStore {
             await ledger.ledgerWriter.flush()
             if assertion != .invalid { UIApplication.shared.endBackgroundTask(assertion) }
         }
-        #else
-        Task { await flushPersistence(); await ledger.ledgerWriter.flush() }
         #endif
     }
     private func finishStorageOperation() {

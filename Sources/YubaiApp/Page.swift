@@ -3,12 +3,8 @@ import YubaiDesignSystem
 
 extension YubaiSize {
     static func rootBottomPadding(for destination: Destination) -> CGFloat {
-        #if os(macOS)
-        destination == .ledger ? homeEntryPillHeight + YubaiSpace.gapSection : YubaiSpace.none
-        #else
         floatingTabbarHeight + floatingTabbarBottom +
             (destination == .ledger ? homeEntryPillHeight + YubaiSpace.space12 : YubaiSpace.none)
-        #endif
     }
 }
 

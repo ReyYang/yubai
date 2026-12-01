@@ -20,8 +20,6 @@ enum AccessibilityRuntime {
     @MainActor static var voiceOverRunning: Bool {
         #if os(iOS)
         UIAccessibility.isVoiceOverRunning
-        #elseif os(macOS)
-        NSWorkspace.shared.isVoiceOverEnabled
         #else
         false
         #endif

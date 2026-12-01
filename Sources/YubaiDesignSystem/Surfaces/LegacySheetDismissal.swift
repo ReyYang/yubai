@@ -14,8 +14,6 @@ public struct LegacySheetDismissal: ViewModifier {
         content
             #if os(iOS)
             .background { LegacySheetScrimTap(context: dismissal, dismiss: { dismiss() }).allowsHitTesting(false) }
-            #elseif os(macOS)
-            .onExitCommand { dismiss() }
             #endif
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("nativeSheetSurface")

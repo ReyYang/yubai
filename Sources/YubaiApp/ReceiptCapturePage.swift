@@ -104,8 +104,6 @@ struct ReceiptCapturePage: View {
         #if os(iOS)
         if camera { ReceiptCamera { data in camera = false; if let data { start(data) } } }
         else { reviewPage }
-        #else
-        reviewPage
         #endif
     }
     private var reviewPage: some View {
@@ -192,8 +190,6 @@ struct ReceiptCapturePage: View {
         if UIImagePickerController.isSourceTypeAvailable(.camera), Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") != nil {
             camera = true
         } else { photoPicker = true }
-        #else
-        filePicker = true
         #endif
     }
     private func start(_ data: Data) {

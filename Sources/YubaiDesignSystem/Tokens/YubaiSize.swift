@@ -19,9 +19,6 @@ public enum YubaiSize {
     static let pageFadeTop: CGFloat = 24
     static let pageFadeBottom: CGFloat = 40
     static let firstOpenBottom: CGFloat = 128
-    public static let sidebarMinimumWidth: CGFloat = 180
-    public static let sidebarIdealWidth: CGFloat = 210
-    public static let sidebarMaximumWidth: CGFloat = 250
     static let calendarCellLarge: CGFloat = 144
     static let rowEstimate: CGFloat = 76
     static let quickMenuWidth: CGFloat = 262
@@ -52,12 +49,8 @@ public enum YubaiSize {
     static let editorIdealHeight: CGFloat = 520
     public static let sheetMinimumWidth: CGFloat = 540
     public static let sheetMinimumHeight: CGFloat = 600
-    public static let sheetIdealWidth: CGFloat = 620
-    public static let contentNarrow: CGFloat = 680
-    public static let sheetIdealHeight: CGFloat = 720
     static let calendarWide: CGFloat = 750
     static let contentMedium: CGFloat = 760
-    public static let desktopMinimumWidth: CGFloat = 920
     public static let contentMaximum: CGFloat = 1080
     public static let desktopIdealWidth: CGFloat = 1240
     public static let desktopIdealHeight: CGFloat = 850
@@ -99,10 +92,8 @@ public enum YubaiSize {
     public static let pillHeight: CGFloat = 28
     public static let tagHeight: CGFloat = 22
     static let tabbarHeight: CGFloat = 62
-    #if os(iOS)
     public static let floatingTabbarHeight: CGFloat = 60
     public static let floatingTabbarBottom: CGFloat = 0
-    #endif
     public static let barMax: CGFloat = 24
     public static let lineWidth: CGFloat = 2
     public static let outline: CGFloat = 1.5
