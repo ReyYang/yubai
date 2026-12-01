@@ -50,7 +50,7 @@ struct LetterTriageView: View {
                 }
             }
         }.fixedBottomBar() { bottomBar }
-            .paperBackground().amountPrivacy(store.ledger.preferences.hideAmounts).navigationTitle("整理分类").yubaiNavigation().accessibilityIdentifier("letterTriage")
+            .paperBackground().navigationTitle("整理分类").yubaiNavigation().accessibilityIdentifier("letterTriage")
             .toolbar { ToolbarItem(placement: .primaryAction) {
                 Text("\(min(index + 1, total)) / \(total)").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
             } }
@@ -76,17 +76,17 @@ struct LetterTriageView: View {
         return Card {
             VStack(spacing: YubaiSpace.space8) {
                 Text(line).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
-                AmountLabel(cents: entry.amount, hide: store.ledger.preferences.hideAmounts, role: .display, sign: entry.nature.inflow ? .inflow : .outflow)
+                AmountLabel(cents: entry.amount, role: .display, sign: entry.nature.inflow ? .inflow : .outflow)
                 Text(entry.displayTitle).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.body, weight: .medium).multilineTextAlignment(.center)
                 Button { showsSource.toggle() } label: {
                     Text("看原文").yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk).yubaiHitTarget()
                 }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("sortSourceToggle")
                     .accessibilityValue(showsSource ? "已展开" : "已收起")
                 if showsSource {
-                    Text(store.ledger.preferences.hideAmounts ? "金额已隐藏" : original).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelMuted)
+                    Text(original).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelMuted)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(YubaiSpace.gapGroup)
                         .background(YubaiColor.paperInset, in: RoundedRectangle(cornerRadius: YubaiRadius.control, style: .continuous))
-                        .accessibilityLabel(store.ledger.preferences.hideAmounts ? "金额已隐藏" : "原文：" + original)
+                        .accessibilityLabel("原文：" + original)
                 }
             }.frame(maxWidth: .infinity)
         }

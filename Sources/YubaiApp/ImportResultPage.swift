@@ -91,7 +91,7 @@ struct ImportResultPage: View {
                     ForEach(snapshot.plans) { candidate in
                         Card { planRow(candidate) }
                         CardRows(store.ledger.evidenceEntries(Set(candidate.links.map(\.entryID)), activeOnly: true)) { entry in
-                            EntryLink(entry: entry, hideAmount: store.ledger.preferences.hideAmounts)
+                            EntryLink(entry: entry)
                         }
                     }
                 }.navigationTitle("从流水里认出来的").yubaiNavigation()
@@ -110,7 +110,7 @@ struct ImportResultPage: View {
                 Text(plan.title).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.row).lineLimit(1).truncationMode(.tail)
                 Text(detail).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            AmountLabel(cents: plan.amount, hide: store.ledger.preferences.hideAmounts, sign: plan.inflow ? .inflow : .outflow)
+            AmountLabel(cents: plan.amount, sign: plan.inflow ? .inflow : .outflow)
         }.frame(minHeight: YubaiSize.rowDouble).accessibilityElement(children: .combine)
             .accessibilityIdentifier("recognizedImportPlan_" + plan.id.uuidString)
     }

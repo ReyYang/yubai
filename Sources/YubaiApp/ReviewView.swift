@@ -9,7 +9,6 @@ struct ReviewView: View {
         let _ = OverviewRenderCounts.hit("reviewBody")
         let selection = store.overview.period
         let snapshot = store.ledger.overviewReview(selection: selection)
-        let hidden = store.ledger.preferences.hideAmounts
         VStack(alignment: .leading, spacing: .zero) {
             Button { store.overview.reviewPeriodSheet = selection } label: {
                 HStack(alignment: .firstTextBaseline, spacing: OverviewSpec.inlineGap) {
@@ -24,16 +23,16 @@ struct ReviewView: View {
             }.dsPressStyle().accessibilityIdentifier("overviewPeriod")
                 .padding(.top, OverviewSpec.periodTop)
 
-            totals(snapshot, hidden: hidden).padding(.top, OverviewSpec.totalsTop)
+            totals(snapshot).padding(.top, OverviewSpec.totalsTop)
             // Spec-Issues 9: unsorted bills make any 多花 unreliable, so the card asks for them first.
             if let unsorted = snapshot.unsorted {
-                ReviewUnsortedCard(count: unsorted.count, period: OverviewPeriodChoice(selection), share: hidden || snapshot.spent <= 0 ? nil : min(1, Double(unsorted.amount) / Double(snapshot.spent))) {
+                ReviewUnsortedCard(count: unsorted.count, period: OverviewPeriodChoice(selection), share: snapshot.spent <= 0 ? nil : min(1, Double(unsorted.amount) / Double(snapshot.spent))) {
                     store.navigation.tabRouteRequest = .triage(snapshot.unsortedEntryIDs)
                 }.padding(.top, DS.Space.s20)
             } else if let anomaly = snapshot.anomaly {
-                DSAlertCard(title: anomaly.category + "多花了 " + OverviewDisplay.money(anomaly.amount - anomaly.previous, hidden: hidden),
-                            subtitle: OverviewDisplay.money(anomaly.amount, hidden: hidden)
-                            + " · 近 \(snapshot.anomalyBaselineCycles) 期同期平均 " + OverviewDisplay.money(anomaly.previous, hidden: hidden)) {
+                DSAlertCard(title: anomaly.category + "多花了 " + OverviewDisplay.money(anomaly.amount - anomaly.previous),
+                            subtitle: OverviewDisplay.money(anomaly.amount)
+                            + " · 近 \(snapshot.anomalyBaselineCycles) 期同期平均 " + OverviewDisplay.money(anomaly.previous)) {
                     store.navigation.tabRouteRequest = .anomaly(category: anomaly.category, selection: store.overview.period)
                 }.accessibilityIdentifier("overviewAnomaly").padding(.top, DS.Space.s20)
             }
@@ -43,9 +42,9 @@ struct ReviewView: View {
                     .padding(.top, OverviewSpec.sectionTop).padding(.bottom, DS.Space.s8)
                 DSDonut(slices: snapshot.slices.map {
                     DSDonut.Slice(id: $0.category, name: $0.category, value: Double($0.amount),
-                                  amount: OverviewDisplay.money($0.amount, hidden: hidden), isAnomaly: $0.isAnomaly,
-                                  delta: hidden ? nil : $0.changePercent.map(OverviewDisplay.percent))
-                }, showsShares: !hidden, hidesAmounts: hidden) { id in
+                                  amount: OverviewDisplay.money($0.amount), isAnomaly: $0.isAnomaly,
+                                  delta: $0.changePercent.map(OverviewDisplay.percent))
+                }) { id in
                     if let category = snapshot.slices.first(where: { $0.id == id }) { open(category) }
                 }.accessibilityElement(children: .contain)
                     .accessibilityIdentifier("overviewDonut")
@@ -53,28 +52,28 @@ struct ReviewView: View {
         }.dsFillWidth().accessibilityElement(children: .contain).accessibilityIdentifier("reviewPage")
     }
 
-    private func totals(_ value: OverviewReviewSnapshot, hidden: Bool) -> some View {
+    private func totals(_ value: OverviewReviewSnapshot) -> some View {
         HStack(alignment: .bottom, spacing: DS.Space.s16) {
             VStack(alignment: .leading, spacing: OverviewSpec.headingGap) {
                 Text("花了").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink2)
-                Text(OverviewDisplay.money(value.spent, hidden: hidden, currency: true)).dsText(DS.Font.nHero)
+                Text(OverviewDisplay.money(value.spent, currency: true)).dsText(DS.Font.nHero)
                     .foregroundStyle(DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-                    .accessibilityLabel(hidden ? "金额已隐藏" : OverviewDisplay.money(value.spent, hidden: false, currency: true))
+                    .accessibilityLabel(OverviewDisplay.money(value.spent, currency: true))
                     .accessibilityIdentifier("overviewSpent")
                 HStack(alignment: .firstTextBaseline, spacing: DS.Space.s4) {
                     Text("比上期同期").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
-                    Text(HomeDisplay.signed(value.spent - value.previousSpent, hidden: hidden))
+                    Text(HomeDisplay.signed(value.spent - value.previousSpent))
                         .dsText(DS.Font.tPill).fontWeight(.semibold).monospacedDigit().foregroundStyle(DS.Color.ink)
                 }.lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
             }
             Spacer(minLength: .zero)
             VStack(alignment: .trailing, spacing: OverviewSpec.headingGap) {
                 Text("攒下").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink2)
-                Text(OverviewDisplay.money(value.saved, hidden: hidden)).dsText(OverviewSpec.saved)
+                Text(OverviewDisplay.money(value.saved)).dsText(OverviewSpec.saved)
                     .foregroundStyle(DS.Color.accentInk).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-                    .accessibilityLabel(hidden ? "金额已隐藏" : OverviewDisplay.money(value.saved, hidden: false))
+                    .accessibilityLabel(OverviewDisplay.money(value.saved))
                     .accessibilityIdentifier("overviewSaved")
-                Text((value.savedDelta < 0 ? "少攒 " : "多攒 ") + OverviewDisplay.money(abs(value.savedDelta), hidden: hidden))
+                Text((value.savedDelta < 0 ? "少攒 " : "多攒 ") + OverviewDisplay.money(abs(value.savedDelta)))
                     .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
                     .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
             }
@@ -293,7 +292,7 @@ struct ReviewPeriodSheetOverlay: View {
 private struct ReviewUnsortedCard: View {
     let count: Int
     let period: OverviewPeriodChoice
-    /// Nil while amounts are hidden.
+    /// Nil when nothing was spent.
     let share: Double?
     let organize: () -> Void
 

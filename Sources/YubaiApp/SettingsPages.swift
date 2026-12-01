@@ -12,7 +12,6 @@ struct RecurringView: View {
     var body: some View {
         let _ = SettingsRenderCounts.hit("recurringBody")
         let ledger = store.ledger.current, now = store.ledger.financialNow
-        let hidden = store.ledger.preferences.hideAmounts
         let total = SettingsSummary.monthlyFixed(in: ledger, now: now)
         let subscriptions = SettingsSummary.fixedPlans(in: ledger, now: now)
         let shown = month ?? store.settingsFixture?.calendarMonth ?? Dates.calendar.dateInterval(of: .month, for: now)!.start
@@ -24,7 +23,7 @@ struct RecurringView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: .zero) {
                     HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
-                        Text(OverviewDisplay.money(total.total, hidden: hidden)).dsText(SettingsSpec.total).foregroundStyle(DS.Color.ink)
+                        Text(OverviewDisplay.money(total.total)).dsText(SettingsSpec.total).foregroundStyle(DS.Color.ink)
                             .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).accessibilityIdentifier("recurringTotal")
                         Text("每月 · \(subscriptions.count.formatted()) 项").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
                     }
@@ -36,7 +35,7 @@ struct RecurringView: View {
                     if !subscriptions.isEmpty {
                         VStack(spacing: .zero) {
                             ForEach(Array(subscriptions.enumerated()), id: \.element.plan.id) { index, item in
-                                subscriptionRow(item.plan, due: item.due, now: now, hidden: hidden, separator: index > 0)
+                                subscriptionRow(item.plan, due: item.due, now: now, separator: index > 0)
                             }
                         }
                         .padding(.horizontal, SettingsSpec.cardInset)
@@ -53,7 +52,7 @@ struct RecurringView: View {
         #endif
     }
 
-    private func subscriptionRow(_ plan: Plan, due: Date, now: Date, hidden: Bool, separator: Bool) -> some View {
+    private func subscriptionRow(_ plan: Plan, due: Date, now: Date, separator: Bool) -> some View {
         let days = Dates.calendar.dateComponents([.day], from: Dates.day(now), to: due).day ?? 0
         let schedule = switch plan.frequency {
         case .yearly: "每年 " + SettingsDisplay.monthDay(due)
@@ -61,7 +60,7 @@ struct RecurringView: View {
         // Weekly, fortnightly, quarterly, half-yearly: the same wording the plan editor uses.
         default: FixedFlowArrangement.schedule(plan.frequency, date: plan.dueDate, now: now, monthlyDay: plan.monthlyDay)
         }
-        let detail = [(plan.inflow && !hidden ? "+" : "") + OverviewDisplay.money(plan.amount, hidden: hidden),
+        let detail = [(plan.inflow ? "+" : "") + OverviewDisplay.money(plan.amount),
                       schedule, plan.accountID.map { store.ledger.accountName($0) }].compactMap { $0 }.joined(separator: " · ")
         return Button { store.navigation.sheet = .editPlan(plan.id) } label: {
             HStack(spacing: DS.Space.s12) {
@@ -431,7 +430,6 @@ struct AccountEditView: View {
     var body: some View {
         let _ = SettingsRenderCounts.hit("accountEditBody")
         if let account = store.ledger.accounts.first(where: { $0.id == accountID }) {
-            let hidden = store.ledger.preferences.hideAmounts
             let type = AccountType.of(account)
             VStack(spacing: .zero) {
                 OverviewNavigationBar(title: "编辑账户")
@@ -443,13 +441,13 @@ struct AccountEditView: View {
                         }
                         if account.kind == .credit {
                             DSSettingsCard(leading: DS.Space.s16) {
-                                row("额度", OverviewDisplay.money(account.creditLimit, hidden: hidden), first: true, id: "editAccountLimit") { store.navigation.settingsSheet = .accountLimit(accountID) }
+                                row("额度", OverviewDisplay.money(account.creditLimit), first: true, id: "editAccountLimit") { store.navigation.settingsSheet = .accountLimit(accountID) }
                                 row("账单日", account.creditStatementDay.map { "每月 \($0) 日" } ?? "未设", id: "editAccountStatement") { store.navigation.settingsSheet = .accountDay(accountID, statement: true) }
                                 row("还款日", account.creditPaymentDay.map { "每月 \($0) 日" } ?? "未设", id: "editAccountPayment") { store.navigation.settingsSheet = .accountDay(accountID, statement: false) }
                             }
                         }
                         DSSettingsCard(leading: DS.Space.s16) {
-                            row(account.kind == .investment ? "现值" : "余额", OverviewDisplay.money(store.ledger.balance(account), hidden: hidden), first: true, ink: true, id: "editAccountBalance") {
+                            row(account.kind == .investment ? "现值" : "余额", OverviewDisplay.money(store.ledger.balance(account)), first: true, ink: true, id: "editAccountBalance") {
                                 store.openAccountValuation(account.kind == .investment ? .invest(accountID) : .reconcile(accountID))
                             }
                         }

@@ -50,7 +50,7 @@ public struct DSHero: View {
                             .minimumScaleFactor(HomeSpec.numberMinimumScale)
                             .contentTransition(reduceMotion ? .identity : .numericText())
                             .animation(DSMotion.animation(.number, reduceMotion: reduceMotion), value: amount)
-                            .accessibilityLabel(amount.contains("•") ? "金额已隐藏" : amount)
+                            .accessibilityLabel(amount)
                             .accessibilityIdentifier("availableFunds")
                     }.dsFillWidth()
                     VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
@@ -63,7 +63,7 @@ public struct DSHero: View {
                     }.foregroundStyle(DS.Color.ink).dynamicTypeSize(...DynamicTypeSize.xLarge)
                         .fixedSize().padding(.bottom, HomeSpec.heroDailyBottom)
                 }.contentShape(Rectangle())
-            }.dsPressStyle().accessibilityLabel(title + "，查看算式").accessibilityValue(amount.contains("•") ? "金额已隐藏" : amount)
+            }.dsPressStyle().accessibilityLabel(title + "，查看算式").accessibilityValue(amount)
                 .accessibilityIdentifier("fundsFormula")
             DSDayBars(days: days, guide: guide).padding(.top, DS.Space.s8)
             DSHomeBudgetColumns(budgets: budgets, onBudget: onBudget)

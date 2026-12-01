@@ -241,7 +241,7 @@ struct RootView: View {
         .modifier(AskOverlayHost())
         .overlay(alignment: .bottom) {
             if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.unsortedUndo {
-                Toast(text: HomeButler.privacyText(notice.label, hidden: store.ledger.preferences.hideAmounts), onUndo: { store.undoUnsorted(notice.id) }, onDismiss: {
+                Toast(text: notice.label, onUndo: { store.undoUnsorted(notice.id) }, onDismiss: {
                     if store.navigation.unsortedUndo?.id == notice.id { store.navigation.unsortedUndo = nil }
                 }, messageIdentifier: "unsortedUndoMessage", undoIdentifier: "quickSortUndo")
                     .id(notice.id)
@@ -264,7 +264,7 @@ struct RootView: View {
                     #endif
                     .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
-                Toast(text: HomeButler.privacyText(toast, hidden: store.ledger.preferences.hideAmounts), onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } })
+                Toast(text: toast, onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } })
                     .id(store.navigation.toastRevision)
                     .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
                     #if os(iOS)

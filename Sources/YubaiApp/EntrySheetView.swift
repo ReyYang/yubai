@@ -494,7 +494,7 @@ private struct EntryAmountBlockView: View {
                     .contentTransition(reduced ? .identity : .numericText())
                     .animation(DSMotion.animation(.number, reduceMotion: reduced), value: model.money)
                     .accessibilityLabel("金额")
-                    .accessibilityValue(model.hidesAmounts ? "金额已隐藏" : model.draft.expression.formattedDisplay)
+                    .accessibilityValue(model.draft.expression.formattedDisplay)
                     .accessibilityHint("用下方键盘输入")
                     .accessibilityIdentifier("entryKeypadAmount")
                 EntryAmountCaretView(steady: model.settled || model.drawer == .purpose)
@@ -502,7 +502,7 @@ private struct EntryAmountBlockView: View {
             .frame(minHeight: EntrySpec.amountRow)
             .modifier(EntryShake(trigger: model.amountPulse))
             if model.draft.expression.isExpression {
-                Text(model.hidesAmounts ? "••••" : model.draft.expression.formattedDisplay + " = " + Money.text(model.money, currency: false))
+                Text(model.draft.expression.formattedDisplay + " = " + Money.text(model.money, currency: false))
                     .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
                     .lineLimit(1).minimumScaleFactor(EntrySpec.amountMinimumScale)
                     .frame(minHeight: DS.Space.s20)
@@ -540,7 +540,6 @@ private struct EntryAmountBlockView: View {
     }
 
     private var amountText: String {
-        if model.hidesAmounts { return "••••" }
         let expression = model.draft.expression
         if expression.isExpression { return Money.text(model.money, currency: false) }
         return expression.isEmpty ? "0.00" : expression.formattedDisplay
@@ -718,7 +717,7 @@ private struct EntryAACardView: View {
                 .accessibilityHidden(true)
                 Spacer(minLength: .zero)
                 Text("我承担").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
-                Text(model.hidesAmounts ? "••••" : Money.text(model.myShare, currency: false)).dsText(DS.Font.tLabelStrong)
+                Text(Money.text(model.myShare, currency: false)).dsText(DS.Font.tLabelStrong)
                     .monospacedDigit().foregroundStyle(DS.Color.ink)
                     .minimumScaleFactor(EntrySpec.amountMinimumScale)
                 DS.Icon.chevron.view(size: DS.Font.tCaption.size, color: DS.Color.chevron)
@@ -731,7 +730,7 @@ private struct EntryAACardView: View {
         }
         .buttonStyle(EntryTactileButtonStyle())
         .accessibilityLabel("我承担")
-        .accessibilityValue(model.hidesAmounts ? "金额已隐藏" : Money.text(model.myShare))
+        .accessibilityValue(Money.text(model.myShare))
         .accessibilityHint("平分金额或调整个人实付")
     }
 }
@@ -882,7 +881,7 @@ private struct EntryAccountList: View {
                         account.kind.icon.view(size: DS.Size.icon, color: DS.Color.iconQuiet)
                         Text(account.name).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink)
                             .lineLimit(1).dsFillWidth()
-                        Text(model.hidesAmounts ? "••••" : Money.text(Finance.balance(account, in: model.ledger, at: model.now), currency: false))
+                        Text(Money.text(Finance.balance(account, in: model.ledger, at: model.now), currency: false))
                             .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3).fixedSize()
                         DS.Icon.done.view(size: EntrySpec.checkIcon, color: DS.Color.accentInk)
                             .opacity(account.id == selectedID ? 1 : 0)
@@ -984,7 +983,7 @@ private struct EntryExpandedPanelView: View {
                     HStack {
                         Text("总金额").dsText(DS.Font.tPill)
                         Spacer()
-                        Text(model.hidesAmounts ? "••••" : Money.text(model.money)).dsText(DS.Font.tLabelStrong).monospacedDigit()
+                        Text(Money.text(model.money)).dsText(DS.Font.tLabelStrong).monospacedDigit()
                         EntryPill(title: "平分", hint: "按\(model.splitCount) 人平均计算") {
                             model.draft.personalShare = ""
                             model.drawer = nil
@@ -993,7 +992,7 @@ private struct EntryExpandedPanelView: View {
                     HStack {
                         Text("个人实付").dsText(DS.Font.tPill)
                         DSInlineTextField(title: "个人实付", text: $model.draft.personalShare, decimal: true,
-                                          autoFocus: false, secure: model.hidesAmounts) { model.drawer = nil }
+                                          autoFocus: false) { model.drawer = nil }
                         EntryPill(title: nil, icon: .done, label: "完成分摊", hint: "保留个人实付") { model.drawer = nil }
                     }
                 }
@@ -1013,13 +1012,13 @@ private struct EntryEffectLineView: View {
         let _ = EntryRenderDiagnostics.hit(.effectLine)
         Group {
             if let deposited = model.depositedThisCycle {
-                Text(model.hidesAmounts ? "算作存入" : "算作存入 · 本期已存 " + Money.text(deposited, currency: false))
+                Text("算作存入 · 本期已存 " + Money.text(deposited, currency: false))
                     .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: EntrySpec.effectHeight)
                     .transition(.opacity)
             } else if let effect = model.effect {
-                DSEffectLine(effect: effect, hidesAmount: model.hidesAmounts)
+                DSEffectLine(effect: effect)
                     .frame(minHeight: EntrySpec.effectHeight)
                     .transition(.opacity)
             }

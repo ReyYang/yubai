@@ -224,7 +224,6 @@ struct EntryCategoryState: Equatable {
     var now: Date { fixtureNow ?? Dates.now }
     var hasReceipt: Bool { draft.screenshot != nil }
     var hidesKeypad: Bool { drawer == .purpose }
-    var hidesAmounts: Bool { store?.ledger.preferences.hideAmounts == true }
     var canRepeat: Bool {
         guard editingID == nil else { return false }
         return draft.originalNature == nil && (draft.type == .income || draft.type == .expense ||

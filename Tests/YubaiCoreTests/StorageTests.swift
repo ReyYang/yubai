@@ -21,7 +21,7 @@ final class StorageTests: XCTestCase {
     func testLegacyLedgerDefaultsToVividThemeWithoutChangingPreferences() throws {
         var ledger = sample()
         ledger.preferences.appearance = "dark"
-        ledger.preferences.hideAmounts = true
+        ledger.preferences.lockEnabled = true
         ledger.preferences.cloudAIEnabled = true
         var json = try JSONSerialization.jsonObject(with: LedgerCodec.encode(ledger)) as! [String: Any]
         var preferences = json["preferences"] as! [String: Any]
@@ -44,6 +44,18 @@ final class StorageTests: XCTestCase {
             XCTAssertEqual(encoded["profileColdStartDone"] as? Bool, done)
             XCTAssertEqual(try JSONDecoder().decode(Preferences.self, from: data), preferences)
         }
+    }
+    func testLegacyHideAmountsKeyIsIgnoredOnDecodeAndNotReencoded() throws {
+        var ledger = sample()
+        ledger.preferences.appearance = "dark"
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: LedgerCodec.encode(ledger)) as? [String: Any])
+        var preferences = try XCTUnwrap(json["preferences"] as? [String: Any])
+        preferences["hideAmounts"] = true
+        json["preferences"] = preferences
+        let restored = try LedgerCodec.decode(JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(restored, ledger)
+        let reencoded = try XCTUnwrap(JSONSerialization.jsonObject(with: LedgerCodec.encode(restored)) as? [String: Any])
+        XCTAssertNil((reencoded["preferences"] as? [String: Any])?["hideAmounts"])
     }
     func testLegacyAIPreferencesDecodeAndMigrateWithoutReencodingOldKeys() throws {
         let original = sample()

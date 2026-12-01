@@ -137,17 +137,16 @@ private struct BillCardContent: View {
             (.init(title: source.name, icon: HomeDisplay.icon(source)),
              .init(title: destination.name, icon: HomeDisplay.icon(destination)))
         } else { nil }
-        BillMenuCard(name: entry.displayTitle, amount: HomeDisplay.billAmount(entry, hidden: hide),
+        BillMenuCard(name: entry.displayTitle, amount: HomeDisplay.billAmount(entry),
                      impact: effect, metadata: labels, note: entry.note, income: entry.nature.inflow,
                      route: route, recovery: status.map {
-                         AnyView(BillRecoveryCard(status: $0, accounts: ledger.accounts, hidden: hide, receive: receive))
+                         AnyView(BillRecoveryCard(status: $0, accounts: ledger.accounts, receive: receive))
                      }, canRecategorize: entry.canRecategorize, menuInitiallyOpen: menuInitiallyOpen,
                      close: close, edit: edit, recategorize: recategorize, duplicate: duplicate, delete: delete)
     }
 
-    private var hide: Bool { ledger.preferences.hideAmounts }
 
-    private func money(_ amount: Int64) -> String { HomeDisplay.money(amount, hidden: hide) }
+    private func money(_ amount: Int64) -> String { Money.text(amount, currency: false) }
 
     private func metadata(category: CategoryAssignment, account: String?) -> String {
         let label = Classification.displayCategory(category.category)
@@ -231,7 +230,6 @@ private struct BillMenuCard: View {
 private struct BillRecoveryCard: View {
     let status: EntryRecovery
     let accounts: [Account]
-    let hidden: Bool
     let receive: (UUID?) -> Void
 
     var body: some View {
@@ -239,7 +237,7 @@ private struct BillRecoveryCard: View {
             HStack {
                 Text(title).dsText(DS.Font.tLabelStrong)
                 Spacer(minLength: DS.Space.s8)
-                Text(HomeDisplay.money(status.remaining, hidden: hidden)).dsText(HomeSpec.receiptAmount).fixedSize()
+                Text(Money.text(status.remaining, currency: false)).dsText(HomeSpec.receiptAmount).fixedSize()
             }.foregroundStyle(DS.Color.warnInk)
             if status.people.isEmpty {
                 if status.remaining > 0 {
@@ -279,7 +277,7 @@ private struct BillRecoveryCard: View {
                 .frame(width: HomeSpec.tile32, height: HomeSpec.tile32)
                 .dsPill(pending ? DS.Color.raised : DS.Color.accentSoft)
             VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
-                Text(HomeDisplay.money(person.participant.amount, hidden: hidden))
+                Text(Money.text(person.participant.amount, currency: false))
                     .dsText(DS.Font.tBody).fontWeight(.semibold).monospacedDigit().foregroundStyle(DS.Color.ink)
                 Text(person.receipt.map(receiptLabel) ?? (pending ? "待收回" : "已收回")).dsText(DS.Font.tCaption)
                     .foregroundStyle(pending ? DS.Color.warnInk : DS.Color.accentInk)

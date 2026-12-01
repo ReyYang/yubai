@@ -42,7 +42,7 @@ struct WishlistView: View {
                         .yubaiFont(YubaiFont.row).padding(.horizontal, YubaiSpace.insetCard).frame(minHeight: YubaiSize.tapMin).paperCardSurface(in: RoundedRectangle(cornerRadius: YubaiRadius.row, style: .continuous))
                 }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("pastWishes")
             }
-        }.amountPrivacy(store.ledger.preferences.hideAmounts).navigationTitle("心愿单").yubaiNavigation().accessibilityIdentifier("wishlistPage").task(id: store.ledger.ledgerRevision) { now = Dates.now }
+        }.navigationTitle("心愿单").yubaiNavigation().accessibilityIdentifier("wishlistPage").task(id: store.ledger.ledgerRevision) { now = Dates.now }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { addingWish = true } label: {
@@ -114,7 +114,7 @@ struct WishlistView: View {
         return layout {
             Text(wish.title).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.rowTitle).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
             if wish.status == .bought { Pill(text: "已买", variant: .brand, showsDot: false) }
-            AmountLabel(cents: wish.amount, hide: store.ledger.preferences.hideAmounts)
+            AmountLabel(cents: wish.amount)
         }
     }
     @ViewBuilder private func wishActions(_ wish: WishItem) -> some View {
@@ -148,7 +148,7 @@ struct WishEntryPicker: View {
                 CardRows(rows) { entry in
                     Button {
                         if store.update("关联心愿购买记录", { try Wishlist.markBought(wishID, entryID: entry.id, in: &$0) }) { dismiss() }
-                    } label: { EntryRow(entry: entry, hideAmount: store.ledger.preferences.hideAmounts) }.buttonStyle(PressButtonStyle())
+                    } label: { EntryRow(entry: entry) }.buttonStyle(PressButtonStyle())
                 }.accessibilityLabel("选择已经记下的支出")
                 Toggle("查看全部支出", isOn: $all).tint(YubaiColor.toggleOn)
                 Button("先记下购买") { store.openAsk("记一笔：\(wish.title) \(Money.text(wish.amount, currency: false))元") }

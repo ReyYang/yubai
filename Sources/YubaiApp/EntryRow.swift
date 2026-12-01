@@ -8,7 +8,6 @@ struct EntryRow: View {
     @Environment(\.dsReduceMotion) private var reduceMotion
     @State private var highlighted = true
     var entry: Entry
-    var hideAmount = false
     var metadata: String? = nil
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "zh_CN"); formatter.dateFormat = "M月d日"
@@ -28,7 +27,7 @@ struct EntryRow: View {
                 if metadata == nil && entry.nature.uncertain { Pill(text: "没写用途", variant: .amber, height: 20) }
             }
             if !textSize.isAccessibilitySize { Spacer(minLength: YubaiSpace.space8) }
-            AmountLabel(cents: entry.amount, hide: hideAmount, sign: entry.nature.inflow ? .inflow : .outflow)
+            AmountLabel(cents: entry.amount, sign: entry.nature.inflow ? .inflow : .outflow)
                 .layoutPriority(1)
         }.padding(.vertical, YubaiSpace.space4).frame(minHeight: YubaiSize.rowDouble).contentShape(Rectangle())
             .background(store.entry.freshEntryIDs.contains(entry.id) && highlighted ? YubaiColor.brandTint : .clear)
@@ -48,19 +47,18 @@ struct EntryRow: View {
 struct EntryLink: View {
     @Environment(AppStore.self) private var store
     let entry: Entry
-    var hideAmount = false
     var editable = false
     var metadata: String? = nil
     var body: some View {
         if editable {
             Button { store.requestCaptureSheet(.editEntry(entry.id)) } label: {
-                EntryRow(entry: entry, hideAmount: hideAmount, metadata: metadata)
+                EntryRow(entry: entry, metadata: metadata)
             }.buttonStyle(PressButtonStyle())
         } else {
             NavigationLink {
                 BillDetailRoute(entryID: entry.id)
             } label: {
-                EntryRow(entry: entry, hideAmount: hideAmount)
+                EntryRow(entry: entry)
             }.buttonStyle(PressButtonStyle())
         }
     }

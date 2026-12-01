@@ -44,7 +44,7 @@ struct CloudSendLogView: View {
                 if visible.isEmpty { EmptyState(.done, "没有没成功的记录", action: "查看全部", onAction: { onlyFailures = false }) }
             }
             Button("清空这份记录") { SendLog.shared.clear(); reload() }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("clearCloudSendLog")
-        }.amountPrivacy(store.ledger.preferences.hideAmounts).navigationTitle("发给云端的内容").yubaiNavigation()
+        }.navigationTitle("发给云端的内容").yubaiNavigation()
             .onAppear(perform: reload)
             .onReceive(NotificationCenter.default.publisher(for: SendLog.didRecord).receive(on: RunLoop.main)) { _ in reload() }
     }
@@ -73,9 +73,9 @@ struct CloudSendLogView: View {
     private func groupRow(_ group: SendLogGroup) -> some View {
         HStack(spacing: YubaiSpace.gapGroup) {
             VStack(alignment: .leading, spacing: YubaiSpace.space4) {
-                Text(group.purpose + (store.ledger.preferences.hideAmounts || group.title == group.purpose ? "" : " · " + group.title)).yubaiFont(YubaiFont.row).foregroundStyle(YubaiColor.label)
+                Text(group.purpose + (group.title == group.purpose ? "" : " · " + group.title)).yubaiFont(YubaiFont.row).foregroundStyle(YubaiColor.label)
                 Text(ImportStatementText.time(group.startedAt) + " · " + CloudLogText.metadata(group)).yubaiFont(YubaiFont.meta).foregroundStyle(YubaiColor.labelSecondary)
-                if group.hasFailure { Text(store.ledger.preferences.hideAmounts ? "这次没有成功" : group.failureReasons.joined(separator: "；")).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.amberInk) }
+                if group.hasFailure { Text(group.failureReasons.joined(separator: "；")).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.amberInk) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if group.hasFailure { Circle().fill(YubaiColor.amberDot).frame(width: YubaiSize.marker, height: YubaiSize.marker).accessibilityHidden(true) }
             DSIconView(icon: .chevron, size: YubaiFont.body.size, color: YubaiColor.labelSecondary)
@@ -106,7 +106,6 @@ private struct CloudSendLogDetailView: View {
     @State private var rules: [String] = []
     @State private var rulesCharacters = 0
     @State private var steps: [SendLogTraceStep] = []
-    private var hidden: Bool { store.ledger.preferences.hideAmounts }
     var body: some View {
         Page(spacing: YubaiSpace.gapSection, topPadding: YubaiSpace.gapGroup) {
             if removed { Text("这份记录已清空或移出。").yubaiFont(YubaiFont.callout) }
@@ -121,7 +120,7 @@ private struct CloudSendLogDetailView: View {
                 Card(style: .list) {
                     DisclosureGroup {
                         ForEach(Array(rules.enumerated()), id: \.offset) { _, rule in
-                            Text(hidden ? "金额已隐藏" : rule).yubaiFont(YubaiFont.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, YubaiSpace.space8)
+                            Text(rule).yubaiFont(YubaiFont.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, YubaiSpace.space8)
                         }
                     } label: {
                         HStack(spacing: YubaiSpace.gapGroup) {
@@ -133,18 +132,18 @@ private struct CloudSendLogDetailView: View {
                 }
                 ForEach(steps) { step in traceRow(step) }
                 if group.hasFailure {
-                    InlineNote(text: hidden ? "这次没有成功" : group.failureReasons.joined(separator: "；"), style: .attention)
+                    InlineNote(text: group.failureReasons.joined(separator: "；"), style: .attention)
                 }
             }
         }.fixedBottomBar() {
             if !removed {
                 HStack(spacing: YubaiSpace.gapGroup) {
                     Button("看原文") { rawFocus = nil; raw = true }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("viewCloudLogRaw")
-                    Button(copied ? "已拷贝" : "拷贝原文") { copyRaw() }.buttonStyle(SecondaryButtonStyle()).disabled(hidden).accessibilityIdentifier("copyCloudLogRaw")
+                    Button(copied ? "已拷贝" : "拷贝原文") { copyRaw() }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("copyCloudLogRaw")
                 }.padding(YubaiSpace.insetPage).background(YubaiColor.canvas.ignoresSafeArea(edges: .bottom))
             }
         }
-        .amountPrivacy(hidden).navigationTitle(group.purpose + " · " + ImportStatementText.time(group.startedAt)).yubaiNavigation()
+        .navigationTitle(group.purpose + " · " + ImportStatementText.time(group.startedAt)).yubaiNavigation()
         .task(id: revision) {
             let snapshot = group
             let preparation = Task.detached(priority: .userInitiated) {
@@ -174,7 +173,7 @@ private struct CloudSendLogDetailView: View {
                         ForEach(Array(step.lines.enumerated()), id: \.offset) { _, line in
                             HStack(alignment: .top, spacing: YubaiSpace.gapGroup) {
                                 if !line.label.isEmpty { Text(line.label).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary) }
-                                Text(hidden ? "金额已隐藏" : line.value).yubaiFont(YubaiFont.row).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(line.value).yubaiFont(YubaiFont.row).frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }.padding(.vertical, YubaiSpace.gapGroup).padding(.horizontal, YubaiSpace.insetCard)
@@ -188,11 +187,8 @@ private struct CloudSendLogDetailView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: YubaiSpace.gapSection) {
-                    if hidden { Text("金额已隐藏").yubaiFont(YubaiFont.callout) }
-                    else {
-                        ForEach(SendLogRawPresentation.sources(in: group)) { source in
-                            CloudLogRawExchange(source: source, revision: revision).id(source.id)
-                        }
+                    ForEach(SendLogRawPresentation.sources(in: group)) { source in
+                        CloudLogRawExchange(source: source, revision: revision).id(source.id)
                     }
                 }
                 .padding(.horizontal, YubaiSpace.insetPage).padding(.top, YubaiSpace.insetPage)
@@ -206,11 +202,10 @@ private struct CloudSendLogDetailView: View {
         }.navigationTitle("原文").yubaiNavigation().manualSheetHeader("原文", cancelTitle: "关闭", showsAction: false)
     }
     private func copyRaw() {
-        guard !hidden else { return }
         let snapshot = group, expectedRevision = revision
         Task {
             let text = await Task.detached(priority: .userInitiated) { SendLogRawPresentation.copyText(in: snapshot) }.value
-            guard !hidden, !removed, revision == expectedRevision else { return }
+            guard !removed, revision == expectedRevision else { return }
             #if os(iOS)
             UIPasteboard.general.string = text
             #elseif os(macOS)

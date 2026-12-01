@@ -71,7 +71,7 @@ extension AppStore {
     /// One path for every bill deletion on home: swipe, long-press menu and the floating card.
     /// The shared undo toast names what went, so 撤销 says what it brings back.
     @discardableResult func deleteBill(_ entry: Entry) -> Bool {
-        let label = "已删除 " + entry.displayTitle + " " + HomeDisplay.billAmount(entry, hidden: ledger.preferences.hideAmounts)
+        let label = "已删除 " + entry.displayTitle + " " + HomeDisplay.billAmount(entry)
         let at = ledger.financialNow
         var deleted: Set<UUID> = []
         guard update("删除", recordUndo: false, { deleted = try EntryRecovery.delete(entry.id, from: &$0, now: at) }) else { return false }

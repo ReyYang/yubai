@@ -192,14 +192,6 @@ public enum HomeButler {
         ledger.butlerAnswers[key] = now
     }
 
-    /// Monetary runs in imported titles are masked without disabling actions.
-    public static func privacyText(_ text: String, hidden: Bool) -> String {
-        guard hidden else { return text }
-        let pattern = #"(?:[¥￥$€£]\s*)?[0-9]+(?:[,，][0-9]{3})*\.[0-9]{2}|[¥￥$€£]\s*[0-9]+|[0-9]+(?:[,，][0-9]{3})*\s*元"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
-        return regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "••••")
-    }
-
     public static func renewals(_ ledger: Ledger, now: Date) -> [HomeRenewal] {
         let today = Dates.day(now), payments = FixedFlowPayments(in: ledger, now: now)
         return ledger.plans.compactMap { plan in

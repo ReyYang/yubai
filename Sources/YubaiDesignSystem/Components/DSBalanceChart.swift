@@ -6,11 +6,9 @@ public struct DSBalanceChart: View {
     public let highlightLabel: String?
     public let highlightIndex: Int?
     public let endLabel: String
-    public var hidesAmounts = false
 
     public var body: some View {
         let _ = OverviewRenderCounts.hit("balanceChartBody")
-        let visibleHighlight = hidesAmounts ? nil : highlightLabel
         VStack(spacing: OverviewSpec.headingGap) {
             GeometryReader { geometry in
                 let points = plot(in: geometry.size)
@@ -23,7 +21,7 @@ public struct DSBalanceChart: View {
                     path.closeSubpath()
                 }.fill(DS.Color.accent.opacity(OverviewSpec.chartAreaOpacity))
                 BalanceChartStroke(line: line)
-                if !hidesAmounts, let index = highlightIndex, points.indices.contains(index) {
+                if let index = highlightIndex, points.indices.contains(index) {
                     Circle().fill(DS.Color.bg)
                         .overlay(Circle().strokeBorder(DS.Color.accent, lineWidth: DS.Stroke.focus))
                         .frame(width: OverviewSpec.chartHighlightDot, height: OverviewSpec.chartHighlightDot)
@@ -39,20 +37,19 @@ public struct DSBalanceChart: View {
             HStack {
                 Text(startLabel)
                 Spacer(minLength: DS.Space.s4)
-                if let visibleHighlight {
-                    Text(visibleHighlight).lineLimit(1)
+                if let highlightLabel {
+                    Text(highlightLabel).lineLimit(1)
                     Spacer(minLength: DS.Space.s4)
                 }
                 Text(endLabel)
             }.dsText(OverviewSpec.tiny).foregroundStyle(DS.Color.ink3)
         }.accessibilityElement(children: .ignore)
             .accessibilityLabel("近 30 天余额走势")
-            .accessibilityValue([startLabel, visibleHighlight, endLabel].compactMap { $0 }.joined(separator: "，"))
+            .accessibilityValue([startLabel, highlightLabel, endLabel].compactMap { $0 }.joined(separator: "，"))
             .accessibilityIdentifier("accountBalanceChart")
     }
 
     private func plot(in size: CGSize) -> [CGPoint] {
-        let values = hidesAmounts ? [Int64(0), 0] : values
         guard let minValue = values.min(), let maxValue = values.max() else { return [] }
         let range = Double(maxValue) - Double(minValue)
         let horizontal = max(0, size.width - 2 * OverviewSpec.chartHorizontalInset)
@@ -64,13 +61,12 @@ public struct DSBalanceChart: View {
                            y: OverviewSpec.chartVerticalInset + vertical * y)
         }
     }
-    public init(values: [Int64], startLabel: String, highlightLabel: String?, highlightIndex: Int?, endLabel: String, hidesAmounts: Bool = false) {
+    public init(values: [Int64], startLabel: String, highlightLabel: String?, highlightIndex: Int?, endLabel: String) {
         self.values = values
         self.startLabel = startLabel
         self.highlightLabel = highlightLabel
         self.highlightIndex = highlightIndex
         self.endLabel = endLabel
-        self.hidesAmounts = hidesAmounts
     }
 }
 

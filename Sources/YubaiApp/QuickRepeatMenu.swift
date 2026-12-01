@@ -20,8 +20,7 @@ struct QuickRepeatMenu: View {
         : nil
 
     var body: some View {
-        let hide = store.ledger.preferences.hideAmounts
-        OftenMenuCard(rows: items.map { ($0.id, $0.purpose, HomeDisplay.money($0.amount, hidden: hide)) },
+        OftenMenuCard(rows: items.map { ($0.id, $0.purpose, Money.text($0.amount, currency: false)) },
                       onRow: { index in record(items[index]) },
                       onEdit: { dismiss(); store.navigation.sheetSource = nil; store.navigation.sheet = .frequentEntries })
             .task(id: store.ledger.ledgerRevision) {

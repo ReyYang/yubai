@@ -302,9 +302,9 @@ public enum UnsortedEntryPresentation {
         return [summary, parts.first ?? "", note].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    public static func fallbackFields(_ entry: Entry, account: String, hideAmounts: Bool) -> [UnsortedEntryField] {
+    public static func fallbackFields(_ entry: Entry, account: String) -> [UnsortedEntryField] {
         [UnsortedEntryField(key: "时间", value: Dates.text(entry.date, time: true)),
-         UnsortedEntryField(key: "金额", value: hideAmounts ? "••••" : Money.text(entry.nature.inflow ? entry.amount : -entry.amount)),
+         UnsortedEntryField(key: "金额", value: Money.text(entry.nature.inflow ? entry.amount : -entry.amount)),
          UnsortedEntryField(key: "账户", value: account),
          UnsortedEntryField(key: "账目", value: entry.title),
          UnsortedEntryField(key: "备注", value: entry.note)]

@@ -21,7 +21,7 @@ struct BudgetDetailView: View {
             BudgetPage(period: Finance.spendableBreakdown(store.ledger.current, now: store.ledger.financialNow),
                    budgets: store.ledger.homeBudgets,
                    leftover: store.ledger.current.savingHistory.last(where: { $0.cycleEnd < store.ledger.financialNow })?.leftover ?? 0,
-                   hidden: store.ledger.preferences.hideAmounts, editing: editing, back: { dismiss() },
+                   editing: editing, back: { dismiss() },
                    toggleEdit: {
                        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion)) { editOverride = !editing }
                    }, edit: { target = $0 }, move: move, openFormulaSource: openFormulaSource)
@@ -96,7 +96,6 @@ private struct BudgetPage: View {
     let period: SpendableBreakdown
     let budgets: HomeBudgets
     let leftover: Int64
-    let hidden: Bool
     let editing: Bool
     let back: () -> Void
     let toggleEdit: () -> Void
@@ -142,7 +141,7 @@ private struct BudgetPage: View {
     }
 
     private var summary: some View {
-        let rows = budgets.ordered.sorted { $0.fraction > $1.fraction }.map { HomeDisplay.dsBudget($0, hidden: hidden) }
+        let rows = budgets.ordered.sorted { $0.fraction > $1.fraction }.map { HomeDisplay.dsBudget($0) }
         let amber = rows.filter(\.isWarning)
         let calm = rows.filter { !$0.isWarning }
         return VStack(alignment: .leading, spacing: .zero) {
@@ -150,7 +149,7 @@ private struct BudgetPage: View {
             Text(period.headlineTitle).dsText(DS.Font.tSub)
                 .foregroundStyle(period.showsSpendableDeficit ? DS.Color.warnInk : DS.Color.ink3)
                 .padding(.top, DS.Space.s8)
-            Text(HomeDisplay.money(period.headlineAmount, hidden: hidden))
+            Text(Money.text(period.headlineAmount, currency: false))
                 .dsText(DS.Font.nHero).foregroundStyle(period.showsSpendableDeficit ? DS.Color.warnInk : DS.Color.ink)
                 .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 .padding(.top, DS.Space.s4).accessibilityIdentifier("formulaResult")
@@ -159,7 +158,7 @@ private struct BudgetPage: View {
             formula.padding(.top, HomeSpec.formulaTop)
             if leftover > 0 {
                 DSAlertCard(title: "上期留下", detail: "已转入存着",
-                            value: HomeDisplay.signed(leftover, hidden: hidden), tone: .positive)
+                            value: HomeDisplay.signed(leftover), tone: .positive)
                     .padding(.top, HomeSpec.budgetTileGap)
             }
             if !amber.isEmpty {
@@ -187,7 +186,7 @@ private struct BudgetPage: View {
                     formulaLine(row.title, sign: row.amount < 0 ? "−" : row.kind != .balance && row.amount > 0 ? "+" : "",
                                 amount: abs(row.amount), tint: row.kind == .balance ? DS.Color.ink : DS.Color.ink2, strong: false)
                 }.buttonStyle(EntryTactileButtonStyle())
-                    .accessibilityLabel(row.title + "，" + (hidden ? "金额已隐藏" : HomeDisplay.money(row.amount, hidden: false)))
+                    .accessibilityLabel(row.title + "，" + Money.text(row.amount, currency: false))
                     .accessibilityIdentifier("formulaRow_" + row.kind.rawValue)
                 DS.Color.separator.frame(height: DS.Stroke.hairline)
             }
@@ -206,7 +205,7 @@ private struct BudgetPage: View {
         HStack(spacing: DS.Space.s8) {
             Text(name).dsText(strong ? DS.Font.tLabelStrong : DS.Font.tLabel).foregroundStyle(tint).dsFillWidth()
             Text(sign).frame(width: HomeSpec.formulaSign).foregroundStyle(DS.Color.ink3)
-            Text(HomeDisplay.money(amount, hidden: hidden)).dsText(HomeSpec.headerNumber)
+            Text(Money.text(amount, currency: false)).dsText(HomeSpec.headerNumber)
                 .foregroundStyle(strong ? tint : DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 .frame(minWidth: HomeSpec.formulaAmount, alignment: .trailing)
         }.frame(minHeight: DS.Size.iconTile)
@@ -271,11 +270,11 @@ private struct BudgetPage: View {
             VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
                 Text(row.name).dsText(draggable ? HomeSpec.doneText : DS.Font.tLabelStrong)
                     .foregroundStyle(DS.Color.ink2).lineLimit(1)
-                Text("已花 " + HomeDisplay.money(row.spent, hidden: hidden)).dsText(DS.Font.tCaption)
+                Text("已花 " + Money.text(row.spent, currency: false)).dsText(DS.Font.tCaption)
                     .monospacedDigit().foregroundStyle(DS.Color.ink3)
             }.dsFillWidth()
             Button { edit(.init(row)) } label: {
-                Text(HomeDisplay.money(row.baseAmount, hidden: hidden))
+                Text(Money.text(row.baseAmount, currency: false))
                     .dsText(draggable ? DS.Font.nSpine : HomeSpec.billName).fontWeight(.semibold).monospacedDigit()
                     .foregroundStyle(DS.Color.ink).fixedSize()
                     .padding(.horizontal, DS.Space.s12)
@@ -283,7 +282,7 @@ private struct BudgetPage: View {
                     .dsPill(DS.Color.surface)
                     .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin).contentShape(Rectangle())
             }.buttonStyle(EntryTactileButtonStyle()).accessibilityLabel(row.name + " 预算")
-                .accessibilityValue(HomeDisplay.money(row.baseAmount, hidden: hidden))
+                .accessibilityValue(Money.text(row.baseAmount, currency: false))
                 .accessibilityIdentifier("editBudget_" + row.name)
             if draggable {
                 VStack(spacing: HomeSpec.gap6) {
@@ -362,7 +361,7 @@ private struct BudgetKeypadOverlay: View {
                         Color.clear.frame(width: DS.Size.tapMin)
                     }
                 }
-                Text(SettingsDisplay.typed(expression.formattedDisplay, hidden: false)).dsText(DS.Font.nDetail).foregroundStyle(DS.Color.ink)
+                Text(SettingsDisplay.typed(expression.formattedDisplay)).dsText(DS.Font.nDetail).foregroundStyle(DS.Color.ink)
                     .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).accessibilityIdentifier("budgetKeypadAmount")
             }
             DSKeypad(canSave: expression.canSave, onKey: press, onSave: {
@@ -395,7 +394,7 @@ private struct BudgetKeypadOverlay: View {
     let fixture = HomeFixture.budget(.view)
     let ledger = fixture.makeLedger().ledger
     BudgetPage(period: Finance.spendableBreakdown(ledger, now: fixture.now), budgets: HomeBudgets(in: ledger, now: fixture.now),
-               leftover: ledger.savingHistory.last?.leftover ?? 0, hidden: false, editing: false,
+               leftover: ledger.savingHistory.last?.leftover ?? 0, editing: false,
                back: {}, toggleEdit: {}, edit: { _ in }, move: { _, _ in }, openFormulaSource: { _ in })
 }
 #endif

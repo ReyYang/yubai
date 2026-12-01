@@ -152,7 +152,7 @@ struct DesignSystemGalleryView: View {
             if component == .hero {
                 DSHero(amount: Money.text(period.available), daily: "391.78", remainingDays: 16,
                        days: bars.days, budgets: HomeBudgets(in: ledger, now: fixture.now).home.map {
-                           HomeDisplay.dsBudget($0, hidden: false)
+                           HomeDisplay.dsBudget($0)
                        }, guide: bars.guide)
                     .frame(maxWidth: HomeSpec.galleryContentWidth)
             } else {

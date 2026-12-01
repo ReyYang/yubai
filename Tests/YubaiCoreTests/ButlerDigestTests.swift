@@ -85,7 +85,6 @@ final class ButlerDigestTests: XCTestCase {
         let ledger = try queued(), value = ledger.butlerAI!.suggestions[0]
         XCTAssertEqual(value.count, 7); XCTAssertEqual(value.sumCents, 21400)
         XCTAssertEqual(value.text(value.observation), "外卖 7 次，共 214.00")
-        XCTAssertEqual(value.text(value.observation, hidden: true), "外卖 7 次，共 ••••")
         XCTAssertTrue(HomeButler.queue(ledger, now: now).contains(.suggestion(value)))
     }
     func testWrongSumDropsOnlyThatSuggestion() {

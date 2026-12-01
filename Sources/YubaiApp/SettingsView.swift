@@ -60,7 +60,7 @@ struct SettingsView: View {
             noticeCount: SettingsDisplay.noticeCount(store.ledger.preferences), lockName: unlockName,
             iCloudAvailable: SettingsDisplay.iCloudAvailable, appearance: store.ledger.preferences.appearance,
             lastBackupAt: store.ledger.preferences.lastBackupAt, lastImportAt: SettingsHome.lastImport(in: store.ledger.imports),
-            storageSize: storageSize, hideAmounts: store.ledger.preferences.hideAmounts)
+            storageSize: storageSize)
     }
 
     /// A link row: a sheet over the page, or a page pushed on top.
@@ -112,15 +112,13 @@ struct SettingsView: View {
     /// What a keypad sheet starts from.
     static func inputMoney(_ cents: Int64) -> String { Money.text(cents, currency: false) }
     /// A keypad box: 「¥」 and what is typed.
-    static func typed(_ text: String, hidden: Bool) -> String { "¥" + (hidden ? "••••" : text) }
+    static func typed(_ text: String) -> String { "¥" + text }
     /// Chips and helper numbers beside a keypad box.
-    static func cny(_ cents: Int64, hidden: Bool, symbol: Bool = false) -> String {
-        if hidden { return (symbol ? "¥" : "") + "••••" }
-        return Money.text(cents, currency: symbol).replacingOccurrences(of: "-", with: "−")
+    static func cny(_ cents: Int64, symbol: Bool = false) -> String {
+        Money.text(cents, currency: symbol).replacingOccurrences(of: "-", with: "−")
     }
-    static func cnySigned(_ cents: Int64, hidden: Bool) -> String {
-        guard !hidden else { return "¥••••" }
-        return (cents < 0 ? "−" : cents > 0 ? "+" : "") + cny(abs(cents), hidden: false, symbol: true)
+    static func cnySigned(_ cents: Int64) -> String {
+        (cents < 0 ? "−" : cents > 0 ? "+" : "") + cny(abs(cents), symbol: true)
     }
 
     static func monthDay(_ date: Date) -> String { SettingsFormat.monthDay(date) }
@@ -521,7 +519,7 @@ struct RecentlyDeletedView: View {
             Text(Classification.displayCategory(entry.category) + " · " + entry.displayTitle).yubaiFont(YubaiFont.row, weight: .medium).foregroundStyle(YubaiColor.labelMuted)
             Text("删于 " + deletedTime(entry.deletedAt!) + " · 原记 " + ManualBookkeeping.dayLabel(entry.date)).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
             if !Dates.calendar.isDate(entry.deletedAt!, inSameDayAs: Dates.now) { Text("\(RecentlyDeleted.daysRemaining(entry)) 天后清掉").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary) }
-            Text(store.ledger.preferences.hideAmounts ? "••••" : AmountLabel.text(entry.amount, sign: entry.nature.inflow ? .inflow : .outflow))
+            Text(AmountLabel.text(entry.amount, sign: entry.nature.inflow ? .inflow : .outflow))
                 .yubaiFont(YubaiFont.amountSmall).foregroundStyle(YubaiColor.labelSecondary).strikethrough()
         }
     }

@@ -7,7 +7,6 @@ struct WeeklyReviewView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var snapshot: WeeklyReviewSnapshot?
-    private var hide: Bool { store.ledger.preferences.hideAmounts }
     var body: some View {
         Page(spacing: YubaiSpace.gapSection, topPadding: YubaiSpace.space8) {
             if let snapshot {
@@ -23,7 +22,7 @@ struct WeeklyReviewView: View {
             if !store.ledger.subscriptionCandidates.isEmpty {
                 LetterSubscriptionCard(candidates: store.ledger.subscriptionCandidates, letterDate: store.ledger.financialNow)
             }
-        }.amountPrivacy(hide).navigationTitle("每周来信").yubaiNavigation().accessibilityIdentifier("weeklyReviewPage")
+        }.navigationTitle("每周来信").yubaiNavigation().accessibilityIdentifier("weeklyReviewPage")
             .task(id: store.ledger.ledgerRevision) {
                 let ledger = store.ledger.current; let now = store.ledger.financialNow
                 let value = await Task.detached { WeeklyReviewSnapshot.make(ledger: ledger, now: now) }.value
@@ -44,7 +43,7 @@ struct WeeklyReviewView: View {
                             Text("\(snapshot.lastWeekCount) 笔支出").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
                         }
                         if snapshot.lastWeekIncome > 0 {
-                            Text("收入 " + amount2(snapshot.lastWeekIncome, hide: hide)).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.brandInk)
+                            Text("收入 " + AmountLabel.text(snapshot.lastWeekIncome)).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.brandInk)
                         }
                     }
                 }
@@ -53,13 +52,13 @@ struct WeeklyReviewView: View {
     }
     private func conclusion(_ value: WeeklyReview) -> String {
         let delta = value.spending - value.previousSpending
-        return "这一周花了 " + amount2(value.spending, hide: hide) + "，比上周" + (delta > 0 ? "多 " : "少 ") + amount2(abs(delta), hide: hide) + "。"
+        return "这一周花了 " + AmountLabel.text(value.spending) + "，比上周" + (delta > 0 ? "多 " : "少 ") + AmountLabel.text(abs(delta)) + "。"
     }
     private func fact(_ title: String, amount: Int64) -> some View {
         Card {
             VStack(alignment: .leading, spacing: YubaiSpace.space4) {
                 Text(title).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
-                AmountLabel(cents: amount, hide: hide, role: .summary)
+                AmountLabel(cents: amount, role: .summary)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -75,18 +74,18 @@ struct WeeklyReviewView: View {
                                 HStack {
                                     Text(week.label).yubaiFont(YubaiFont.row)
                                     Spacer()
-                                    AmountLabel(cents: week.amount, hide: hide, role: .small)
+                                    AmountLabel(cents: week.amount, role: .small)
                                 }
                                 ProportionalBar(fraction: Double(max(0, week.amount)) / Double(maximum))
                             }.accessibilityElement(children: .ignore)
-                                .accessibilityLabel(week.accessibilityRange + "，" + amount2(week.amount, hide: hide))
+                                .accessibilityLabel(week.accessibilityRange + "，" + AmountLabel.text(week.amount))
                         }
                     }
                 } else {
                     HStack(alignment: .bottom, spacing: YubaiSpace.space8) {
                         ForEach(weeks) { week in
                             VStack(spacing: YubaiSpace.space4) {
-                                Text(amount2(week.amount, hide: hide)).yubaiFont(YubaiFont.chartValue).lineLimit(1).minimumScaleFactor(0.8)
+                                Text(AmountLabel.text(week.amount)).yubaiFont(YubaiFont.chartValue).lineLimit(1).minimumScaleFactor(0.8)
                                 RoundedRectangle(cornerRadius: YubaiRadius.bar, style: .continuous)
                                     .fill(weekBarColor(week.role))
                                     .frame(height: max(YubaiSpace.space2, CGFloat(max(0, week.amount)) / CGFloat(maximum) * YubaiSize.rowDouble))
@@ -94,7 +93,7 @@ struct WeeklyReviewView: View {
                                     .foregroundStyle(week.role == .lastWeek ? YubaiColor.brandInk : YubaiColor.labelSecondary)
                                     .lineLimit(1).minimumScaleFactor(0.8)
                             }.frame(maxWidth: .infinity).accessibilityElement(children: .ignore)
-                                .accessibilityLabel(week.accessibilityRange + "，" + amount2(week.amount, hide: hide))
+                                .accessibilityLabel(week.accessibilityRange + "，" + AmountLabel.text(week.amount))
                         }
                     }
                 }
@@ -124,7 +123,7 @@ struct WeeklyReviewView: View {
                                     Text(Classification.displayCategory(row.category)).yubaiFont(YubaiFont.row)
                                     Text("\(row.count) 笔").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
                                     Spacer(minLength: YubaiSpace.space8)
-                                    AmountLabel(cents: row.amount, hide: hide, role: .small)
+                                    AmountLabel(cents: row.amount, role: .small)
                                 }
                                 ProportionalBar(fraction: Double(max(0, row.amount)) / Double(maximum))
                             }.padding(.vertical, YubaiSpace.space12)

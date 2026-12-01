@@ -16,7 +16,7 @@ struct MemoryView: View {
                 NativeCardRows(notes) { note in
                     NavigationLink { MemoryEditor(note: note) } label: {
                         VStack(alignment: .leading, spacing: YubaiSpace.space4) {
-                            Text(store.ledger.preferences.hideAmounts ? "金额已隐藏" : note.text).yubaiFont(YubaiFont.row)
+                            Text(note.text).yubaiFont(YubaiFont.row)
                             Text(metadata(note)).yubaiFont(YubaiFont.meta).foregroundStyle(YubaiColor.labelSecondary)
                         }.padding(.vertical, YubaiSpace.space8).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.hidesListDisclosure().accessibilityIdentifier("memory_" + note.id.uuidString)
@@ -26,7 +26,7 @@ struct MemoryView: View {
                         }
                 }
             }
-        }.amountPrivacy(store.ledger.preferences.hideAmounts).navigationTitle("余白记得的").yubaiNavigation()
+        }.navigationTitle("余白记得的").yubaiNavigation()
             .sheet(item: $editing) { note in
                 NavigationStack { MemoryEditor(note: note) }.environment(store).appErrors().yubaiSheetBackground()
             }

@@ -247,12 +247,6 @@ final class ButlerRenewalTests: XCTestCase {
         value.plans = [first, second]
         XCTAssertTrue(HomeButler.funding(value, now: now).isEmpty)
     }
-    func testPrivacyMasksMoneyWithoutDisablingResultNamedChoices() {
-        XCTAssertEqual(HomeButler.privacyText("11月20日 · 4 笔，共 12,345.67", hidden: true), "11月20日 · 4 笔，共 ••••")
-        XCTAssertEqual(HomeButler.privacyText("存起来 320元", hidden: true), "存起来 ••••")
-        XCTAssertEqual(HomeButler.privacyText("留着", hidden: true), "留着")
-        XCTAssertEqual(HomeButler.privacyText("25.00", hidden: false), "25.00")
-    }
     func testRestraintComparesTheSameElapsedDaysAndAsksOncePerCycle() throws {
         var value = Ledger(); value.cycleAnchor = .calendarMonth
         value.accounts = [Account(name: "卡", balance: 1000000, at: now)]

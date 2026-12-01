@@ -9,8 +9,8 @@ public struct ResultBar: View {
     public var identifier = ""
     var secondaryValue: String? = nil
     /// 「a → b」两位小数。
-    public static func change(_ from: Int64, _ to: Int64, hide: Bool) -> String {
-        amount2(from, hide: hide) + " → " + amount2(to, hide: hide)
+    public static func change(_ from: Int64, _ to: Int64) -> String {
+        AmountLabel.text(from) + " → " + AmountLabel.text(to)
     }
     public var body: some View {
         Group {

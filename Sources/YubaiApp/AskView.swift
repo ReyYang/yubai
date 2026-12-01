@@ -147,12 +147,11 @@ private struct AskMessageView: View {
     let latest: Bool
     let onSend: (String) -> Void
     let openSettings: () -> Void
-    @Environment(AppStore.self) private var store
 
     var body: some View {
         switch message.kind {
         case let .user(text):
-            AskUserBubble(text: store.ledger.preferences.hideAmounts ? "金额已隐藏" : text)
+            AskUserBubble(text: text)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         case let .reply(reply, question):
             AskReplyView(messageID: message.id, reply: reply, question: question, latest: latest, onSend: onSend)
@@ -198,7 +197,7 @@ private struct AskReplyView: View {
         if let questions = reply.purchaseQuestions, !questions.isEmpty {
             AskFollowUp(questions: questions, active: latest && !store.ask.busy, onSend: onSend)
         } else if reply.purchaseVerdict == nil && reply.proposedChangeSets.isEmpty && !reply.text.isEmpty {
-            AskAnswerCard(text: store.ledger.preferences.hideAmounts ? "金额已隐藏" : reply.text, unverified: reply.unverifiedAmounts)
+            AskAnswerCard(text: reply.text, unverified: reply.unverifiedAmounts)
         }
     }
 }
@@ -227,16 +226,15 @@ private struct AskPurchaseVerdict: View {
 
     var body: some View {
         let ledger = store.ledger.current, now = store.ledger.financialNow
-        let hide = store.ledger.preferences.hideAmounts
         let card = AskPurchaseCard.make(ledger: ledger, title: judgment.title, amount: judgment.amount, category: judgment.category,
                                         subcategory: judgment.subcategory, verdict: verdict.verdict,
                                         daysLeft: HomeDisplay.daysLeft(Finance.spendableBreakdown(ledger, now: now)), now: now)
-        let line = AskDisplay.change(card.headline, hidden: hide)
+        let line = AskDisplay.change(card.headline)
         AskVerdictCard(word: card.word, tone: card.verdict, change: (line.label, line.from, line.to, card.headline.overrun),
-                       reason: hide ? "" : verdict.reason,
+                       reason: verdict.reason,
                        expanders: expandable ? [
                            .init(id: "changes", title: "账上还有 \(card.changes.count) 项变化",
-                                 rows: card.changes.map { change in let d = AskDisplay.change(change, hidden: hide); return AskFact(key: d.label, value: d.from + " → " + d.to) }),
+                                 rows: card.changes.map { change in let d = AskDisplay.change(change); return AskFact(key: d.label, value: d.from + " → " + d.to) }),
                            .init(id: "worth", title: "值不值 · \(card.worth.count) 条", rows: card.worth),
                        ] : [],
                        remind: card.remindOn.map { (reminded ? "已设 " : "") + AskDisplay.monthDay($0) + (reminded ? " 提醒" : " 提醒我") },
@@ -309,9 +307,9 @@ private struct AskApprovalView: View {
         let pending = store.ledger.current.pendingChanges.contains { $0.id == change.id }
         if pending {
             let card = YubaiCore.AskApproval.make(change, ledger: store.ledger.current, now: store.ledger.financialNow)
-            let line = AskDisplay.change(card.change, hidden: store.ledger.preferences.hideAmounts, currency: true)
-            AskApprovalCard(title: store.ledger.preferences.hideAmounts ? "余白的建议" : card.title, change: card.change.deferredTo == nil ? (line.label, line.from, line.to, card.change.better) : nil,
-                            facts: store.ledger.preferences.hideAmounts ? [] : card.facts, action: card.action,
+            let line = AskDisplay.change(card.change, currency: true)
+            AskApprovalCard(title: card.title, change: card.change.deferredTo == nil ? (line.label, line.from, line.to, card.change.better) : nil,
+                            facts: card.facts, action: card.action,
                             onEdit: { if let id = card.editEntryID { store.requestCaptureSheet(.editEntry(id)) } },
                             onConfirm: { confirm(card) })
         } else {
@@ -351,17 +349,17 @@ private struct AskBatchCard: View {
     var body: some View {
         let pending = store.ledger.current.pendingChanges.contains { $0.id == change.id }
         if pending {
-            let ledger = store.ledger.current, hide = store.ledger.preferences.hideAmounts
+            let ledger = store.ledger.current
             let rows = drafts
             let selected = checked ?? AskBatch.initiallyChecked(drafts, in: ledger)
             let total = AskBatch.total(rows, checked: selected, in: ledger, now: store.ledger.financialNow)
-            let line = AskDisplay.change(total, hidden: hide, currency: true)
+            let line = AskDisplay.change(total, currency: true)
             VStack(alignment: .leading, spacing: .zero) {
                 VStack(spacing: .zero) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, draft in
                         AskBatchRow(name: draft.purpose ?? draft.title,
                                     detail: Classification.displayCategory(draft.category) + " · " + (draft.nature.inflow && draft.purpose != nil ? draft.title : AskDisplay.monthDay(draft.date, chinese: true)),
-                                    amount: AskDisplay.signed(draft, hidden: hide), checked: selected.contains(draft.id),
+                                    amount: AskDisplay.signed(draft), checked: selected.contains(draft.id),
                                     duplicate: AskBatch.isLikelyDuplicate(draft, in: ledger), income: draft.nature.inflow,
                                     separator: index > 0, onToggle: { toggle(draft.id, from: selected) })
                             .accessibilityIdentifier("askBatchRow_\(index)")
@@ -412,10 +410,8 @@ private struct AskLocalCard: View {
     let answer: AskLocal.Answer
     let needsAI: Bool
     let openSettings: () -> Void
-    @Environment(AppStore.self) private var store
 
     var body: some View {
-        let hide = store.ledger.preferences.hideAmounts
         switch answer {
         case .budget(let budget):
             let warning = budget.fraction >= DSInteraction.warningFraction
@@ -424,7 +420,7 @@ private struct AskLocalCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(budget.name + (budget.over > 0 ? "超出" : "还剩")).dsText(DS.Font.tLabel).foregroundStyle(tint)
                     Spacer(minLength: DS.Space.s8)
-                    Text(HomeDisplay.money(budget.over > 0 ? budget.over : budget.remaining, hidden: hide)).dsText(DS.Font.nSpineLg).foregroundStyle(tint)
+                    Text(Money.text(budget.over > 0 ? budget.over : budget.remaining, currency: false)).dsText(DS.Font.nSpineLg).foregroundStyle(tint)
                 }
                 GeometryReader { proxy in
                     Capsule(style: .continuous).fill(DS.Color.track)
@@ -434,9 +430,9 @@ private struct AskLocalCard: View {
                         }.clipShape(Capsule(style: .continuous))
                 }.frame(height: DS.Size.barAmber).padding(.top, AskSpec.barTop)
                 HStack {
-                    Text("已花 " + HomeDisplay.money(budget.spent, hidden: hide))
+                    Text("已花 " + Money.text(budget.spent, currency: false))
                     Spacer(minLength: DS.Space.s8)
-                    Text("预算 " + HomeDisplay.money(budget.amount, hidden: hide))
+                    Text("预算 " + Money.text(budget.amount, currency: false))
                 }.dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3).padding(.top, AskSpec.rowsGap)
             }.askCard().accessibilityElement(children: .combine).accessibilityIdentifier("askBudgetCard")
         case let .purchase(_, _, _, lines):
@@ -445,7 +441,7 @@ private struct AskLocalCard: View {
                     ForEach(lines) { line in
                         HStack(alignment: .firstTextBaseline) {
                             Text(line.label).dsText(DS.Font.tPill).foregroundStyle(DS.Color.ink2).dsFillWidth()
-                            Text(AskDisplay.value(line.to, hidden: hide)).dsText(AskSpec.number14Strong)
+                            Text(AskDisplay.value(line.to)).dsText(AskSpec.number14Strong)
                                 .foregroundStyle(line.overrun ? DS.Color.warnInk : DS.Color.ink)
                         }.accessibilityElement(children: .combine)
                     }
@@ -454,7 +450,7 @@ private struct AskLocalCard: View {
             }.askCard().accessibilityElement(children: .contain).accessibilityIdentifier("askPurchaseFacts")
         case .summary(let facts):
             VStack(alignment: .leading, spacing: AskSpec.rowsGap) {
-                ForEach(facts, id: \.self) { Text(hide ? "金额已隐藏" : $0).dsText(AskSpec.body).monospacedDigit().foregroundStyle(DS.Color.ink) }
+                ForEach(facts, id: \.self) { Text($0).dsText(AskSpec.body).monospacedDigit().foregroundStyle(DS.Color.ink) }
             }.askCard().accessibilityElement(children: .combine).accessibilityIdentifier("askSummary")
         }
     }
@@ -480,17 +476,16 @@ struct AskNeedsAIRow: View {
 
 /// Number formatting for the cards. Values themselves come from YubaiCore.
 enum AskDisplay {
-    static func value(_ cents: Int64, hidden: Bool, currency: Bool = false) -> String {
-        cents < 0 ? "超 " + HomeDisplay.money(-cents, hidden: hidden) : HomeDisplay.money(cents, hidden: hidden, currency: currency)
+    static func value(_ cents: Int64, currency: Bool = false) -> String {
+        cents < 0 ? "超 " + Money.text(-cents, currency: false) : Money.text(cents, currency: currency)
     }
 
-    static func change(_ change: AskChange, hidden: Bool, currency: Bool = false) -> (label: String, from: String, to: String) {
-        (change.label, HomeDisplay.money(change.from, hidden: hidden), value(change.to, hidden: hidden, currency: currency))
+    static func change(_ change: AskChange, currency: Bool = false) -> (label: String, from: String, to: String) {
+        (change.label, Money.text(change.from, currency: false), value(change.to, currency: currency))
     }
 
-    static func signed(_ draft: EntryDraft, hidden: Bool) -> String {
-        guard !hidden else { return HomeDisplay.money(draft.amount, hidden: true) }
-        return (draft.nature.inflow ? "+" : "-") + Money.text(draft.amount, currency: false)
+    static func signed(_ draft: EntryDraft) -> String {
+        (draft.nature.inflow ? "+" : "-") + Money.text(draft.amount, currency: false)
     }
 
     static func monthDay(_ date: Date, chinese: Bool = false) -> String {

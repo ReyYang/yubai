@@ -5,7 +5,6 @@ import YubaiDesignSystem
 /// Dates, names and signed amounts share one plain list.
 struct ReserveView: View {
     @Environment(AppStore.self) private var store
-    private var hide: Bool { store.ledger.preferences.hideAmounts }
     var body: some View {
         let lines = store.ledger.reserve.lines
         Page(spacing: YubaiSpace.gapSection, topPadding: YubaiSpace.space8) {
@@ -13,20 +12,19 @@ struct ReserveView: View {
                 Card(style: .list) {
                     VStack(spacing: YubaiSpace.none) {
                         ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                            ReserveLineRow(line: line, hide: hide).accessibilityIdentifier("reserveLine_\(index)")
+                            ReserveLineRow(line: line).accessibilityIdentifier("reserveLine_\(index)")
                             if index < lines.count - 1 { EntryFormDivider() }
                         }
                     }
                 }
             }
-        }.amountPrivacy(hide).navigationTitle("存取记录").yubaiNavigation().accessibilityIdentifier("reservePage")
+        }.navigationTitle("存取记录").yubaiNavigation().accessibilityIdentifier("reservePage")
     }
 }
 
 struct ReserveLineRow: View {
     @Environment(\.dynamicTypeSize) private var textSize
     let line: ReserveLine
-    let hide: Bool
     private var title: String {
         if line.paybackID != nil { return "这个月存的" }
         if !line.title.isEmpty { return line.title }
@@ -41,7 +39,7 @@ struct ReserveLineRow: View {
     }
     private var dateText: String { FixedFlowPresentation.monthDay(line.date) }
     private var amountView: some View {
-        AmountLabel(cents: line.amount, hide: hide, role: .amount, sign: line.amount >= 0 ? .inflow : .outflow,
+        AmountLabel(cents: line.amount, role: .amount, sign: line.amount >= 0 ? .inflow : .outflow,
                     ink: line.amount >= 0 ? YubaiColor.brandInk : YubaiColor.label)
     }
     var body: some View {
@@ -52,6 +50,6 @@ struct ReserveLineRow: View {
             Text(title).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.row).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
             amountView
         }.frame(minHeight: YubaiSize.rowDouble).accessibilityElement(children: .combine)
-            .accessibilityLabel(dateText + "，" + title + "，" + (hide ? "金额已隐藏" : amount2(line.amount, hide: false)))
+            .accessibilityLabel(dateText + "，" + title + "，" + AmountLabel.text(line.amount))
     }
 }

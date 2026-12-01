@@ -6,11 +6,10 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
     override func tearDownWithError() throws { app.terminate(); try super.tearDownWithError() }
 
-    private func launch(_ fixture: [String], dark: Bool = false, hidden: Bool = false, xl: Bool = false) {
+    private func launch(_ fixture: [String], dark: Bool = false, xl: Bool = false) {
         app.launchArguments = fixture + ["-YubaiTheme", dark ? "dark" : "light", "-YubaiLogOverviewRenderCounts",
                                          "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         if xl { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXL"] }
-        app.launchEnvironment["YUBAI_GALLERY_HIDE_AMOUNTS"] = hidden ? "1" : "0"
         app.launchEnvironment["YUBAI_UI_TEST_KEEP_UNDO"] = "1"
         XCTAssertTrue(launchApp(app))
     }
@@ -175,16 +174,14 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
         XCTAssertEqual(element("overviewAccountBalance").label, "0.00")
     }
 
-    func testDarkHiddenXLKeepsReviewAndNavigationUsable() {
-        launch(["-YubaiReviewFixture", "review"], dark: true, hidden: true, xl: true)
-        label("overviewSpent", contains: "金额已隐藏")
+    func testDarkXLKeepsReviewAndNavigationUsable() {
+        launch(["-YubaiReviewFixture", "review"], dark: true, xl: true)
         XCTAssertTrue(element("addEntry").isHittable)
         XCTAssertTrue(element("tab_ledger").isHittable)
         tap("overviewAnomaly")
-        label("overviewDrillAmount", contains: "金额已隐藏")
         XCTAssertTrue(element("BackButton").isHittable)
         tap("BackButton")
         tap("overviewSegment_资产")
-        label("overviewLiquidCash", contains: "金额已隐藏")
+        XCTAssertTrue(element("overviewLiquidCash").waitForExistence(timeout: 5))
     }
 }
