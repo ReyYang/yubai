@@ -167,7 +167,7 @@ extension AppStore {
         guard let change = FixedFlows.autoSettle(in: ledger.current, now: now) else { return }
         cancelEntrySaveMotion()
         // Background bookkeeping: no undo snapshot, so it can neither be undone by accident nor undo a later 撤销.
-        if apply(change, label: "自动记下", silently: true, recordUndo: false) { navigation.toast = nil }
+        if apply(change, label: "自动记下", silently: true, recordUndo: false), navigation.toast != Self.noPasscodeNotice { navigation.toast = nil }
     }
 
     func undo() {
@@ -377,6 +377,25 @@ extension AppStore {
                 ledger.locked = false; if sync.syncChoice != nil { navigation.sheet = .syncVersions }
             }
         } catch let error as LAError where error.code == .userFallback { await unlock(useBiometrics: false) }
+        catch let error as LAError where error.code == .passcodeNotSet {
+            // The notice bar would offer 撤销 for whatever was changed before the lock; it must not.
+            ledger.locked = false; ledger.clearUndo(); navigation.toast = Self.noPasscodeNotice
+        }
         catch { self.navigation.error = "未能解锁。可以重试 Face ID、Touch ID 或设备密码。" }
+    }
+    static let noPasscodeNotice = "手机没设密码，账本锁已关"
+    /// Without a phone passcode the ledger lock protects nothing and would keep the ledger shut for good, so
+    /// it counts as off (owner 2026-12-01). Nothing is written: the preference comes back by itself once the
+    /// phone has a passcode, and an iCloud ledger is not re-uploaded just for this.
+    static var devicePasscodeSet: Bool {
+        var failure: NSError?
+        if LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &failure) { return true }
+        return failure?.code != LAError.passcodeNotSet.rawValue
+    }
+    /// The widget, notifications, shortcuts and the app-switcher cover still read `lockEnabled` on purpose:
+    /// keeping those private while the person asked for a lock costs nothing and leaks nothing.
+    var lockActive: Bool {
+        guard settingsFixture == nil else { return ledger.current.preferences.lockEnabled }
+        return ledger.current.preferences.lockEnabled && Self.devicePasscodeSet
     }
 }

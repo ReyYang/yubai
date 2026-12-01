@@ -68,7 +68,7 @@ struct TabNavigationLink<Content: View, Label: View>: View {
 }
 
 enum AppSheet: Identifiable {
-    case imports, accounts, backup, history, syncVersions, addEntry, addPlan
+    case imports, backup, history, syncVersions, addEntry, addPlan
     case editEntry(UUID), editPlan(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
     case ask(String)
     case frequentEntries
@@ -291,7 +291,7 @@ struct RootView: View {
                 store.purgeExpiredEntries(); store.ask.expireIfNeeded(ledgerID: store.ledger.current.id); store.ledger.refreshTimeDerived(); IntelligenceRuntime.cloud.refresh()
                 Task { await store.configureSync(); store.runCycleMaintenance() }
             }
-            if newValue == .background && store.ledger.preferences.lockEnabled {
+            if newValue == .background && store.lockActive {
                 // The lock only covers the screen: an open 记一笔 and its draft wait underneath. A sheet that
                 // already saved or was already leaving was only animating away, so it goes now: after unlock it
                 // would come back unsavable, or reopen what the person had just closed. A cancelled draft is retained.
@@ -563,7 +563,6 @@ struct RootView: View {
         case .addPlan: FixedFlowEditor()
         case .editPlan(let id): FixedFlowEditor(planID: id)
         case .imports: ImportView()
-        case .accounts: AccountsView()
         case .ask: EmptyView()
         case .backup: BackupView()
         case .history: RecoveryVersionsView()
