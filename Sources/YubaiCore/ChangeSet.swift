@@ -444,7 +444,6 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                 e.recoveryParticipants = draft.recoveryParticipants
                 if e.nature == .expense, let personal = draft.personalExpense { e.personalExpense = personal }
                 e.countsFromCycleStart = draft.countsFromCycleStart
-                if e.fromReserve, e.amount > next.fixedSavingsTotal(now: createdAt) { throw YubaiError.invalid("存着的钱不够。") }
                 e.partID = draft.partID; e.id = draft.id; e.subcategoryUserEdited = draft.categoryUserEdited == true; e.subcategory = draft.subcategory; e.recordedAt = createdAt; e.purpose = draft.purpose; e.otherAccountID = draft.otherAccountID
                 if let id = draft.planID, let occurrence = draft.occurrence {
                     guard validDate(occurrence), let plan = next.plans.first(where: { $0.id == id }), plan.occurrenceIndex(on: occurrence) != nil,
@@ -461,6 +460,11 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
            Payday.isSalary(e), let plan = Finance.anchorPlan(in: next, now: e.date), Payday.isSalaryPlan(plan),
            let occurrence = Payday.receiptOccurrence(for: e, plan: plan, in: next) {
             e.planID = plan.id; e.occurrence = occurrence
+        }
+        if e.fromReserve {
+            var projected = next
+            projected.entries.append(e)
+            guard projected.canFundReservePurchase(e, now: createdAt) else { throw YubaiError.invalid("存着的钱不够。") }
         }
         return e
     }

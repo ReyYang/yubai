@@ -39,7 +39,7 @@ extension Ledger {
         return date <= now ? (account, date) : nil
     }
 
-    private func investmentPostingDate(for entry: Entry, accountsByID: [UUID: Account]) -> Date? {
+    private func investmentPosting(for entry: Entry, accountsByID: [UUID: Account]) -> (account: Account, date: Date)? {
         guard entry.deletedAt == nil, let account = accountsByID[entry.accountID], account.holdsCash else { return nil }
         if let destination = entry.otherAccountID {
             guard entry.nature == .investBuy || entry.nature == .transfer,
@@ -47,8 +47,7 @@ extension Ledger {
         } else {
             guard entry.nature == .investBuy else { return nil }
         }
-        let date = entry.postingDate(for: account.id)
-        return account.includes(entry, posting: date) ? date : nil
+        return (account, entry.postingDate(for: account.id))
     }
 
     struct SavingsDeposit {
@@ -56,19 +55,24 @@ extension Ledger {
         let date: Date
         let recordedAt: Date
         let isInvestment: Bool
+        let affectsSavingsBalance: Bool
     }
 
     func savingsDeposits(accountsByID: [UUID: Account], now: Date) -> [SavingsDeposit] {
         entries.compactMap { entry in
-            if let date = investmentPostingDate(for: entry, accountsByID: accountsByID), date <= now {
-                return SavingsDeposit(amount: entry.amount, date: date, recordedAt: entry.recordedAt ?? date, isInvestment: true)
-            }
-            if let posting = fixedSavingsPosting(for: entry, accountsByID: accountsByID, now: now),
-               posting.account.includes(entry, posting: posting.date) {
-                return SavingsDeposit(amount: entry.amount, date: posting.date,
-                                      recordedAt: entry.recordedAt ?? posting.date, isInvestment: false)
-            }
-            return nil
+            let investment = investmentPosting(for: entry, accountsByID: accountsByID)
+            guard let posting = investment ?? fixedSavingsPosting(for: entry, accountsByID: accountsByID, now: now),
+                  posting.date <= now else { return nil }
+            // The cash anchor controls replay of 存着. The posting date still earns plan credit.
+            return SavingsDeposit(amount: entry.amount, date: posting.date, recordedAt: entry.recordedAt ?? posting.date,
+                                  isInvestment: investment != nil,
+                                  affectsSavingsBalance: posting.account.includes(entry, posting: posting.date))
+        }
+    }
+
+    func closedSavingCycle(containing posting: Date, by day: Date) -> CycleSaving? {
+        savingHistory.first {
+            $0.cycleEnd < day && $0.cycleStart <= posting && posting < Dates.addDays(1, to: $0.cycleEnd)
         }
     }
 
@@ -96,31 +100,35 @@ extension Ledger {
             if $0.date != $1.date { return $0.date < $1.date }
             return $0.recordedAt < $1.recordedAt
         }
-        let activeCycle = deposits.contains(where: \.isInvestment) ? Finance.cycleInfo(in: self, now: now) : nil
+        let activeCycle = deposits.contains { $0.isInvestment && $0.affectsSavingsBalance }
+            ? Finance.cycleInfo(in: self, now: now) : nil
         let cashAccountIDs = Set(accounts.lazy.filter(\.holdsCash).map(\.id))
+        let today = Dates.day(now)
         var periodEnd = Date.distantPast
         var remaining: Int64 = 0
+        var remainingByClosedCycle: [Date: Int64] = [:]
         for deposit in deposits {
-            if let activeCycle, deposit.date >= periodEnd {
-                if let closed = savingHistory.first(where: {
-                    $0.cycleEnd < Dates.day(now) && $0.cycleStart <= deposit.date &&
-                    deposit.date < Dates.addDays(1, to: $0.cycleEnd)
-                }) {
-                    periodEnd = Dates.addDays(1, to: closed.cycleEnd)
-                    // Keep the deposit credit recorded at close when settings change later.
-                    remaining = closed.depositsApplied ?? 0
+            var applied: Int64 = 0
+            if let activeCycle {
+                if let closed = closedSavingCycle(containing: deposit.date, by: today) {
+                    let closedRemaining = remainingByClosedCycle[closed.cycleStart, default: closed.depositsApplied ?? 0]
+                    applied = min(closedRemaining, deposit.amount)
+                    remainingByClosedCycle[closed.cycleStart] = closedRemaining - applied
                 } else {
-                    let cycle = deposit.date >= activeCycle.start
-                        ? activeCycle : Finance.cycleInfo(in: self, now: deposit.date)
-                    periodEnd = Dates.addDays(1, to: cycle.end)
-                    if deposit.date < activeCycle.start { periodEnd = min(periodEnd, activeCycle.start) }
-                    let through = min(now, periodEnd.addingTimeInterval(-0.001))
-                    let income = Finance.savingIncome(in: self, cycle: cycle, now: through, cashAccountIDs: cashAccountIDs)
-                    remaining = Finance.plannedSaving(in: self, income: income, cycleStart: cycle.start, now: through)
+                    if deposit.date >= periodEnd {
+                        let cycle = deposit.date >= activeCycle.start
+                            ? activeCycle : Finance.cycleInfo(in: self, now: deposit.date)
+                        periodEnd = Dates.addDays(1, to: cycle.end)
+                        if deposit.date < activeCycle.start { periodEnd = min(periodEnd, activeCycle.start) }
+                        let through = min(now, periodEnd.addingTimeInterval(-0.001))
+                        let income = Finance.savingIncome(in: self, cycle: cycle, now: through, cashAccountIDs: cashAccountIDs)
+                        remaining = Finance.plannedSaving(in: self, income: income, cycleStart: cycle.start, now: through)
+                    }
+                    applied = min(remaining, deposit.amount)
+                    remaining -= applied
                 }
             }
-            let applied = min(remaining, deposit.amount)
-            remaining -= applied
+            guard deposit.affectsSavingsBalance else { continue }
             let delta = deposit.isInvestment ? applied - deposit.amount : deposit.amount
             postings.append((deposit.date, deposit.recordedAt, .delta(delta)))
         }
@@ -184,8 +192,10 @@ extension Ledger {
         return (max(0, balance), requiresDatedEdit, purchaseIsFunded)
     }
 
-    func canFundReservePurchase(_ id: UUID, now: Date) -> Bool {
-        fixedSavingsActivity(now: now, checkingPurchase: id).purchaseIsFunded
+    func canFundReservePurchase(_ purchase: Entry, now: Date) -> Bool {
+        // Evaluate the ledger through at least the posting date. Replay checks the
+        // balance immediately before this purchase, using its recorded order.
+        fixedSavingsActivity(now: max(now, purchase.date), checkingPurchase: purchase.id).purchaseIsFunded
     }
 
     public func fixedSavingsTotal(now: Date = Dates.now) -> Int64 {
@@ -344,11 +354,16 @@ public enum Savings {
         }
         guard previous.end < Dates.day(now), !alreadyClosed else { return }
         let hadCashAccount = ledger.accounts.contains { $0.holdsCash && $0.hasOpeningBalance && $0.anchorDate <= close }
-        let hadEntry = ledger.entries.contains { entry in
-            entry.deletedAt == nil &&
-            (entry.date <= close || (entry.nature.paired && entry.otherDate.map { $0 <= close } == true))
+        if !hadCashAccount {
+            let cashAccountIDs = Set(ledger.accounts.lazy.filter(\.holdsCash).map(\.id))
+            let hadCashPosting = ledger.entries.contains { entry in
+                guard entry.deletedAt == nil else { return false }
+                if cashAccountIDs.contains(entry.accountID), entry.date <= close { return true }
+                guard entry.nature.paired, let other = entry.otherAccountID, cashAccountIDs.contains(other) else { return false }
+                return entry.postingDate(for: other) <= close
+            }
+            guard hadCashPosting else { return }
         }
-        guard hadCashAccount || hadEntry else { return }
         var snapshot = WeeklyLetter.snapshot(ledger, at: close)
         snapshot.entries = ledger.entries
         SpendingParts.closeCycle(&ledger, snapshot: snapshot, close: close, nextStart: current.start)

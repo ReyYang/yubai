@@ -127,8 +127,11 @@ extension Finance {
         }
         let planned = plannedSaving(in: ledger, income: income, cycleStart: cycle.start, now: now)
         let periodEnd = Dates.addDays(1, to: cycle.end)
+        let today = Dates.day(now)
         let deposited = ledger.savingsDeposits(accountsByID: accountsByID, now: now)
-            .filter { $0.date >= cycle.start && $0.date < periodEnd }.reduce(Int64(0)) { $0 + $1.amount }
+            .filter {
+                $0.date >= cycle.start && $0.date < periodEnd && ledger.closedSavingCycle(containing: $0.date, by: today) == nil
+            }.reduce(Int64(0)) { $0 + $1.amount }
         let depositsApplied = min(planned, deposited)
         let remaining = planned - depositsApplied
         let bills = commitments.reduce(Int64(0)) { $0 + $1.amount }
