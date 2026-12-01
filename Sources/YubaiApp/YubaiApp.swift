@@ -165,15 +165,16 @@ enum AppSheet: Identifiable {
     }
 }
 
-/// Hides the pages from VoiceOver and touch while an overlay is up. Its own view, so opening the
+/// Hides the pages from VoiceOver while an overlay is up. Its own view, so opening the
 /// long-press menu or a sheet re-renders this modifier, not `RootView.body`.
+/// Touch is left to each overlay's own scrim, which lets go as soon as the overlay starts closing:
+/// blocking the pages here too held them until the close animation had ended (产品审计 4).
 private struct RootCoveredByOverlay: ViewModifier {
     @Environment(AppStore.self) private var store
 
     func body(content: Content) -> some View {
         content
             .accessibilityHidden((store.entry.entrySheet != nil || store.navigation.billCardID != nil || store.navigation.billMenu != nil || store.showsOverviewOverlay || store.ask.request != nil) && !store.ledger.locked)
-            .allowsHitTesting((store.entry.entrySheet == nil && store.navigation.billCardID == nil && !store.showsOverviewOverlay) || store.ledger.locked)
     }
 }
 
