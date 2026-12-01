@@ -17,9 +17,9 @@ struct BudgetDetailView: View {
     @State private var loaded = false
 
     var body: some View {
+        let period = Finance.spendableBreakdown(store.ledger.current, now: store.ledger.financialNow)
         ZStack {
-            BudgetPage(period: Finance.spendableBreakdown(store.ledger.current, now: store.ledger.financialNow),
-                   budgets: store.ledger.homeBudgets, balanceDetail: balanceDetail,
+            BudgetPage(period: period, budgets: store.ledger.homeBudgets, balanceDetail: balanceDetail(for: period),
                    hidden: store.ledger.preferences.hideAmounts, editing: editing, back: { dismiss() },
                    toggleEdit: {
                        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion)) { editOverride = !editing }
@@ -48,25 +48,19 @@ struct BudgetDetailView: View {
     }
 
     /// Spend-Formula: which cash the first line adds up, and when it was last checked against the bank.
-    private var balanceDetail: String {
-        let accounts = store.ledger.accounts.filter { !$0.archived && ($0.kind == .bank || $0.kind == .cash) }
+    private func balanceDetail(for period: SpendableBreakdown) -> String {
+        let accountIDs = Set(period.rows.first { $0.kind == .balance }?.accountIDs ?? [])
+        let accounts = store.ledger.accounts.filter { accountIDs.contains($0.id) }
         let names = accounts.count == 1 ? accounts[0].name : "\(accounts.count) 个账户"
         guard let checked = store.ledger.current.lastReconciledAt else { return names }
         let days = Dates.calendar.dateComponents([.day], from: Dates.day(checked), to: Dates.day(store.ledger.financialNow)).day ?? 0
         return names + " · " + (days <= 0 ? "今天对过" : "\(days) 天前对过")
     }
 
-    /// 这个周期: the bills behind 进账 and 已经花了, on 首页 filtered to this cycle.
+    /// Use the formula's membership, which can include income posted before the cycle.
     private func openFact(_ fact: BudgetFact, _ period: SpendableBreakdown) {
-        let now = store.ledger.financialNow
-        let ids = store.ledger.current.entries.filter { entry in
-            guard entry.deletedAt == nil, entry.date >= period.cycleStart, entry.date <= now, entry.kind != .adjustment else { return false }
-            switch fact {
-            case .income: return entry.nature == .income && !entry.intoFixedSavings
-            case .spent: return (entry.nature == .expense || entry.nature == .refund) && !entry.fromReserve
-            }
-        }.map(\.id)
-        store.navigation.tabRouteRequest = .overviewBills([], period.interval, Set(ids))
+        let ids = fact == .income ? period.incomeEntryIDs : period.spentEntryIDs
+        store.navigation.tabRouteRequest = .filteredBills(entryIDs: ids)
     }
 
     private func openFormulaSource(_ row: SpendableRow) {

@@ -8,8 +8,8 @@ public struct SavingsTransfer: Codable, Equatable, Identifiable, Sendable {
     public var cycleStart: Date
     public var direction: Direction
     public var amount: Int64
-    /// A withdrawal can also release this cycle's saving target. That portion
-    /// must not be deducted from the base again when the cycle closes.
+    /// Legacy withdrawals could release part of the cycle's saving target.
+    /// That portion is already accounted for by the reduced target.
     public var fromSetAside: Int64
     public var delta: Int64 { direction == .putBack ? amount : -(amount - fromSetAside) }
 }
@@ -50,28 +50,33 @@ extension Reserve {
 
     public static func transferPreview(_ ledger: Ledger, direction: SavingsTransfer.Direction, amount: Int64, now: Date) -> TransferPreview {
         let funds = Finance.funds(ledger, now: now)
-        let saved = funds.fixedSavingsTotal + funds.savingTarget
-        let maximum = direction == .take ? max(0, saved) : max(0, funds.available)
-        guard (0...Money.limit).contains(amount) else {
+        let saved = funds.fixedSavingsTotal
+        guard let row = proposedTransfer(direction, amount: amount, funds: funds, now: now) else {
             return TransferPreview(savedBefore: saved, savedAfter: saved, availableBefore: funds.available, availableAfter: funds.available, valid: false)
         }
-        let valid = amount > 0 && amount <= maximum && (direction == .take || saved + amount <= Money.limit)
-        guard valid else { return TransferPreview(savedBefore: saved, savedAfter: saved, availableBefore: funds.available, availableAfter: funds.available, valid: false) }
         var projected = ledger
-        projected.savingsTransfers.append(SavingsTransfer(id: UUID(), date: now, cycleStart: funds.cycleStart, direction: direction, amount: amount,
-            fromSetAside: direction == .take ? max(0, amount - max(0, funds.fixedSavingsTotal)) : 0))
+        projected.savingsTransfers.append(row)
         let after = Finance.funds(projected, now: now)
-        return TransferPreview(savedBefore: saved, savedAfter: after.fixedSavingsTotal + after.savingTarget,
+        return TransferPreview(savedBefore: saved, savedAfter: after.fixedSavingsTotal,
                                availableBefore: funds.available, availableAfter: after.available, valid: true)
     }
 
+    private static func proposedTransfer(_ direction: SavingsTransfer.Direction, amount: Int64, funds: Funds, now: Date) -> SavingsTransfer? {
+        guard (1...Money.limit).contains(amount) else { return nil }
+        switch direction {
+        case .take:
+            guard amount <= funds.fixedSavingsTotal else { return nil }
+        case .putBack:
+            guard amount <= funds.available, funds.fixedSavingsTotal + funds.savingTarget <= Money.limit - amount else { return nil }
+        }
+        return SavingsTransfer(id: UUID(), date: now, cycleStart: funds.cycleStart, direction: direction, amount: amount, fromSetAside: 0)
+    }
+
     @discardableResult public static func transfer(_ direction: SavingsTransfer.Direction, amount: Int64, in ledger: inout Ledger, now: Date) throws -> SavingsTransfer {
-        guard transferPreview(ledger, direction: direction, amount: amount, now: now).valid else {
+        let funds = Finance.funds(ledger, now: now)
+        guard let row = proposedTransfer(direction, amount: amount, funds: funds, now: now) else {
             throw YubaiError.invalid(direction == .take ? "存着的钱不够。" : "还能花的金额不够。")
         }
-        let funds = Finance.funds(ledger, now: now)
-        let row = SavingsTransfer(id: UUID(), date: now, cycleStart: funds.cycleStart, direction: direction, amount: amount,
-                                  fromSetAside: direction == .take ? max(0, amount - max(0, funds.fixedSavingsTotal)) : 0)
         var next = ledger
         next.savingsTransfers.append(row)
         next.updatedAt = max(next.updatedAt, now)

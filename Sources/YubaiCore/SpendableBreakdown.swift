@@ -44,12 +44,16 @@ public struct SpendableBreakdown: Equatable, Sendable {
     /// Signed 还能花; negative means overspent. Use available/headlineAmount for display.
     public var rawR: Int64
     public var income: Int64
+    /// Bills counted in income, including receipts assigned to this cycle after posting.
+    public internal(set) var incomeEntryIDs: Set<UUID> = []
     public var plannedSaving: Int64
     /// Deposits credited toward this cycle's saving plan so far.
     public internal(set) var depositsApplied: Int64 = 0
     public var remainingSaving: Int64 { max(0, plannedSaving - depositsApplied) }
     public var billsRest: Int64
     public var spent: Int64
+    /// Bills counted in spending after applying reserve and refund rules.
+    public internal(set) var spentEntryIDs: Set<UUID> = []
     public var headlineAmount: Int64
     public var waterBar: WaterBar?
     public var bills: [FixedFlowOccurrence] = []
@@ -101,30 +105,40 @@ extension Finance {
     }
 
     static func savingIncome(in ledger: Ledger, cycle: CycleInfo, now: Date, cashAccountIDs: Set<UUID>) -> Int64 {
+        savingIncomeEntries(in: ledger, cycle: cycle, now: now, cashAccountIDs: cashAccountIDs).reduce(0) { $0 + $1.amount }
+    }
+
+    private static func savingIncomeEntries(in ledger: Ledger, cycle: CycleInfo, now: Date, cashAccountIDs: Set<UUID>) -> some Sequence<Entry> {
         let today = Dates.day(now)
         let cycleStartDay = Dates.day(cycle.start)
         let cycleEndDay = Dates.day(cycle.end)
-        return ledger.entries.reduce(Int64(0)) { total, entry in
+        return ledger.entries.lazy.filter { entry in
             guard entry.deletedAt == nil, entry.date <= now, entry.kind != .adjustment,
-                  entry.nature == .income, !entry.intoFixedSavings, cashAccountIDs.contains(entry.accountID) else { return total }
+                  entry.nature == .income, !entry.intoFixedSavings, cashAccountIDs.contains(entry.accountID) else { return false }
             if let deferred = entry.countsFromCycleStart {
                 let effective = Dates.day(deferred)
-                guard effective >= cycleStartDay, effective <= cycleEndDay, effective <= today else { return total }
-            } else if entry.date < cycle.start {
-                return total
+                return effective >= cycleStartDay && effective <= cycleEndDay && effective <= today
             }
-            return total + entry.amount
+            return entry.date >= cycle.start
         }
     }
 
     static func makeSpendableBreakdown(_ ledger: Ledger, now: Date, cycle: CycleInfo, commitments: [Occurrence],
                                        cashAccounts: [Account], cash: Int64, debt: Int64, savings: Int64) -> SpendableBreakdown {
-        let entries = ledger.entries.filter { $0.deletedAt == nil && $0.date >= cycle.start && $0.date <= now }
         let lookup = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
         let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
-        let income = savingIncome(in: ledger, cycle: cycle, now: now, cashAccountIDs: Set(cashAccounts.map(\.id)))
-        let spent = entries.reduce(Int64(0)) { total, entry in
-            total + (periodSpending(for: entry, in: ledger, entriesByID: lookup) ?? 0)
+        var income: Int64 = 0
+        var incomeEntryIDs: Set<UUID> = []
+        for entry in savingIncomeEntries(in: ledger, cycle: cycle, now: now, cashAccountIDs: Set(cashAccounts.map(\.id))) {
+            income += entry.amount
+            incomeEntryIDs.insert(entry.id)
+        }
+        var spent: Int64 = 0
+        var spentEntryIDs: Set<UUID> = []
+        for entry in ledger.entries where entry.date >= cycle.start && entry.date <= now {
+            guard let amount = periodSpending(for: entry, in: ledger, entriesByID: lookup) else { continue }
+            spent += amount
+            spentEntryIDs.insert(entry.id)
         }
         let planned = plannedSaving(in: ledger, income: income, cycleStart: cycle.start, now: now)
         let periodEnd = Dates.addDays(1, to: cycle.end)
@@ -159,7 +173,8 @@ extension Finance {
         }
         if bills != 0 { rows.append(SpendableRow(kind: .bills, amount: -bills, originalAmount: bills, occurrences: commitments)) }
         return SpendableBreakdown(cycleStart: cycle.start, cycleEnd: cycle.end, asOf: now, rows: rows, state: state, rawR: raw,
-            income: income, plannedSaving: planned, depositsApplied: depositsApplied, billsRest: bills, spent: spent,
+            income: income, incomeEntryIDs: incomeEntryIDs, plannedSaving: planned, depositsApplied: depositsApplied,
+            billsRest: bills, spent: spent, spentEntryIDs: spentEntryIDs,
             headlineAmount: !known ? max(0, spent) : deficit > 0 ? deficit : max(0, raw),
             waterBar: known ? .init(fill: fill, tick: tick, fast: fast) : nil)
     }

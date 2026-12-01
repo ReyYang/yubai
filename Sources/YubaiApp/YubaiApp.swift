@@ -42,7 +42,8 @@ enum TabRoute: Hashable {
     case anomaly(category: String, selection: OverviewPeriodSelection)
     case triage([UUID])
     case entryDetail(UUID)
-    case assets, accountDetail(UUID), overviewBills(Set<String>, DateInterval, Set<UUID>)
+    case assets, accountDetail(UUID)
+    case filteredBills(categories: Set<String> = [], interval: DateInterval? = nil, entryIDs: Set<UUID>)
     case cycleBills
     case recurring, categorySettings, aiSettings, notices, accountEdit(UUID), wishesHub
 }
@@ -480,7 +481,7 @@ struct RootView: View {
             if store.ledger.current.activeEntries.contains(where: { $0.id == id }) { store.navigation.billCardID = id }
             else { store.navigation.error = "找不到账单。" }
         }
-        else if case let .overviewBills(categories, interval, entryIDs) = route {
+        else if case let .filteredBills(categories, interval, entryIDs) = route {
             tabPaths[.ledger] = []
             store.navigation.ledgerPreset = LedgerPreset(mode: .detail, interval: interval, categories: categories.isEmpty ? nil : categories, entryIDs: entryIDs)
             store.navigation.destination = .ledger
@@ -512,7 +513,7 @@ struct RootView: View {
         case .reserve: ReserveView()
         case .weekly(let id): weeklyDestination(id)
         case .settingsAccounts: SettingsAccountsPage()
-        case .assets, .overviewBills: EmptyView()
+        case .assets, .filteredBills: EmptyView()
         case .accountDetail(let id): AccountDetailView(accountID: id)
         case let .whereCategory(title, categories, isOther, selection): ReviewDrillView(title: title, categories: categories, isOther: isOther, selection: selection)
         case let .anomaly(category, selection): ReviewDrillView(title: category, categories: [category], isOther: false, selection: selection, anomaly: true)

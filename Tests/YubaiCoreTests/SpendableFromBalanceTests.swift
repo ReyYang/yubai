@@ -510,10 +510,12 @@ final class SpendableFromBalanceTests: XCTestCase {
             if kind == .split { expense.personalExpense = 0; expense.recoveryParticipants = [participant] }
             ledger.entries = [expense]
             var manual = ledger
-            try EntryRecovery.receive(originalID: expense.id, participantID: kind == .split ? participant.id : nil,
-                                      into: bank, in: &manual, now: nextMonth)
+            let manualReceipt = try EntryRecovery.receive(originalID: expense.id, participantID: kind == .split ? participant.id : nil,
+                                                         into: bank, in: &manual, now: nextMonth)
 
-            let receipt = Entry(date: nextMonth, amount: 50_000, nature: .unknownIn, accountID: bank, title: "收款")
+            var receipt = Entry(date: nextMonth, amount: 50_000, nature: .unknownIn, accountID: bank, title: "收款")
+            // Compare the two ways of recording the same receipt, including drill-down membership.
+            receipt.id = manualReceipt.id
             ledger.entries.append(receipt)
             var change = ChangeSet(source: "整理", reason: "关联收款", items: [.linkRefund(refund: receipt.id, original: expense.id)])
             change.createdAt = nextMonth
@@ -523,6 +525,7 @@ final class SpendableFromBalanceTests: XCTestCase {
             XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 100_000)
             let linkedValue = Finance.spendableBreakdown(ledger, now: nextMonth)
             XCTAssertEqual(linkedValue.rawR, 900_000)
+            XCTAssertEqual(linkedValue.spentEntryIDs, [receipt.id])
             XCTAssertEqual(linkedValue, Finance.spendableBreakdown(manual, now: nextMonth))
             ledger.entries[1].recoveryIntoReserve = true
             ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))

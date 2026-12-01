@@ -171,16 +171,19 @@ public enum OverviewAnalytics {
                                                 isOther: true, isAnomaly: false))
         }
         let currentStart = Finance.cycle(in: ledger, now: now).start
-        let closedCycles = ledger.savingHistory.filter { $0.cycleEnd < currentStart }
         let saved: Int64
         let previousSaved: Int64?
         switch selection {
         case .current, .previous:
+            let closedCycles = ledger.savingHistory.filter { $0.cycleEnd < currentStart }
             saved = selection == .current
                 ? Finance.spendableBreakdown(ledger, now: now).depositsApplied
                 : closedCycles.first { $0.cycleStart == data.window.interval.start }?.saved ?? 0
             previousSaved = closedCycles.first { $0.cycleStart == data.window.comparison.start }?.saved
         case .custom:
+            // A cycle closed under the old anchor can overlap the current cycle.
+            let today = Dates.day(now)
+            let closedCycles = ledger.savingHistory.filter { $0.cycleEnd < today }
             let activeSaving = data.window.interval.start <= now && data.window.interval.end > currentStart
                 ? Finance.spendableBreakdown(ledger, now: now).depositsApplied : 0
             saved = activeSaving + (saving(in: closedCycles, during: data.window.interval) ?? 0)

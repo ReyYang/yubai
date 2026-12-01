@@ -36,7 +36,7 @@ struct ReserveView: View {
 
     private func commit(_ amount: Int64?, _ direction: SavingsTransfer.Direction) -> Bool {
         guard let amount, amount > 0 else { return false }
-        return store.update(direction == .take ? "拿来花" : "存进去", entryMotion: false, showToast: false) {
+        return store.update(direction == .take ? "拿来花" : "存进去", entryMotion: false) {
             try Reserve.transfer(direction, amount: amount, in: &$0, now: store.ledger.financialNow)
         }
     }
@@ -116,6 +116,7 @@ private struct ReservePage: View {
 }
 
 struct ReserveLineRow: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let line: ReserveLine
     let hidden: Bool
 
@@ -134,7 +135,11 @@ struct ReserveLineRow: View {
 
     var body: some View {
         let date = BudgetPageDate.text(line.date)
-        HStack(spacing: DS.Space.s8) {
+        let stacked = textSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DS.Space.s4))
+            : AnyLayout(HStackLayout(spacing: DS.Space.s8))
+        layout {
             VStack(alignment: .leading, spacing: .zero) {
                 Text(title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1).truncationMode(.tail)
                     .accessibilityIdentifier("truncatableName")
@@ -143,6 +148,7 @@ struct ReserveLineRow: View {
             Text(HomeDisplay.signed(line.amount, hidden: hidden)).dsText(HomeSpec.factAmount)
                 .foregroundStyle(line.amount > 0 ? DS.Color.accentInk : DS.Color.ink)
                 .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                .frame(maxWidth: stacked ? .infinity : nil, alignment: .leading)
         }.padding(.horizontal, DS.Space.s16).padding(.vertical, HomeSpec.formulaCardVertical)
             .frame(minHeight: HomeSpec.factRow)
             .accessibilityElement(children: .combine)

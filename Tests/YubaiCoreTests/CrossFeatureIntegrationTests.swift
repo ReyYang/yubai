@@ -99,14 +99,14 @@ final class CrossFeatureIntegrationTests: XCTestCase {
 
     func testDigestReportsSavingsAndRemainingPlanAfterWithdrawalAndPutBack() throws {
         var ledger = try seed()
-        try Reserve.transfer(.take, amount: 400_000, in: &ledger, now: now)
-        XCTAssertEqual(ledger.savingsTransfers.last?.fromSetAside, 150_000)
+        try Reserve.transfer(.take, amount: 250_000, in: &ledger, now: now)
+        XCTAssertEqual(ledger.savingsTransfers.last?.fromSetAside, 0)
         for putBack in [false, true] {
             if putBack { try Reserve.transfer(.putBack, amount: 10_000, in: &ledger, now: now) }
             let digest = ButlerDigest.build(ledger, now: now)
             XCTAssertEqual(digest.saving.savedCents, putBack ? 10_000 : 0)
             XCTAssertEqual(digest.saving.savedCents, Finance.funds(ledger, now: now).fixedSavingsTotal)
-            XCTAssertEqual(digest.saving.targetCents, 50_000)
+            XCTAssertEqual(digest.saving.targetCents, 200_000)
             XCTAssertEqual(Finance.spendableBreakdown(ledger, now: now).available, Finance.funds(ledger, now: now).available)
         }
     }
