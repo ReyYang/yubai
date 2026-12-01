@@ -50,6 +50,7 @@ extension Entry {
 extension AppStore {
     func dismissToastsOnBackground() {
         navigation.toast = nil
+        navigation.warning = nil
         navigation.billUndo = nil
         navigation.billUndoExpiry?.cancel()
         navigation.billUndoExpiry = nil

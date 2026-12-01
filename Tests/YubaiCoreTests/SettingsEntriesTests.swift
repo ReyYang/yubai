@@ -26,8 +26,8 @@ final class SettingsEntriesTests: XCTestCase {
     func testOrderIdsTitlesAndIcons() {
         let sections = home { $0.iCloudAvailable = true }
         XCTAssertEqual(sections.map(\.id), ["money", "ledger", "capture", "yubai", "device", "data"])
-        // 通知 moved into 心愿与回顾 (产品问题 · 批次 B6): 16 rows with iCloud.
-        XCTAssertEqual(sections.flatMap(\.rows).count, 16)
+        // 通知 moved into 心愿与回顾 (产品问题 · 批次 B6): 17 rows with iCloud, 16 without.
+        XCTAssertEqual(sections.flatMap(\.rows).count, 17)
         XCTAssertEqual(sections.map { $0.rows.map(\.id) }, [
             ["settingsCycle", "settingsSaving", "settingsFloor"],
             ["settingsRecurring", "openCategories", "settingsAccounts"],
