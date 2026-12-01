@@ -194,6 +194,11 @@ extension LedgerState {
         derived(overviewAssetsSlot) { OverviewAnalytics.assets(in: $0, now: $1) }
     }
 
+    /// 待收回: loans by person, 待报销 and 待 AA. Read by 资产 and the 待收回 page.
+    var pendingRecoveries: PendingRecoveries {
+        derived(pendingRecoveriesSlot) { PendingRecoveries(in: $0, now: $1) }
+    }
+
     func overviewReview(selection: OverviewPeriodSelection) -> OverviewReviewSnapshot {
         let at = financialNow
         let zone = TimeZone.current

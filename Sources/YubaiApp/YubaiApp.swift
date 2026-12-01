@@ -42,7 +42,8 @@ enum TabRoute: Hashable {
     case anomaly(category: String, selection: OverviewPeriodSelection)
     case triage([UUID])
     case entryDetail(UUID)
-    case assets, accountDetail(UUID), overviewBills(Set<String>, DateInterval, Set<UUID>)
+    case assets, accountDetail(UUID), recoveries
+    case filteredBills(categories: Set<String> = [], interval: DateInterval? = nil, entryIDs: Set<UUID>)
     case cycleBills
     case recurring, categorySettings, aiSettings, notices, accountEdit(UUID), wishesHub
 }
@@ -72,7 +73,6 @@ enum AppSheet: Identifiable {
     case imports, accounts, backup, history, syncVersions, addEntry, addPlan
     case editEntry(UUID), editPlan(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
     case ask(String)
-    case savingsFloor
     case frequentEntries
     var id: String { String(describing: self) }
     var motionSource: String? {
@@ -264,7 +264,7 @@ struct RootView: View {
                     #endif
                     .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
-                Toast(text: HomeButler.privacyText(toast, hidden: store.ledger.preferences.hideAmounts), onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } })
+                Toast(text: HomeButler.privacyText(toast, hidden: store.ledger.preferences.hideAmounts), onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } }, deadline: store.navigation.toastDeadline)
                     .id(store.navigation.toastRevision)
                     .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
                     #if os(iOS)
@@ -292,7 +292,6 @@ struct RootView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: store.entry.entryDeleteTrigger)
         .sensoryFeedback(.impact(weight: .light), trigger: store.entry.undoTrigger)
         .sensoryFeedback(.impact(weight: .light), trigger: store.entry.fixedFlowSettleTrigger)
-        .sensoryFeedback(.warning, trigger: store.entry.floorWarningTrigger)
         #endif
         .onChange(of: phase) { _, newValue in
             if newValue == .background { store.dismissToastsOnBackground() }
@@ -432,11 +431,17 @@ struct RootView: View {
     #endif
     @ViewBuilder private var tabBarOverlay: some View {
         // Always mounted on root pages: sheets, overlays and the keyboard cover it instead of removing it.
-        if !tabBarHidden {
+        if !tabBarHidden && store.selection.active && store.navigation.destination == .ledger {
+            // Canvas Q-Select: while picking bills the bar becomes 改分类 / 删除.
+            HomeSelectionActionBar(onHeight: { tabBarHeight = max(HomeSpec.tabHeight, $0) })
+                .ignoresSafeArea(.keyboard)
+                .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)))
+        } else if !tabBarHidden {
             DSTabBar(selection: Binding(get: {
                 store.navigation.destination == .insights ? .overview : .home
             }, set: { selected in
                 let target: Destination = selected == .home ? .ledger : .insights
+                store.selection.end()
                 if target == store.navigation.destination { store.navigation.rootScrollRequest[target, default: 0] += 1 }
                 else { store.navigation.destination = target }
             }), onEntry: addEntry, onEntryHold: { if !store.ledger.accounts.isEmpty { store.navigation.oftenMenu = true } })
@@ -478,13 +483,15 @@ struct RootView: View {
     }
     #endif
     private func openTabRoute(_ route: TabRoute) {
+        // Leaving 首页 for another page ends picking bills.
+        store.selection.end()
         if case .entryDetail(let id) = route {
             if store.ledger.current.activeEntries.contains(where: { $0.id == id }) { store.navigation.billCardID = id }
             else { store.navigation.error = "找不到账单。" }
         }
-        else if case let .overviewBills(categories, interval, entryIDs) = route {
+        else if case let .filteredBills(categories, interval, entryIDs) = route {
             tabPaths[.ledger] = []
-            store.navigation.ledgerPreset = LedgerPreset(mode: .detail, interval: interval, categories: categories, entryIDs: entryIDs)
+            store.navigation.ledgerPreset = LedgerPreset(mode: .detail, interval: interval, categories: categories.isEmpty ? nil : categories, entryIDs: entryIDs)
             store.navigation.destination = .ledger
         }
         else if route == .assets {
@@ -514,8 +521,9 @@ struct RootView: View {
         case .reserve: ReserveView()
         case .weekly(let id): weeklyDestination(id)
         case .settingsAccounts: SettingsAccountsPage()
-        case .assets, .overviewBills: EmptyView()
+        case .assets, .filteredBills: EmptyView()
         case .accountDetail(let id): AccountDetailView(accountID: id)
+        case .recoveries: RecoveriesView()
         case let .whereCategory(title, categories, isOther, selection): ReviewDrillView(title: title, categories: categories, isOther: isOther, selection: selection)
         case let .anomaly(category, selection): ReviewDrillView(title: category, categories: [category], isOther: false, selection: selection, anomaly: true)
         case .triage(let ids): LetterTriageView(entryIDs: ids)
@@ -569,7 +577,6 @@ struct RootView: View {
         case .backup: BackupView()
         case .history: RecoveryVersionsView()
         case .syncVersions: SyncVersionsView()
-        case .savingsFloor: SavingsFloorSheet(initial: store.ledger.current.profile.floorAmount)
         case .frequentEntries: FrequentEntriesView().manualSheetHeader("编辑常用", cancelTitle: "关闭", showsAction: false)
         }
     }

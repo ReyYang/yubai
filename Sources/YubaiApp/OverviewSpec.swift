@@ -16,7 +16,6 @@ extension OverviewSpec {
     static let drillRowHeight: CGFloat = 48 // canvas ReviewDrill.dc.html: subcategory rows and budget link
     static let drillBillsTop: CGFloat = 18 // canvas ReviewDrill.dc.html: bills section
     static let budgetInset: CGFloat = 14 // canvas ReviewDrill.dc.html: budget link horizontal inset
-    static let assetsBarTop: CGFloat = 14 // canvas Assets.dc.html: gap above liquid cash split
     static let accountRowHeight: CGFloat = 56 // canvas Assets.dc.html: account rows
     static let investRowHeight: CGFloat = 52 // canvas Assets.dc.html: investment rows
     static let investButtonInset: CGFloat = 14 // canvas Assets.dc.html: secondary capsule padding
@@ -27,6 +26,12 @@ extension OverviewSpec {
     static let valuationBoxVertical: CGFloat = 10 // canvas Account-Reconcile.dc.html: balance box inset
     static let valuationApplyTop: CGFloat = 14 // canvas Account-Reconcile.dc.html: gap before apply
     static let valuationTrayHeight: CGFloat = 280 // canvas Account-Reconcile.dc.html: keypad tray including bottom safe area
+    static let recoveryOverdueDays = 30 // canvas Q-Spec 算法 3: 超过 30 天的日期用 warn-ink
+    static let recoveryRowHeight: CGFloat = 60 // canvas Q-Recover: 列表行最小高 60
+    static let recoveryPersonHeight: CGFloat = 56 // canvas Q-Recover: AA 每人一行 56
+    static let recoveryReceive: CGFloat = 36 // canvas Q-Recover: 「收到了」按钮高 36
+    static let recoveryListTop: CGFloat = 24 // canvas Q-Recover: 总数到列表 24
+    static let recoveriesEmptyTop: CGFloat = 120 // canvas Q-Recover: 「都收回了」离总数 120
     static let disabledOpacity = 0.4 // canvas Account-Reconcile.dc.html: zero difference apply state
 
     // canvas Review.dc.html: 攒下 amount

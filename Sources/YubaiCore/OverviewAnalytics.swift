@@ -48,8 +48,8 @@ public struct OverviewReviewSnapshot: Equatable, Sendable {
     public let spent: Int64
     public let previousSpent: Int64
     public let saved: Int64
-    public let previousSaved: Int64
-    public var savedDelta: Int64 { saved - previousSaved }
+    public let previousSaved: Int64?
+    public var savedDelta: Int64? { previousSaved.map { saved - $0 } }
     public let window: OverviewPeriodWindow
     /// 多花: `previous` is the average of the same span in up to 3 earlier periods.
     public let anomaly: OverviewCategorySlice?
@@ -94,9 +94,6 @@ public struct OverviewAssetsSnapshot: Equatable, Sendable {
         public var updatedAt: Date { account.anchorDate }
         public var lastReconciledAt: Date? { account.lastReconciledAt }
     }
-    public let floorAmount: Int64
-    public let reserveAmount: Int64
-    public var liquidCash: Int64 { floorAmount + reserveAmount }
     public let accounts: [Balance]
     public let investments: [Balance]
 }
@@ -173,14 +170,33 @@ public enum OverviewAnalytics {
                                                 previous: members.reduce(0) { $0 + comparison[$1, default: 0] },
                                                 isOther: true, isAnomaly: false))
         }
-        let savingsCycles = historicalSavingCycles(in: ledger, since: data.window.comparison.start, now: now)
+        let currentStart = Finance.cycle(in: ledger, now: now).start
+        let saved: Int64
+        let previousSaved: Int64?
+        switch selection {
+        case .current, .previous:
+            let closedCycles = ledger.savingHistory.filter { $0.cycleEnd < currentStart }
+            saved = selection == .current
+                ? Finance.spendableBreakdown(ledger, now: now).depositsApplied
+                : closedCycles.first { $0.cycleStart == data.window.interval.start }?.saved ?? 0
+            previousSaved = closedCycles.first { $0.cycleStart == data.window.comparison.start }?.saved
+        case .custom:
+            // A cycle closed under the old anchor can overlap the current cycle.
+            let today = Dates.day(now)
+            let closedCycles = ledger.savingHistory.filter { $0.cycleEnd < today }
+            let activeSaving = data.window.interval.start <= now && data.window.interval.end > currentStart
+                ? Finance.spendableBreakdown(ledger, now: now).depositsApplied : 0
+            saved = activeSaving + (saving(in: closedCycles, during: data.window.interval) ?? 0)
+            // A cycle straddling the two ranges is counted in the selected range.
+            let previousCycles = closedCycles.filter { Dates.addDays(1, to: $0.cycleEnd) <= data.window.interval.start }
+            previousSaved = saving(in: previousCycles, during: data.window.comparison)
+        }
         let spent = data.current.reduce(Int64(0)) { $0 + $1.amount }
         let unsorted = data.current.filter { Classification.isPending($0.assignment.category) }
         let unsortedAmount = unsorted.reduce(Int64(0)) { $0 + $1.amount }
         var snapshot = OverviewReviewSnapshot(spent: spent,
                                       previousSpent: data.previous.reduce(0) { $0 + $1.amount },
-                                      saved: saving(in: ledger, during: data.window.interval, closedCycles: savingsCycles, now: now),
-                                      previousSaved: saving(in: ledger, during: data.window.comparison, closedCycles: savingsCycles, now: now),
+                                      saved: saved, previousSaved: previousSaved,
                                       window: data.window,
                                       anomaly: overspend.map { slice($0.category, amount: $0.amount, previous: $0.baseline, anomaly: true) },
                                       slices: slices.sorted { $0.amount == $1.amount ? $0.category < $1.category : $0.amount > $1.amount })
@@ -217,14 +233,10 @@ public enum OverviewAnalytics {
     }
 
     public static func assets(in ledger: Ledger, now: Date) -> OverviewAssetsSnapshot {
-        let balances = ledger.accounts.filter { !$0.archived }.map {
+        let balances = ledger.visibleAccounts.filter { !$0.archived }.map {
             OverviewAssetsSnapshot.Balance(account: $0, amount: Finance.balance($0, in: ledger, at: now))
         }
-        let totalSaved = max(0, ledger.fixedSavingsTotal(now: now))
-        let floorAmount = min(totalSaved, max(0, ledger.profile.floorAmount ?? 0))
-        return OverviewAssetsSnapshot(floorAmount: floorAmount,
-                                      reserveAmount: totalSaved - floorAmount,
-                                      accounts: balances.filter { $0.account.kind != .investment },
+        return OverviewAssetsSnapshot(accounts: balances.filter { $0.account.kind != .investment },
                                       investments: balances.filter { $0.account.kind == .investment })
     }
 
@@ -302,33 +314,12 @@ public enum OverviewAnalytics {
         return (window, current, previous)
     }
 
-    private static func historicalSavingCycles(in ledger: Ledger, since: Date, now: Date) -> [DateInterval] {
-        let months = Dates.calendar.dateComponents([.month], from: since, to: now).month ?? 0
-        return Finance.pastCycles(ledger, now: now, limit: max(2, months + 3))
-    }
-
-    private static func saving(in ledger: Ledger, during interval: DateInterval,
-                               closedCycles: [DateInterval], now: Date) -> Int64 {
-        let start = Finance.cycle(in: ledger, now: now).start
-        // Set-aside is a cycle fact. Include each overlapping cycle once, even for a partial range.
-        let active = interval.start <= now && interval.end > start
-            ? Finance.spendableBreakdown(ledger, now: now).savingCovered : 0
-        var matched = Set<Date>()
-        var closed: Int64 = 0
-        for cycle in closedCycles where interval.start < cycle.end && cycle.start < interval.end {
-            let history = ledger.savingHistory
-                .filter { abs($0.cycleStart.timeIntervalSince(cycle.start)) <= 36 * 3600 }
-                .min { abs($0.cycleStart.timeIntervalSince(cycle.start)) < abs($1.cycleStart.timeIntervalSince(cycle.start)) }
-            if let history {
-                if matched.insert(history.cycleStart).inserted { closed += history.savedAtClose }
-            } else {
-                closed += Finance.closedFormula(ledger, cycleStart: cycle.start).saving
-            }
+    private static func saving(in closedCycles: [CycleSaving], during interval: DateInterval) -> Int64? {
+        // Each closed cycle contributes its stored total, even for a partial range.
+        let cycles = closedCycles.filter {
+            $0.cycleStart < interval.end && interval.start < Dates.addDays(1, to: $0.cycleEnd)
         }
-        let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
-        let deposits = ledger.savingsDeposits(accountsByID: accountsByID, now: now)
-            .filter { contains(interval, $0.date) }.reduce(Int64(0)) { $0 + $1.amount }
-        return active + closed + deposits
+        return cycles.isEmpty ? nil : cycles.reduce(0) { $0 + $1.saved }
     }
 
     /// The same span in up to 3 earlier periods, most recent first.

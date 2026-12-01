@@ -25,8 +25,6 @@ public struct Funds: Equatable, Sendable {
     public var cycleSpent: Int64 = 0
     public var dueRest: Int64 = 0
     public var spendable: SpendableBreakdown = .empty
-    /// Retained for source compatibility; fixed savings are deducted directly.
-    public var floorRoom: Int64? = nil
     public var horizonEnd: Date = Dates.addDays(Finance.observationDays, to: Dates.day(Dates.now))
     public var horizonDays: Int = Finance.observationDays; public var payday: Date? = nil; public var paydayTitle: String? = nil
 }
@@ -273,7 +271,7 @@ public enum Finance {
         var warnings: [String] = []
         if accounts.isEmpty { warnings.append("还没有账户") }
         if accounts.contains(where: { !$0.reconciled }) { warnings.append("有账户还没对过账。") }
-        if accounts.contains(where: { now.timeIntervalSince($0.anchorDate) > 14 * 86400 }) { warnings.append("部分账户上次对账已超过 14 天，请补齐账单。") }
+        if ledger.visibleAccounts.contains(where: { now.timeIntervalSince($0.anchorDate) > 14 * 86400 }) { warnings.append("部分账户上次对账已超过 14 天，请补齐账单。") }
         if entries.contains(where: { $0.nature.uncertain }) { warnings.append("有账目没写用途，请补上。") }
         if occurrences.contains(where: \.overdue) { warnings.append("有固定收付已到期，请确认是否已付。") }
         if entries.contains(where: { $0.nature.paired && $0.otherAccountID == nil }) { warnings.append("有转账没选另一账户，请补上。") }
@@ -295,7 +293,7 @@ public enum Finance {
         var value = Funds(cash: cash, debt: debt, investments: investment, receivables: receivables, netWorth: cash + creditNet + investment + receivables,
                      livingEstimated: true, committed: committed, goals: goals, emergency: emergency, living: living,
                      uncertainInflow: uncertain, available: available, expectedIncome: expectedIncome,
-                     occurrences: occurrences, points: points, warnings: warnings, floorRoom: nil,
+                     occurrences: occurrences, points: points, warnings: warnings,
                      horizonEnd: horizonEnd, horizonDays: horizonDays, payday: paydayDate, paydayTitle: paydayTitle)
         value.cycleStart = cycle.start; value.cycleEnd = cycle.end; value.cycleIsPayday = cycle.payday
         value.spendable = breakdown; value.cycleIncome = income; value.savingTarget = savingTarget
@@ -455,7 +453,7 @@ public struct LedgerPresentationCache {
         prepare(ledger, revision: revision)
         let key = RecordsKey(categories: categories, income: income, interval: interval, subcategory: subcategory)
         if let value = records[key] { return value }
-        if sortedEntries == nil { sortedEntries = EntryOrder.newestFirst(ledger.entries) }
+        if sortedEntries == nil { sortedEntries = ledger.entries.sorted { $0.date > $1.date } }
         if byID == nil { byID = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) }) }
         let lookup = byID!
         let resolved = Set(categories.map { ledger.resolveCategory($0, income: income) })
@@ -480,7 +478,7 @@ public struct LedgerPresentationCache {
         prepare(ledger, revision: revision)
         let key = EvidenceKey(ids: ids, activeOnly: activeOnly)
         if let value = evidence[key] { return value }
-        if sortedEntries == nil { sortedEntries = EntryOrder.newestFirst(ledger.entries) }
+        if sortedEntries == nil { sortedEntries = ledger.entries.sorted { $0.date > $1.date } }
         let value = sortedEntries!.filter { ids.contains($0.id) && (!activeOnly || $0.deletedAt == nil) }
         if evidence.count >= 32 { evidence.removeAll(keepingCapacity: true) }
         evidence[key] = value; return value

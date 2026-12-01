@@ -387,7 +387,7 @@ public enum EntrySaveMapper {
     }
 
     public static func selectableAccounts(in ledger: Ledger, keeping selectedID: UUID? = nil) -> [Account] {
-        ledger.accounts.filter { !$0.archived || $0.id == selectedID }
+        ledger.visibleAccounts.filter { !$0.archived || $0.id == selectedID }
     }
 
     public static func edit(_ id: UUID, input: EntrySaveInput, in ledger: inout Ledger, now: Date) throws {

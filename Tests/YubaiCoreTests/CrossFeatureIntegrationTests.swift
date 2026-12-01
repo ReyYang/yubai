@@ -97,17 +97,16 @@ final class CrossFeatureIntegrationTests: XCTestCase {
         XCTAssertNil(Reserve.topupOffer(ledger, now: due))
     }
 
-    func testDigestUsesSameSavingsPotAsHomeAfterTakeFromPendingAndPutBack() throws {
+    func testDigestReportsSavingsAndRemainingPlanAfterWithdrawalAndPutBack() throws {
         var ledger = try seed()
-        try Reserve.transfer(.take, amount: 400_000, in: &ledger, now: now)
-        XCTAssertEqual(ledger.savingsTransfers.last?.fromSetAside, 150_000)
+        try Reserve.transfer(.take, amount: 250_000, in: &ledger, now: now)
+        XCTAssertEqual(ledger.savingsTransfers.last?.fromSetAside, 0)
         for putBack in [false, true] {
             if putBack { try Reserve.transfer(.putBack, amount: 10_000, in: &ledger, now: now) }
             let digest = ButlerDigest.build(ledger, now: now)
-            XCTAssertEqual(digest.saving.savedCents, putBack ? 60_000 : 50_000)
-            XCTAssertEqual(digest.saving.savedCents, HomeSavingCard.make(ledger, now: now).total)
-            XCTAssertEqual(digest.saving.savedCents, Reserve.overview(ledger, now: now).total)
-            XCTAssertEqual(digest.saving.targetCents, Finance.funds(ledger, now: now).savingTarget)
+            XCTAssertEqual(digest.saving.savedCents, putBack ? 10_000 : 0)
+            XCTAssertEqual(digest.saving.savedCents, Finance.funds(ledger, now: now).fixedSavingsTotal)
+            XCTAssertEqual(digest.saving.targetCents, 200_000)
             XCTAssertEqual(Finance.spendableBreakdown(ledger, now: now).available, Finance.funds(ledger, now: now).available)
         }
     }
@@ -125,12 +124,12 @@ final class CrossFeatureIntegrationTests: XCTestCase {
         XCTAssertEqual(ledger, before)
     }
 
-    func testAIBudgetActionPreservesTransferDecisionFloorAndDeferral() throws {
+    func testAIBudgetActionPreservesTransferDecisionLegacyFloorAndDeferral() throws {
         var ledger = try seed()
         let suggestion = try enqueue(in: &ledger, action: .object(["kind": .string("set_budget"), "category": .string("餐饮"), "amount_cents": .number(50_000)]))
         let offer = try XCTUnwrap(Reserve.topupOffer(ledger, now: now))
         try Reserve.answerTopup(offer, amount: 0, in: &ledger, now: now)
-        try Reserve.setFloor(100_000, in: &ledger, now: now)
+        ledger.profile.floorAmount = 100_000
         let before = ledger
         try ButlerSuggestions.answer(suggestion.id, .accept, in: &ledger, now: now)
         XCTAssertEqual(ledger.savingsTransfers, before.savingsTransfers)

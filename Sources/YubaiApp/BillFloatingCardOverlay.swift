@@ -173,7 +173,7 @@ private struct BillCardContent: View {
         }
         if entry.fromReserve { return BillImpact(label: "从存着出 · 还剩", value: money(ledger.fixedSavingsTotal(now: now))) }
         if entry.intoFixedSavings || entry.nature == .investBuy {
-            return BillImpact(label: "本期已攒", value: money(Finance.spendableBreakdown(ledger, now: now).savingCovered))
+            return BillImpact(label: "本期已攒", value: money(Finance.spendableBreakdown(ledger, now: now).depositsApplied))
         }
         if entry.nature.paired { return BillImpact(label: "还能花", value: "不变") }
         if let next = entry.countsFromCycleStart {
@@ -187,8 +187,10 @@ private struct BillCardContent: View {
                               value: money(budget.over > 0 ? budget.over : budget.remaining), tail: "/ " + money(budget.amount),
                               warning: budget.fraction >= DSInteraction.warningFraction)
         }
-        let available = Finance.spendableBreakdown(ledger, now: now).available
-        return BillImpact(label: "还能花", value: money(available))
+        // Same number and word as 首页: overspent reads 超支 x in amber, never 还能花 0.00.
+        let period = Finance.spendableBreakdown(ledger, now: now)
+        if period.showsSpendableDeficit { return BillImpact(label: "超支", value: money(period.deficit), warning: true) }
+        return BillImpact(label: "还能花", value: money(period.available))
     }
 }
 

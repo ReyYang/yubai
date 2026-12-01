@@ -155,9 +155,9 @@ public enum HomeButler {
         }
     }
     @discardableResult public static func rescueDeficit(in ledger: inout Ledger, now: Date) throws -> SavingsTransfer {
-        let value = Finance.spendableBreakdown(ledger, now: now)
-        let saved = Reserve.overview(ledger, now: now).total
-        let amount = min(value.deficit, max(0, saved))
+        let funds = Finance.funds(ledger, now: now)
+        let value = funds.spendable
+        let amount = min(value.deficit, max(0, funds.fixedSavingsTotal))
         guard value.offersFormula, amount > 0 else { throw YubaiError.invalid("没有可拿出来用的钱。") }
         return try Reserve.transfer(.take, amount: amount, in: &ledger, now: now)
     }
