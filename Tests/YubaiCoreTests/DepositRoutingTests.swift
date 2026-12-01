@@ -35,6 +35,22 @@ final class DepositRoutingTests: XCTestCase {
         }
     }
 
+    func testChangingTheFarAccountDropsTheOldFarPostingDay() throws {
+        var (ledger, bank, _, invest, invest2) = ledger()
+        var buy = Entry(date: now, amount: 50_000, nature: .investBuy, accountID: bank.id, title: "定投", category: "内部移动")
+        buy.otherAccountID = invest.id
+        buy.otherDate = Dates.addDays(1, to: now)
+        ledger.entries = [buy]
+        let same = EntrySaveInput(type: .deposit, amountCents: 60_000, purpose: "定投", category: "内部移动",
+                                  accountID: bank.id, destinationAccountID: invest.id, date: now)
+        XCTAssertEqual(try EntrySaveMapper.editedEntry(buy.id, input: same, in: ledger, now: now).otherDate, buy.otherDate)
+        let moved = EntrySaveInput(type: .deposit, amountCents: 60_000, purpose: "定投", category: "内部移动",
+                                   accountID: bank.id, destinationAccountID: invest2.id, date: now)
+        let edited = try EntrySaveMapper.editedEntry(buy.id, input: moved, in: ledger, now: now)
+        XCTAssertEqual(edited.otherAccountID, invest2.id)
+        XCTAssertNil(edited.otherDate)
+    }
+
     func testEditingADepositKeepsItsNatureAndLinks() throws {
         var (ledger, bank, _, invest, _) = ledger()
         var buy = Entry(date: now, amount: 50_000, nature: .investBuy, accountID: bank.id, title: "定投", category: "内部移动")

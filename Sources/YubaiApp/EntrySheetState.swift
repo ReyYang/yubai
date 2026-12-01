@@ -155,6 +155,9 @@ struct EntryCategoryState: Equatable {
     var effect: EntryEffect?
     /// 算作存入: what this cycle will have saved once this transfer lands.
     var depositedThisCycle: Int64?
+    /// 编辑账单 · 记完余额: each account's balance right after this bill as the draft stands. Only the
+    /// balance line reads it; a new bill never has one.
+    var balanceAfter: [BalanceAfterEntry.Line] = []
     var categoryPulse = 0
     /// 借出: 还能花 before and after, worked out like the other effects.
     var lendEffect: EntryLendEffect?
@@ -208,6 +211,8 @@ struct EntryCategoryState: Equatable {
         }
         initialCategory = editingID == nil ? nil : EntryCategoryState(draft)
         normalizeAccounts()
+        // Filled before the sheet shows, so the row does not pop in and push the layout down.
+        balanceAfter = Self.balancePreview(editingID: editingID, input: input(category: selectedCategory), in: ledger, now: now) ?? []
     }
 
     init(fixtureLedger: Ledger, draft: EntrySheetDraft, now: Date, editingID: UUID? = nil) {
@@ -224,6 +229,7 @@ struct EntryCategoryState: Equatable {
         fixtureBaseline = self.draft
         normalizeAccounts()
         effect = input(category: selectedCategory).flatMap { EntrySaveMapper.effect(for: $0, in: fixtureLedger, now: now) }
+        balanceAfter = Self.balancePreview(editingID: editingID, input: input(category: selectedCategory), in: fixtureLedger, now: now) ?? []
     }
 
     var ledger: Ledger { store?.ledger.current ?? fixtureLedger }
@@ -592,6 +598,7 @@ struct EntryCategoryState: Equatable {
         if !deposit { depositedThisCycle = nil }
         if lend == nil || amount <= 0 { lendEffect = nil }
         if currentInput?.exception == nil, currentInput?.repeatMonthly != true { effect = nil }
+        let editingID = editingID
         previewTask = Task { [weak self] in
             do { try await Task.sleep(for: EntrySpec.inputDebounce) }
             catch { return }
@@ -600,16 +607,31 @@ struct EntryCategoryState: Equatable {
                     ? EntrySaveMapper.depositedThisCycle(in: ledger, now: now, adding: amount, on: date)
                     : nil
                 let lent = lend.flatMap { EntryLendEffect(lending: amount, from: $0.account, to: $0.person, on: date, in: ledger, now: now) }
-                return (lend == nil ? currentInput.flatMap { EntrySaveMapper.effect(for: $0, in: ledger, now: now) } : nil, deposited, lent)
+                let balance = Self.balancePreview(editingID: editingID, input: currentInput, in: ledger, now: now)
+                return (lend == nil ? currentInput.flatMap { EntrySaveMapper.effect(for: $0, in: ledger, now: now) } : nil, deposited, lent, balance)
             }
-            let (preview, deposited, lent) = await withTaskCancellationHandler {
+            let (preview, deposited, lent, balance) = await withTaskCancellationHandler {
                 await computation.value
             } onCancel: { computation.cancel() }
-            guard !Task.isCancelled else { return }
-            self?.effect = preview
-            self?.depositedThisCycle = deposited
-            self?.lendEffect = lent
+            guard !Task.isCancelled, let self else { return }
+            self.effect = preview
+            self.depositedThisCycle = deposited
+            self.lendEffect = lent
+            // An amount mid-typing (nil) keeps the last balance instead of blinking out, but only while it is
+            // still about the accounts the draft shows.
+            let shown: Set<UUID?> = [self.draft.accountID, self.draft.destinationID]
+            let next = balance ?? (self.balanceAfter.allSatisfy { shown.contains($0.accountID) } ? self.balanceAfter : [])
+            if next != self.balanceAfter { self.balanceAfter = next }
         }
+    }
+
+    /// 记完余额 for the draft of a saved bill: nil while the input is not a bill yet (mid-typing), empty when the
+    /// bill is gone or the edit cannot be made.
+    nonisolated static func balancePreview(editingID: UUID?, input: EntrySaveInput?, in ledger: Ledger, now: Date) -> [BalanceAfterEntry.Line]? {
+        guard let editingID else { return [] }
+        guard let input else { return nil }
+        guard let edited = try? EntrySaveMapper.editedEntry(editingID, input: input, in: ledger, now: now) else { return [] }
+        return BalanceAfterEntry.lines(for: edited, in: ledger, now: now)
     }
 
     func cancelPreview() {

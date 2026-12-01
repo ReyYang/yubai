@@ -296,9 +296,11 @@ extension LedgerState {
         return sortedEntriesValue()
     }
     func sortedEntriesValue() -> [Entry] {
-        if let cachedEntries { return cachedEntries }
+        let zone = TimeZone.current
+        if let cachedEntries, cachedEntriesZone == zone { return cachedEntries }
+        if cachedEntries != nil { cachedAccountEntries = [:] }
         let rows = EntryOrder.newestFirst(derivedSource.entries)
-        cachedEntries = rows; return rows
+        cachedEntries = rows; cachedEntriesZone = zone; return rows
     }
     func entryTimeline(month: Date, search: String, filter: EntryTimeline.Filter, allMonths: Bool = false) -> EntryTimeline.Snapshot {
         _ = entryTimelineRevision
