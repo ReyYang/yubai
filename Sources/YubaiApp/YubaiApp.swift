@@ -68,7 +68,7 @@ struct TabNavigationLink<Content: View, Label: View>: View {
 }
 
 enum AppSheet: Identifiable {
-    case imports, accounts, backup, history, syncVersions, addEntry, addPlan
+    case imports, backup, history, syncVersions, addEntry, addPlan
     case editEntry(UUID), editPlan(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
     case ask(String)
     case frequentEntries
@@ -563,7 +563,6 @@ struct RootView: View {
         case .addPlan: FixedFlowEditor()
         case .editPlan(let id): FixedFlowEditor(planID: id)
         case .imports: ImportView()
-        case .accounts: AccountsView()
         case .ask: EmptyView()
         case .backup: BackupView()
         case .history: RecoveryVersionsView()
