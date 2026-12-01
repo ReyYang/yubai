@@ -16,7 +16,6 @@ import YubaiCore
     var entrySaveTrigger = 0
     var entryDeleteTrigger = 0
     var undoTrigger = 0
-    var floorWarningTrigger = 0
     var fixedFlowSettleTrigger = 0
     var freshEntryIDs: Set<UUID> = []
     var pendingEntrySave = false

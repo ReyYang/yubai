@@ -291,7 +291,6 @@ struct RootView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: store.entry.entryDeleteTrigger)
         .sensoryFeedback(.impact(weight: .light), trigger: store.entry.undoTrigger)
         .sensoryFeedback(.impact(weight: .light), trigger: store.entry.fixedFlowSettleTrigger)
-        .sensoryFeedback(.warning, trigger: store.entry.floorWarningTrigger)
         #endif
         .onChange(of: phase) { _, newValue in
             if newValue == .background { store.dismissToastsOnBackground() }

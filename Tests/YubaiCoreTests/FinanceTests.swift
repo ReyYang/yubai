@@ -10,14 +10,13 @@ final class FinanceTests: XCTestCase {
         ledger.goals = [Goal(title: "旅行", target: 100_000, reserved: 30_000)]
         ledger.entries = [Entry(date: now, amount: 5000, nature: .unknownIn, accountID: ledger.accounts[0].id, title: "进账")]
         let before = Finance.funds(ledger, now: now)
-        XCTAssertEqual(before.available, 705_000); XCTAssertNil(before.floorRoom)
+        XCTAssertEqual(before.available, 705_000)
         XCTAssertEqual(before.points.first?.conservative, 770_000); XCTAssertEqual(before.points.last?.conservative, 700_000)
         XCTAssertEqual(before.points.last?.expected, 720_000)
         for floor: Int64? in [nil, 0, 100_000, 700_000, 800_000] {
             ledger.profile.floorAmount = floor
             let funds = Finance.funds(ledger, now: now)
             XCTAssertEqual(funds.available, before.available); XCTAssertEqual(funds.emergency, 0)
-            XCTAssertNil(funds.floorRoom)
             XCTAssertEqual(funds.points.map(\.date), before.points.map(\.date))
             XCTAssertEqual(funds.points.map(\.conservative), before.points.map(\.conservative))
             XCTAssertEqual(funds.points.map(\.expected), before.points.map(\.expected))

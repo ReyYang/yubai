@@ -45,7 +45,8 @@ public struct SpendableBreakdown: Equatable, Sendable {
     public var rawR: Int64
     public var income: Int64
     public var plannedSaving: Int64
-    var depositsApplied: Int64 = 0
+    /// Deposits credited toward this cycle's saving plan so far.
+    public internal(set) var depositsApplied: Int64 = 0
     public var remainingSaving: Int64 { max(0, plannedSaving - depositsApplied) }
     public var billsRest: Int64
     public var spent: Int64

@@ -90,16 +90,6 @@ extension Reserve {
         try next.validate(); ledger = next
     }
 
-    /// This is the existing personal floor, now editable from the savings page.
-    /// It is a preference, not another deduction or an enforced withdrawal limit.
-    public static func setFloor(_ amount: Int64?, in ledger: inout Ledger, now: Date) throws {
-        guard amount.map({ (0...Money.limit).contains($0) }) ?? true else { throw YubaiError.invalid("金额无效。") }
-        if ledger.fixedSavings == nil { ledger.fixedSavings = 0 }
-        ledger.preferences.emergencyReserve = 0 // Do not resurrect a cleared legacy floor on the next decode.
-        ledger.profile.floorAmount = amount.flatMap { $0 > 0 ? $0 : nil }
-        ledger.profile.updatedAt = now
-    }
-
     /// An unanswered question stays in the shared queue. A recorded answer,
     /// including zero, consumes every included withdrawal permanently.
     public static func topupOffer(_ ledger: Ledger, now: Date) -> SavingsTopupOffer? {

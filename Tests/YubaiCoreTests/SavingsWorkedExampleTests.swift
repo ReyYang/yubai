@@ -152,17 +152,18 @@ final class SavingsWorkedExampleTests: XCTestCase {
             XCTAssertTrue(value.savingsTransfers.isEmpty)
         }
     }
-    func testFloorIsOptionalEditableAndDoesNotRestrictTaking() throws {
-        var value = ledger(); let before = Finance.funds(value, now: now)
-        try Reserve.setFloor(300_000, in: &value, now: now)
-        XCTAssertEqual(value.profile.floorAmount, 300_000); XCTAssertEqual(Finance.funds(value, now: now), before)
+    func testStoredLegacyFloorDoesNotRestrictSavingsWithdrawal() throws {
+        var value = ledger()
+        value.profile.floorAmount = 300_000
+        value = try LedgerCodec.decode(LedgerCodec.encode(value))
+        XCTAssertEqual(value.profile.floorAmount, 300_000)
         try Reserve.transfer(.take, amount: 450_000, in: &value, now: now)
         XCTAssertEqual(Reserve.overview(value, now: now).total, 50_000)
-        try Reserve.setFloor(nil, in: &value, now: now); XCTAssertNil(value.profile.floorAmount)
-        try Reserve.setFloor(0, in: &value, now: now); XCTAssertNil(value.profile.floorAmount)
     }
-    func testFloorOnNewLedgerNeverBecomesASecondSavingsBalanceOnDecode() throws {
-        var value = Ledger(); try Reserve.setFloor(300_000, in: &value, now: now)
+    func testStoredLegacyFloorDoesNotOverrideExplicitZeroSavings() throws {
+        var value = Ledger()
+        value.fixedSavings = 0
+        value.profile.floorAmount = 300_000
         let decoded = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(value))
         XCTAssertEqual(decoded.fixedSavings, 0); XCTAssertEqual(decoded.profile.floorAmount, 300_000)
         XCTAssertEqual(decoded.fixedSavingsTotal(now: now), 0)
@@ -299,14 +300,6 @@ final class SavingsWorkedExampleTests: XCTestCase {
         let payday = d("2026-12-10"), offer = try XCTUnwrap(Reserve.topupOffer(value, now: payday))
         try Reserve.answerTopup(offer, amount: 0, in: &value, now: payday)
         XCTAssertTrue(Reserve.paybackOffers(value, now: payday).isEmpty)
-    }
-
-    func testClearedLegacyFloorDoesNotReturnAfterReload() throws {
-        var value = ledger(); value.preferences.emergencyReserve = 300_000; value.profile.floorAmount = 300_000
-        try Reserve.setFloor(nil, in: &value, now: now)
-        let decoded = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(value))
-        XCTAssertNil(decoded.profile.floorAmount); XCTAssertEqual(decoded.preferences.emergencyReserve, 0)
-        XCTAssertEqual(decoded.fixedSavingsTotal(now: now), 300_000)
     }
 
 }

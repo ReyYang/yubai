@@ -163,7 +163,7 @@ final class FixedBillsTests: XCTestCase {
             XCTAssertEqual(funds.horizonDays, 9); XCTAssertEqual(funds.horizonEnd, date("2026-10-31"))
             XCTAssertEqual(funds.committed, 100_000); XCTAssertEqual(funds.living, 0)
             XCTAssertEqual(funds.available, 1_750_000)
-            XCTAssertNil(funds.floorRoom); XCTAssertEqual(funds.points.count, days + 1)
+            XCTAssertEqual(funds.points.count, days + 1)
         }
         let tool = try ReadOnlyTool.getFunds.run(.object([:]), ToolContext(ledger: ledger, now: now))
         XCTAssertEqual(tool["horizon_days"], .number(9)); XCTAssertNil(tool["payday"])

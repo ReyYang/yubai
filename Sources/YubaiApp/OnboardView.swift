@@ -134,7 +134,7 @@ struct OnboardView: View {
         }
         let day = draft.day, takeHome = draft.takeHome, saving = draft.saving, now = store.ledger.financialNow
         _ = store.update("开始用余白", recordUndo: false, entryMotion: false, showToast: false) { ledger in
-            try Onboarding.finish(day: day, takeHome: takeHome, saving: saving, floor: nil, accounts: accounts, in: &ledger, now: now)
+            try Onboarding.finish(day: day, takeHome: takeHome, saving: saving, accounts: accounts, in: &ledger, now: now)
         }
     }
 
