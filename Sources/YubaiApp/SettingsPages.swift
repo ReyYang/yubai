@@ -26,7 +26,7 @@ struct RecurringView: View {
                     HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
                         Text(OverviewDisplay.money(total.total, hidden: hidden)).dsText(SettingsSpec.total).foregroundStyle(DS.Color.ink)
                             .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).accessibilityIdentifier("recurringTotal")
-                        Text("每月 · \(total.count.formatted()) 项").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
+                        Text("每月 · \(subscriptions.count.formatted()) 项").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
                     }
                     .padding(.horizontal, DS.Space.s20).padding(.top, SettingsSpec.headerTop)
                     SubscriptionCalendar(month: shown, now: now, ledger: ledger) { offset in

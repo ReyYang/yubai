@@ -250,7 +250,7 @@ python3 -m unittest discover -s scripts/tests
 | 提高对比度 | 规格 v2 要求给 `separator`、`chevron`、`ink-3` 补高对比值 | token 里还没有这一组，先在设计系统里定值。 |
 | 旧一代样式 | 模块里还留着 `YubaiColor`、`YubaiFont` 和纸面、竹影等旧表面 | 新代码只用 `DS.*`；旧层的映射见 [docs/design-tokens.md](docs/design-tokens.md)。 |
 | 界面审计 | `scripts/ui_consistency.py` 在 main 上报一处：`QuickCaptureSettingsView.swift` 用了裸输入框，连带 `scripts/tests` 有一项不过 | 换成设计系统的输入行。 |
-| 2026-11-30 owner 定的四条 | 收入绿字：SwiftUI 的账单行和详情已经是 `accent-ink`（首页连存入也是绿字），`design-tokens.json` 的 `accent-ink` 用途、网页设计系统和画布还没写。超预算琥珀：首页的预算条和剩余金额已经是琥珀，预算详情里超出的金额还是 `ink`。提示条退后台即收：现在删除的撤销条会跨后台保留到截止时间。主数字算式的简化：设计和实现都还没开始 | 先改设计系统和画布，owner 确认后按稿改代码；存入是否算绿字一并确认。 |
+| 2026-11-30 owner 定的四条（超预算琥珀、提示条退后台即收已在 #135 做完） | 收入绿字：SwiftUI 的账单行和详情已经是 `accent-ink`（首页连存入也是绿字），`design-tokens.json` 的 `accent-ink` 用途、网页设计系统和画布还没写。主数字算式的简化：设计和实现都还没开始 | 先改设计系统和画布，owner 确认后按稿改代码；存入是否算绿字一并确认。 |
 
 ## 十四、同类产品对照
 
