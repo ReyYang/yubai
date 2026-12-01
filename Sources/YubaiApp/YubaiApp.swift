@@ -333,7 +333,8 @@ struct RootView: View {
         .overlay {
             if !store.ledger.locked, let id = store.navigation.billCardID,
                let entry = store.ledger.current.entries.first(where: { $0.id == id }) {
-                BillFloatingCardOverlay(entry: entry, onClose: { if store.navigation.billCardID == id { store.navigation.billCardID = nil } }).id(id)
+                let opening = store.navigation.billCardOpening
+                BillFloatingCardOverlay(entry: entry, onClose: { if store.navigation.billCardOpening == opening { store.navigation.billCardID = nil } }).id(opening)
             }
         }
         .overlay {
