@@ -186,7 +186,7 @@ final class BillCatalogTests: XCTestCase {
     func testDueMonthDeductsOnlyTheAnnualBill() {
         var value = ledger(); value.plans = [annual(due: day(2026, 12, 28))]
         let f = Finance.funds(value, now: day(2026, 12, 1))
-        XCTAssertEqual(f.committed, 120_000); XCTAssertEqual(f.spendable.deficit, 120_000)
+        XCTAssertEqual(f.committed, 120_000); XCTAssertEqual(f.spendable.rawR, f.cash - 120_000)
     }
     func testPaydayCycleContainingAnnualDueDeductsOnlyFullBill() {
         var value = ledger(); value.cycleAnchor = .payday
@@ -220,7 +220,7 @@ final class BillCatalogTests: XCTestCase {
     func testSpendableFormulaHasNoAnnualEnvelopeRow() {
         var value = ledger(); value.plans = [annual()]
         let f = Finance.formula(value, now: day())
-        XCTAssertEqual(f.rows.map(\.kind), [.income, .spent]); XCTAssertEqual(f.rawR, 0)
+        XCTAssertEqual(f.rows.map(\.kind), [.balance]); XCTAssertEqual(f.rawR, Finance.funds(value, now: day()).cash)
     }
     func testYearlyKeepExpiresForNextYearWhileMonthlyKeepPersists() throws {
         var ledger = ledger(); var plan = annual(due: day(2026, 11, 27)); ledger.plans = [plan]
@@ -255,7 +255,7 @@ final class BillCatalogTests: XCTestCase {
         let change = try FixedFlows.confirmPayment(planID: plan.id, occurrence: day(), amount: 110_000, in: ledger, now: day())
         try change.apply(to: &ledger)
         XCTAssertEqual(preview, Finance.funds(ledger, now: day()).available)
-        XCTAssertEqual(preview, 890_000)
+        XCTAssertEqual(preview, 1_890_000)
         XCTAssertEqual(Finance.funds(ledger, now: day()).committed, 0)
         XCTAssertEqual(FixedFlows.month(containing: day(), in: ledger, asOf: day()).occurrences.first?.state, .paid)
     }

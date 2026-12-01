@@ -74,6 +74,7 @@ struct HomeView: View {
         HomePage(ledger: store.ledger.current, now: store.ledger.financialNow, request: request, fixture: HomeFixture.current, scrollRequest: store.navigation.rootScrollRequest[.ledger, default: 0],
                  openBudget: { store.navigation.tabRouteRequest = .formula },
                  openSettings: { store.navigation.tabRouteRequest = .settings },
+                 openImport: { store.navigation.sheet = .imports },
                  openBill: { store.openBill($0) },
                  openAsk: { store.openAsk($0, send: true) },
                  openMenu: { store.navigation.billMenu = $0 },
@@ -103,6 +104,7 @@ private struct HomePage: View {
     let scrollRequest: Int
     let openBudget: () -> Void
     let openSettings: () -> Void
+    let openImport: () -> Void
     let openBill: (UUID) -> Void
     let openAsk: (String) -> Void
     let openMenu: (BillMenuRequest) -> Void
@@ -192,7 +194,7 @@ private struct HomePage: View {
         }
         let bars = HomeDisplay.bars(series, fixture: fixture != nil)
         let over = period.showsSpendableDeficit
-        // 超支 / 这个月花了 (no take-home yet) / 还能花: the title and its amount come as one pair.
+        // 超支 / 这个月花了 (no opening balance) / 还能花: the title and its amount come as one pair.
         let amount = period.headlineAmount
         let days = HomeDisplay.daysLeft(period)
         let daily = HomePace.daily(available: period.available, daysLeft: days)
@@ -205,22 +207,22 @@ private struct HomePage: View {
         }
         let tight = fixture?.isTight == true
             || (fixture == nil && HomePace.isTight(available: period.available, fast: period.waterBar?.fast == true, daysUntilSpent: projected, daysLeft: days))
-        let tint = over || tight ? DS.Color.warnInk : period.income == 0 ? DS.Color.ink3 : DS.Color.ink
+        let tint = over || tight ? DS.Color.warnInk : !period.offersFormula ? DS.Color.ink3 : DS.Color.ink
         let budgets = (budgetsValue?() ?? HomeBudgets(in: ledger, now: now)).home.map { HomeDisplay.dsBudget($0, hidden: hide) }
         return VStack(spacing: .zero) {
             DSHero(amount: HomeDisplay.money(amount, hidden: hide, currency: true),
                    // Spec-Issues 7: overspent shows 每天 0.00, not an empty slot.
-                   daily: over ? HomeDisplay.money(0, hidden: hide) : period.income > 0 ? HomeDisplay.money(daily, hidden: hide) : "",
+                   daily: over ? HomeDisplay.money(0, hidden: hide) : period.offersFormula ? HomeDisplay.money(daily, hidden: hide) : "",
                    remainingDays: days, days: bars.days, budgets: [], onAmount: openBudget,
                    title: period.headlineTitle, tint: tint, titleTint: over || tight ? DS.Color.warnInk : DS.Color.ink3,
                    guide: bars.guide)
-            if period.income == 0 {
-                HomeStatus(text: "工资未到账", action: "记工资", onAction: recordSalary, identifier: "recordSalary")
-            } else if over {
+            if over {
                 let reserve = ledger.fixedSavingsTotal(now: now)
-                HomeStatus(text: "机动余钱 " + HomeDisplay.money(reserve, hidden: hide),
+                HomeStatus(text: "存着 " + HomeDisplay.money(reserve, hidden: hide),
                            action: reserve >= amount ? "补上 " + HomeDisplay.money(amount, hidden: hide) : nil,
                            onAction: { cover(amount) }, identifier: "coverFromReserve")
+            } else if period.income == 0 {
+                HomeStatus(text: "工资未到账", action: "记工资", onAction: recordSalary, identifier: "recordSalary")
             } else if tight {
                 let date = Dates.addDays(projected, to: now)
                 HomeStatus(text: "照这个速度，\(BudgetPageDate.text(date)) 花完")
@@ -241,6 +243,14 @@ private struct HomePage: View {
         if preset != nil {
             DSDayHeader(title: "\(groups.count.formatted()) 笔", total: HomeDisplay.signed(groups.net, hidden: hide))
                 .accessibilityIdentifier("entriesSearchTotal")
+                .homeRow()
+        }
+        if preset == nil && ledger.activeEntries.isEmpty {
+            // An empty ledger: the count and one way in. Gone with the first entry.
+            DSDayHeader(title: "0 笔", total: "").accessibilityAddTraits(.isHeader).homeRow()
+            DSButton("导入账单", kind: .secondary, action: openImport)
+                .accessibilityIdentifier("homeImportBills")
+                .padding(.top, DS.Space.s8)
                 .homeRow()
         }
         ForEach(groups.days) { day in
@@ -291,6 +301,9 @@ private struct HomePage: View {
         let amount = HomeDisplay.billAmount(entry, hidden: hide)
         let amountColor = entry.nature.inflow || entry.intoFixedSavings ? DS.Color.accentInk : DS.Color.ink
         let frames = frames
+        let spoken = BillSpeech.label([entry.displayTitle, category, account?.name,
+                                       hide ? nil : BillSpeech.amount(entry.amount, BillSpeech.direction(of: entry)),
+                                       tag?.title, HomeBillList.dayTitle(Dates.day(entry.date), now: now)])
         return HomeBillButton(onTap: {
             focused = false
             openBill(entry.id)
@@ -304,6 +317,7 @@ private struct HomePage: View {
                       amountColor: amountColor)
                 .contentShape(Rectangle())
         }
+            .accessibilityLabel(spoken)
             .accessibilityIdentifier("ledgerEntry_" + entry.id.uuidString)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.frames[entry.id] = $0 }
             .nativeSwipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -499,9 +513,17 @@ private struct HomeRunningDots: View {
 #Preview("首页") {
     let fixture = HomeFixture.home(.normal)
     HomePage(ledger: fixture.makeLedger().ledger, now: fixture.now, request: nil, fixture: fixture, scrollRequest: 0,
-             openBudget: {}, openSettings: {}, openBill: { _ in }, openAsk: { _ in },
+             openBudget: {}, openSettings: {}, openImport: {}, openBill: { _ in }, openAsk: { _ in },
              openMenu: { _ in }, deleteBill: { _ in }, menuAction: { _, _ in },
              recordSalary: {}, cover: { _ in })
         .safeAreaInset(edge: .bottom, spacing: .zero) { DSTabBar(selection: .constant(.home), onEntry: {}) }
+}
+
+#Preview("首页 · 空账本") {
+    let fixture = HomeFixture.home(.noBills)
+    HomePage(ledger: fixture.makeLedger().ledger, now: fixture.now, request: nil, fixture: fixture, scrollRequest: 0,
+             openBudget: {}, openSettings: {}, openImport: {}, openBill: { _ in }, openAsk: { _ in },
+             openMenu: { _ in }, deleteBill: { _ in }, menuAction: { _, _ in },
+             recordSalary: {}, cover: { _ in })
 }
 #endif

@@ -92,10 +92,25 @@ class TokenGenerationTests(unittest.TestCase):
 
     def test_shadow_has_four_fields_and_separate_scheme_opacity(self):
         theme = self.outputs['DSTheme.swift']
-        shadow = theme.split('struct Shadow {', 1)[1].split('enum Material', 1)[0]
+        shadow = theme.split('struct Shadow {', 1)[1].split('enum Icon', 1)[0]
         self.assertEqual(re.findall(r'^        public let (\w+):', shadow, re.M), ['color', 'radius', 'x', 'y'])
         self.assertIn('lightAlpha: 0.22, darkAlpha: 0.55', shadow)
         self.assertNotIn('spread', shadow)
+
+    def test_increase_contrast_values_switch_on_the_system_setting(self):
+        theme = self.outputs['DSTheme.swift']
+        self.assertIn('traits.accessibilityContrast == .high', theme)
+        self.assertIn('static let ink3: SwiftUI.Color = DS.adaptive(0x6A604F, 0xA89D88, lightAlpha: 1, darkAlpha: 1, contrast: (0x534939, 0xC6BDA9))', theme)
+        self.assertIn('contrast: (0x8E836D, 0x827865)', theme)
+        self.assertIn('contrast: (0x8A8272, 0x817A6B)', theme)
+        self.assertNotIn('enum Material', theme)
+        self.assertIn('static let iconQuiet: SwiftUI.Color = DS.adaptive(0x6A604F, 0xA89D88, lightAlpha: 191 / 255.0, darkAlpha: 191 / 255.0, contrast: (0x534939, 0xC6BDA9))', theme)
+
+    def test_contrast_values_must_be_opaque(self):
+        data = json.loads(json.dumps(self.data))
+        data['color']['ink-3']['contrast']['light'] = '#534939BF'
+        with self.assertRaisesRegex(ValueError, 'ink-3.contrast.light must be opaque'):
+            GEN.theme(data)
 
     def test_check_is_read_only_and_reports_missing_and_stale_files(self):
         with tempfile.TemporaryDirectory() as directory:

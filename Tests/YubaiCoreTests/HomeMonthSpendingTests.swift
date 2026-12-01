@@ -22,29 +22,31 @@ final class HomeMonthSpendingTests: XCTestCase {
         XCTAssertFalse(FirstUse.salaryPromptDue(value, now: now))
     }
     func testFirstEntryShowsCalendarMonthSpendingEvenWithNegativeAvailable() {
-        var value = ledger(); value.accounts[0].anchorBalance = 0; value.entries = [row(value)]
+        var value = ledger(); value.accounts[0].anchorBalance = 0; value.accounts[0].reconciled = false
+        value.entries = [row(value)]
         XCTAssertLessThan(Finance.funds(value, now: now).spendable.rawR, 0)
         let hero = HomeHero.make(value, now: now)
-        XCTAssertFalse(hero.isFirstOpen); XCTAssertFalse(hero.hasSalaryPlan)
+        XCTAssertFalse(hero.isFirstOpen); XCTAssertFalse(hero.offersFormula)
         XCTAssertEqual(hero.title, "这个月花了"); XCTAssertEqual(hero.amount, 2800)
         XCTAssertTrue(FirstUse.salaryPromptDue(value, now: now))
         XCTAssertFalse(HomeButler.queue(value, now: now).contains { if case .overspend = $0 { return true }; return false })
     }
     func testNaturalMonthExcludesPastFutureDeletedAndIncomeAndNetsRefunds() {
-        var value = ledger()
+        var value = ledger(); value.accounts[0].anchorBalance = 0; value.accounts[0].reconciled = false
         var deleted = row(value, 9000); deleted.deletedAt = now
         value.entries = [row(value), row(value, 500, nature: .refund), row(value, 801_000, nature: .income),
                          row(value, 20_000, on: "2026-10-31"), row(value, 10_000, on: "2026-11-21"), deleted]
         XCTAssertEqual(HomeHero.make(value, now: now).amount, 2300)
     }
     func testRefundOnlyMonthNeverShowsNegativeSpent() {
-        var value = ledger(); value.entries = [row(value, 2800, nature: .refund)]
+        var value = ledger(); value.accounts[0].anchorBalance = 0; value.accounts[0].reconciled = false
+        value.entries = [row(value, 2800, nature: .refund)]
         XCTAssertEqual(HomeHero.make(value, now: now).amount, 0)
     }
     func testKnownSalaryUsesFinanceAndDoesNotChangeDailyMath() {
         var value = ledger(); salary(&value); value.entries = [row(value), row(value, 801_000, on: "2026-11-10", nature: .income)]
         let before = Finance.spendableBreakdown(value, now: now), hero = HomeHero.make(value, now: now)
-        XCTAssertTrue(hero.hasSalaryPlan); XCTAssertEqual(hero.title, "还能花")
+        XCTAssertTrue(hero.offersFormula); XCTAssertEqual(hero.title, "还能花")
         XCTAssertEqual(hero.amount, Finance.funds(value, now: now).available)
         XCTAssertEqual(Finance.spendableBreakdown(value, now: now), before)
         XCTAssertFalse(FirstUse.salaryPromptDue(value, now: now))

@@ -21,7 +21,9 @@ final class AssistantToolTests: XCTestCase {
         }
         XCTAssertEqual(output["saving_target"], .money(f.savingTarget)); XCTAssertNil(output["emergency"])
         XCTAssertEqual(output["warnings"], .strings(f.warnings))
-        XCTAssertEqual(f.available, 0)
+        XCTAssertEqual(cents(output["available"]), 81_500)
+        XCTAssertEqual(output["formula_rows"]?.arrayValue?.compactMap { $0["kind"]?.stringValue },
+                       f.spendable.rows.map { $0.kind.rawValue })
     }
     func testForecastMatchesFinanceAndShortfall() throws {
         let output = try run(.forecast, #"{"days":5,"amount":"800"}"#)

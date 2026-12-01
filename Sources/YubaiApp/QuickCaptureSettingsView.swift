@@ -225,7 +225,6 @@ struct QuickMerchantsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.displayScale) private var displayScale
     @State private var query = ""
-    @FocusState private var searching: Bool
 
     var body: some View {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -233,14 +232,7 @@ struct QuickMerchantsView: View {
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "商户记到哪个分类")
             List {
-                HStack(spacing: DS.Space.s8) {
-                    DSIconView(icon: .search, size: DS.Space.s16, color: DS.Color.ink3)
-                    TextField("", text: $query, prompt: Text("搜商户").foregroundStyle(DS.Color.ink3))
-                        .textFieldStyle(.plain).dsText(DS.Font.tLabel).tint(DS.Color.accent).foregroundStyle(DS.Color.ink)
-                        .focused($searching).accessibilityLabel("搜商户").accessibilityIdentifier("merchantSearch")
-                }
-                .padding(.horizontal, DS.Space.s12).frame(height: SettingsSpec.searchHeight)
-                .background(DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+                DSSearchField(title: "搜商户", text: $query, identifier: "merchantSearch")
                 .padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s8).padding(.bottom, DS.Space.s12)
                 .dsPlainRow()
                 ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
