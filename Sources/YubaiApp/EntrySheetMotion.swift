@@ -25,6 +25,15 @@ struct SpringFlight {
     private(set) var flight: SpringFlight?
     private(set) var opacity = 1.0
     private(set) var closing = false
+    /// Uptime when the opening spring started. For `EntrySpec.openingTapBlock` after that, a scrim tap is
+    /// meant for the sheet still rising into place (tap recognised on lift included), so it must not
+    /// close it (产品审计 42). Cleared once the user drags or the sheet closes.
+    @ObservationIgnored private var openedAt: TimeInterval?
+    /// Whether a scrim tap recognised now may close the sheet.
+    var acceptsScrimTap: Bool {
+        guard let openedAt else { return true }
+        return ProcessInfo.processInfo.systemUptime - openedAt > EntrySpec.openingTapBlock
+    }
     @ObservationIgnored private var dragOrigin: CGFloat?
     @ObservationIgnored private var sealed = false
     @ObservationIgnored private var height: CGFloat = 0
@@ -46,6 +55,7 @@ struct SpringFlight {
         } else {
             offset = height
             opacity = 1
+            openedAt = ProcessInfo.processInfo.systemUptime
             spring(to: 0, velocity: 0)
         }
     }
@@ -74,6 +84,7 @@ struct SpringFlight {
             offset = current
             flight = nil
             closing = false
+            openedAt = nil
         }
         let movement = (dragOrigin ?? 0) + value.translation.height
         // Spec-Gestures: 向下 1:1；向上橡皮筋 y = 40 × (1 − 1 / (1 + d / 120)).
@@ -112,6 +123,7 @@ struct SpringFlight {
         guard !closing else { return }
         dragOrigin = nil
         closing = true
+        openedAt = nil
         self.sealed = sealed
         pendingCompletion = onClose
         if reduced {
@@ -165,7 +177,7 @@ struct EntryScrimView: View {
                 // Reduce Motion: the sheet jumps back on release, so only the scrim fades back.
                 .animation(reduceMotion && !motion.dragging ? DSMotion.animation(.entrySheet, reduceMotion: reduceMotion, property: .opacity) : nil, value: progress)
                 .contentShape(Rectangle())
-                .onTapGesture(perform: close)
+                .onTapGesture { if motion.acceptsScrimTap { close() } }
                 // Once the sheet starts closing the scrim is on its way out: the next tap goes to the page
                 // underneath (产品审计 4).
                 .allowsHitTesting(!motion.closing)
