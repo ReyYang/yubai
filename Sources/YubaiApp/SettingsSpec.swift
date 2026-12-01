@@ -97,7 +97,6 @@ extension SettingsSpec {
     static let incomeBox: CGFloat = 62 // canvas Onboard.dc.html: 每月到手 box
     static let savingBorder: CGFloat = 2 // canvas Onboard.dc.html: focused 先攒 box
     static let caretHeight: CGFloat = 22 // canvas Onboard.dc.html: amount caret
-    static let floorRow: CGFloat = 48 // canvas Onboard.dc.html: 底线存款 row
     static let accountTile: CGFloat = 96 // canvas Onboard.dc.html: account tiles
     static let accountGap: CGFloat = 10 // canvas Onboard.dc.html: account grid gap
     static let badge: CGFloat = 22 // canvas Onboard.dc.html: check badge

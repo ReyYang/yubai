@@ -25,7 +25,6 @@ struct OnboardingAccount: Identifiable, Equatable {
         get { savingPad.amount ?? 0 }
         set { savingPad = newValue > 0 ? EntryKeypad(amount: newValue) : EntryKeypad() }
     }
-    var floor: Int64?
     var focusSaving = false
     var editing: UUID?
     var accounts: [OnboardingAccount] = [
@@ -133,9 +132,9 @@ struct OnboardView: View {
         let accounts = draft.accounts.filter(\.selected).map {
             Accounts.Draft(name: $0.name, kind: $0.type.kind, balance: ($0.type == .credit ? -1 : 1) * ($0.amount ?? 0))
         }
-        let day = draft.day, takeHome = draft.takeHome, saving = draft.saving, floor = draft.floor, now = store.ledger.financialNow
+        let day = draft.day, takeHome = draft.takeHome, saving = draft.saving, now = store.ledger.financialNow
         _ = store.update("开始用余白", recordUndo: false, entryMotion: false, showToast: false) { ledger in
-            try Onboarding.finish(day: day, takeHome: takeHome, saving: saving, floor: floor, accounts: accounts, in: &ledger, now: now)
+            try Onboarding.finish(day: day, takeHome: takeHome, saving: saving, accounts: accounts, in: &ledger, now: now)
         }
     }
 
@@ -163,7 +162,8 @@ private struct OnboardPayday: View {
         let cycle = CycleStart.cycle(day: draft.day, weekendShift: false, now: now)
         let total = Double(max(1, days(cycle.start, Dates.addDays(1, to: cycle.end))))
         let elapsed = Double(days(cycle.start, Dates.day(now)))
-        let left = days(Dates.day(now), cycle.end)
+        // Counts today and the last day, like 首页 (SpendableBreakdown.daysLeft).
+        let left = days(Dates.day(now), cycle.end) + 1
         VStack(spacing: .zero) {
             DSDayGrid(selection: draft.day, cellHeight: SettingsSpec.onboardDayCell, identifier: "onboardDay_") { draft.day = $0 }
             VStack(spacing: .zero) {
@@ -252,17 +252,6 @@ private struct OnboardSaving: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { draft.focusSaving = true }
-            Button { store.navigation.settingsSheet = .onboardFloor } label: {
-                HStack(spacing: DS.Space.s8) {
-                    Text("想一直留着").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
-                    Spacer(minLength: DS.Space.s8)
-                    Text(draft.floor.map { SettingsDisplay.cny($0, hidden: hidden) } ?? "稍后再设").dsText(DS.Font.tLabel).monospacedDigit().foregroundStyle(DS.Color.ink3)
-                    DSIconView(icon: .chevron, size: SettingsSpec.linkIcon, color: DS.Color.ink3)
-                }
-                .padding(.horizontal, DS.Space.s4).frame(minHeight: SettingsSpec.floorRow)
-                .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
-                .contentShape(Rectangle())
-            }.dsPressStyle().accessibilityIdentifier("onboardFloor")
         }
         .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s20)
     }

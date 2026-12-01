@@ -37,7 +37,7 @@ public enum ReadOnlyTool: String, CaseIterable, AssistantTool {
     public var name: String { rawValue }
     public var description: String {
         switch self {
-        case .getFunds: return "还能花按现金余额计算：现金余额 − 信用卡欠款 − 存着及目标预留 − 这个月要攒 − 还要付。无已知期初余额时显示这个月花了。主数字使用headline_title和headline_amount。工资确认到账才开始新周期，晚到延续旧周期。可查周期收支、竖式和软线。"
+        case .getFunds: return "还能花按现金余额计算：现金余额 − 信用卡欠款 − 存着及目标预留 − 这个月要攒 − 还要付。无已知期初余额时显示这个月花了。主数字使用headline_title和headline_amount。本期攒下用cycle_saved，这个月要攒用remaining_saving，存着用fixed_savings。工资确认到账才开始新周期，晚到延续旧周期。可查周期收支、竖式和软线。"
 
         case .forecast: return "从今天预测指定日期的保守/预计余额及此前已知付款；可比较一笔金额。最远365天，预计收入不算保守资金。"
         case .queryEntries: return "筛选记录，返回本地证据ID及脱敏摘要，每页最多50条。offset从0开始，用next_offset继续查询。日期边界均包含当天，金额过滤用原始金额。"
@@ -98,7 +98,8 @@ public enum ReadOnlyTool: String, CaseIterable, AssistantTool {
                 "cycle_spent": .money(f.cycleSpent), "due_rest": .money(f.dueRest),
                 "headline_title": .string(f.spendable.headlineTitle), "headline_amount": .money(f.spendable.headlineAmount),
                 "raw_remaining": .money(f.spendable.rawR), "deficit": .money(f.spendable.deficit),
-                "planned_saving": .money(f.spendable.plannedSaving),
+                "cycle_saved": .money(f.spendable.depositsApplied),
+                "planned_saving": .money(f.spendable.plannedSaving), "remaining_saving": .money(f.spendable.remainingSaving),
                 "formula_available": .bool(f.spendable.offersFormula),
                 "living": .money(f.living), "uncertain": .money(f.uncertainInflow), "expected_income": .money(f.expectedIncome),
                 "horizon_days": .number(Double(f.horizonDays)), "warnings": .strings(f.warnings)]

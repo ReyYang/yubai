@@ -34,7 +34,7 @@ public struct SettingsEntry: Equatable, Sendable, Identifiable {
 
 /// The glyph a settings row shows; the app draws each with its design-system icon.
 public enum SettingsIcon: String, CaseIterable, Sendable {
-    case cycle, saveFirst, floor, subscription, categories, account, quickCapture, ai, memory, heart, bell
+    case cycle, saveFirst, subscription, categories, account, quickCapture, ai, memory, heart, bell
     case lock, cloud, appearance, backup, imports, export, storage
 }
 
@@ -43,7 +43,7 @@ public enum SettingsAction: Hashable, Sendable {
     case sheet(Sheet)
     case route(Route)
 
-    public enum Sheet: Hashable, Sendable, CaseIterable { case cycle, saving, floor, appearance, export }
+    public enum Sheet: Hashable, Sendable, CaseIterable { case cycle, saving, appearance, export }
     public enum Route: Hashable, Sendable, CaseIterable {
         case recurring, categories, accounts, quickCapture, aiSettings, memories, wishesHub
         case backup, importHistory, storage

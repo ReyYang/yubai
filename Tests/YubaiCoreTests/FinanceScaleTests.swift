@@ -61,7 +61,6 @@ final class FinanceScaleTests: XCTestCase {
         XCTAssertEqual(Finance.occurrences(in: ledger, now: now), expected.occurrences)
         XCTAssertEqual(actual.occurrences, expected.occurrences)
         XCTAssertEqual([actual.cash, actual.debt, actual.investments, actual.receivables, actual.netWorth, actual.committed, actual.goals, actual.emergency, actual.living, actual.uncertainInflow, actual.available, actual.expectedIncome], [expected.cash, expected.debt, expected.investments, expected.receivables, expected.netWorth, expected.committed, expected.goals, expected.emergency, expected.living, expected.uncertainInflow, expected.available, expected.expectedIncome])
-        XCTAssertEqual(actual.floorRoom, expected.floorRoom)
         XCTAssertEqual(actual.warnings, expected.warnings)
         XCTAssertEqual(actual.points.map(\.date), expected.points.map(\.date))
         XCTAssertEqual(actual.points.map(\.conservative), expected.points.map(\.conservative))
@@ -159,6 +158,6 @@ private enum ReferenceFinance {
         return Funds(cash: cash, debt: debt, investments: investment, receivables: receivables, netWorth: cash + creditNet + investment + receivables,
                      livingEstimated: true, committed: committed, goals: goals, emergency: (ledger.fixedSavings ?? 0), living: living,
                      uncertainInflow: uncertain, available: available, expectedIncome: expectedIncome,
-                     occurrences: occurrences, points: points, warnings: warnings, floorRoom: nil)
+                     occurrences: occurrences, points: points, warnings: warnings)
     }
 }

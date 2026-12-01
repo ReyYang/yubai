@@ -6,7 +6,6 @@ public enum SettingsHome {
     public struct Input: Equatable, Sendable {
         public var cycleDay: Int
         public var savingTarget: Int64
-        public var floorAmount: Int64?
         public var monthlyFixed: Int64
         public var expenseCategoryCount: Int
         public var activeAccountCount: Int
@@ -25,11 +24,11 @@ public enum SettingsHome {
         public var storageSize: String?
         public var hideAmounts: Bool
 
-        public init(cycleDay: Int, savingTarget: Int64, floorAmount: Int64?, monthlyFixed: Int64, expenseCategoryCount: Int,
+        public init(cycleDay: Int, savingTarget: Int64, monthlyFixed: Int64, expenseCategoryCount: Int,
                     activeAccountCount: Int, quickCaptureRecent: Int, cloudAIAvailable: Bool, memoryCount: Int, wishCount: Int,
                     lockName: String, iCloudAvailable: Bool, appearance: String,
                     lastBackupAt: Date?, lastImportAt: Date?, storageSize: String?, hideAmounts: Bool) {
-            self.cycleDay = cycleDay; self.savingTarget = savingTarget; self.floorAmount = floorAmount
+            self.cycleDay = cycleDay; self.savingTarget = savingTarget
             self.monthlyFixed = monthlyFixed; self.expenseCategoryCount = expenseCategoryCount
             self.activeAccountCount = activeAccountCount; self.quickCaptureRecent = quickCaptureRecent
             self.cloudAIAvailable = cloudAIAvailable; self.memoryCount = memoryCount; self.wishCount = wishCount
@@ -59,8 +58,6 @@ public enum SettingsHome {
             SettingsSection(id: "money", rows: [
                 SettingsEntry(id: "settingsCycle", icon: .cycle, title: "周期起始日", accessory: .link(SettingsFormat.cycleDay(input.cycleDay), .sheet(.cycle)), tint: .brand),
                 SettingsEntry(id: "settingsSaving", icon: .saveFirst, title: "先攒", accessory: .link(SettingsFormat.money(input.savingTarget, hidden: hidden), .sheet(.saving)), tint: .brand),
-                SettingsEntry(id: "settingsFloor", icon: .floor, title: "想一直留着",
-                            accessory: .link(input.floorAmount.map { SettingsFormat.money($0, hidden: hidden) } ?? "未设", .sheet(.floor)), tint: .brand),
             ]),
             SettingsSection(id: "ledger", rows: [
                 SettingsEntry(id: "settingsRecurring", icon: .subscription, title: "固定收支",

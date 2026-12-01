@@ -8,7 +8,7 @@ import YubaiDesignSystem
 final class SettingsEntryMappingTests: XCTestCase {
     func testEveryIcon() {
         let expected: [SettingsIcon: DS.Icon] = [
-            .cycle: .cycle, .saveFirst: .saveFirst, .floor: .floor, .subscription: .subscription, .categories: .catAll,
+            .cycle: .cycle, .saveFirst: .saveFirst, .subscription: .subscription, .categories: .catAll,
             .account: .acctDebit, .quickCapture: .bolt, .ai: .ai, .memory: .memory, .heart: .heart, .bell: .bell,
             .lock: .lock, .cloud: .cloud, .appearance: .half, .backup: .clock, .imports: .inbox, .export: .export, .storage: .disk,
         ]
@@ -18,7 +18,7 @@ final class SettingsEntryMappingTests: XCTestCase {
 
     func testEverySheet() {
         let expected: [SettingsAction.Sheet: SettingsSheet] = [
-            .cycle: .cycle, .saving: .saving, .floor: .floor, .appearance: .appearance, .export: .export,
+            .cycle: .cycle, .saving: .saving, .appearance: .appearance, .export: .export,
         ]
         XCTAssertEqual(Set(expected.keys), Set(SettingsAction.Sheet.allCases))
         for sheet in SettingsAction.Sheet.allCases { XCTAssertEqual(sheet.settingsSheet, expected[sheet], "\(sheet)") }

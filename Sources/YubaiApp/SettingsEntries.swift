@@ -29,7 +29,6 @@ extension SettingsIcon {
         switch self {
         case .cycle: .cycle
         case .saveFirst: .saveFirst
-        case .floor: .floor
         case .subscription: .subscription
         case .categories: .catAll
         case .account: .acctDebit
@@ -54,7 +53,6 @@ extension SettingsAction.Sheet {
         switch self {
         case .cycle: .cycle
         case .saving: .saving
-        case .floor: .floor
         case .appearance: .appearance
         case .export: .export
         }

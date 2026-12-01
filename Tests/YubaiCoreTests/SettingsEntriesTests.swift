@@ -5,7 +5,7 @@ import XCTest
 final class SettingsEntriesTests: XCTestCase {
     private func home(_ change: (inout SettingsHome.Input) -> Void = { _ in }) -> [SettingsSection] {
         var input = SettingsHome.Input(
-            cycleDay: 10, savingTarget: 150_000, floorAmount: nil, monthlyFixed: 23_800, expenseCategoryCount: 14,
+            cycleDay: 10, savingTarget: 150_000, monthlyFixed: 23_800, expenseCategoryCount: 14,
             activeAccountCount: 2, quickCaptureRecent: 3, cloudAIAvailable: false, memoryCount: 4, wishCount: 1,
             lockName: "面容 ID 解锁", iCloudAvailable: false,
             appearance: "system", lastBackupAt: nil, lastImportAt: nil, storageSize: "12 MB", hideAmounts: false)
@@ -26,31 +26,30 @@ final class SettingsEntriesTests: XCTestCase {
     func testOrderIdsTitlesAndIcons() {
         let sections = home { $0.iCloudAvailable = true }
         XCTAssertEqual(sections.map(\.id), ["money", "ledger", "capture", "yubai", "device", "data"])
-        // 通知 moved into 心愿与回顾 (产品问题 · 批次 B6): 17 rows with iCloud, 16 without.
-        XCTAssertEqual(sections.flatMap(\.rows).count, 17)
+        // 通知 moved into 心愿与回顾 (产品问题 · 批次 B6): 16 rows with iCloud, 15 without.
+        XCTAssertEqual(sections.flatMap(\.rows).count, 16)
         XCTAssertEqual(sections.map { $0.rows.map(\.id) }, [
-            ["settingsCycle", "settingsSaving", "settingsFloor"],
+            ["settingsCycle", "settingsSaving"],
             ["settingsRecurring", "openCategories", "settingsAccounts"],
             ["openQuickCapture"],
             ["openIntelligencePrivacy", "openMemories", "openWishesHub"],
             ["settingsLock", "settingsICloud", "settingsAppearance"],
             ["openBackup", "openImportHistory", "settingsExport", "openStorage"],
         ])
-        XCTAssertEqual(sections.flatMap(\.rows).map(\.title), ["周期起始日", "先攒", "想一直留着", "固定收支", "分类", "账户", "快速记账",
+        XCTAssertEqual(sections.flatMap(\.rows).map(\.title), ["周期起始日", "先攒", "固定收支", "分类", "账户", "快速记账",
                                                              "余白的 AI", "余白记得的", "心愿与回顾", "面容 ID 解锁", "iCloud 同步", "外观",
                                                              "备份与恢复", "导入账单", "导出账单", "存储空间"])
-        XCTAssertEqual(sections.flatMap(\.rows).map(\.icon), [.cycle, .saveFirst, .floor, .subscription, .categories, .account, .quickCapture,
+        XCTAssertEqual(sections.flatMap(\.rows).map(\.icon), [.cycle, .saveFirst, .subscription, .categories, .account, .quickCapture,
                                                             .ai, .memory, .heart, .lock, .cloud, .appearance,
                                                             .backup, .imports, .export, .storage])
         XCTAssertEqual(sections.flatMap(\.rows).filter { $0.tint == .brand }.map(\.id),
-                       ["settingsCycle", "settingsSaving", "settingsFloor", "openQuickCapture"])
+                       ["settingsCycle", "settingsSaving", "openQuickCapture"])
     }
 
     func testValues() {
         let sections = home()
         XCTAssertEqual(value("settingsCycle", in: sections), "每月 10 日")
         XCTAssertEqual(value("settingsSaving", in: sections), "1,500.00")
-        XCTAssertEqual(value("settingsFloor", in: sections), "未设")
         XCTAssertEqual(value("settingsRecurring", in: sections), "每月 238.00")
         XCTAssertEqual(value("openCategories", in: sections), "14 个")
         XCTAssertEqual(value("settingsAccounts", in: sections), "2 个")
@@ -69,7 +68,7 @@ final class SettingsEntriesTests: XCTestCase {
         let rows = home { $0.iCloudAvailable = true }.flatMap(\.rows)
         let actions = Dictionary(uniqueKeysWithValues: rows.compactMap { row in row.action.map { (row.id, $0) } })
         XCTAssertEqual(actions, [
-            "settingsCycle": .sheet(.cycle), "settingsSaving": .sheet(.saving), "settingsFloor": .sheet(.floor),
+            "settingsCycle": .sheet(.cycle), "settingsSaving": .sheet(.saving),
             "settingsRecurring": .route(.recurring), "openCategories": .route(.categories), "settingsAccounts": .route(.accounts),
             "openQuickCapture": .route(.quickCapture), "openIntelligencePrivacy": .route(.aiSettings), "openMemories": .route(.memories),
             "openWishesHub": .route(.wishesHub), "settingsAppearance": .sheet(.appearance),
@@ -89,25 +88,18 @@ final class SettingsEntriesTests: XCTestCase {
     }
 
     func testNegativeAmountsUseTypographicMinus() {
-        let sections = home { $0.monthlyFixed = -2_000; $0.savingTarget = -150_000; $0.floorAmount = -1 }
+        let sections = home { $0.monthlyFixed = -2_000; $0.savingTarget = -150_000 }
         XCTAssertEqual(value("settingsRecurring", in: sections), "每月 −20.00")
         XCTAssertEqual(value("settingsSaving", in: sections), "−1,500.00")
-        XCTAssertEqual(value("settingsFloor", in: sections), "−0.01")
         XCTAssertEqual(SettingsFormat.money(-2_000, hidden: false), "\u{2212}20.00")
     }
 
     func testHiddenAmountsMaskEveryAmount() {
-        let sections = home { $0.hideAmounts = true; $0.floorAmount = 500_000 }
+        let sections = home { $0.hideAmounts = true }
         XCTAssertEqual(value("settingsSaving", in: sections), "••••")
-        XCTAssertEqual(value("settingsFloor", in: sections), "••••")
         XCTAssertEqual(value("settingsRecurring", in: sections), "每月 ••••")
         // Counts are not amounts.
         XCTAssertEqual(value("settingsAccounts", in: sections), "2 个")
-        XCTAssertEqual(value("settingsFloor", in: home { $0.floorAmount = 500_000 }), "5,000.00")
-    }
-
-    func testHiddenAmountsStillSayUnsetFloor() {
-        XCTAssertEqual(value("settingsFloor", in: home { $0.hideAmounts = true; $0.floorAmount = nil }), "未设")
     }
 
     func testEmptyLedgerAndUnknownValues() {

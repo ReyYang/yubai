@@ -119,7 +119,7 @@ final class Schema2Tests: XCTestCase {
         ledger.profile.floorAmount = 150000
         let after = Finance.funds(ledger, now: now)
         XCTAssertEqual(after.emergency, 50000); XCTAssertEqual(after.goals, before.goals)
-        XCTAssertEqual(after.available, before.available); XCTAssertNil(after.floorRoom)
+        XCTAssertEqual(after.available, before.available)
         for (a, b) in zip(after.points, before.points) {
             XCTAssertEqual(a.conservative, b.conservative); XCTAssertEqual(a.expected, b.expected)
         }
