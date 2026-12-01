@@ -372,11 +372,24 @@ extension AppStore {
         let policy: LAPolicy = useBiometrics ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
         var failure: NSError?
         let available = context.canEvaluatePolicy(policy, error: &failure)
+        var passcode: NSError?
+        if !context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &passcode), passcode?.code == LAError.passcodeNotSet.rawValue {
+            unlockWithoutPasscode(); return
+        }
         do {
             if try await context.evaluatePolicy(available ? policy : .deviceOwnerAuthentication, localizedReason: "解锁你的余白账本") {
                 ledger.locked = false; if sync.syncChoice != nil { navigation.sheet = .syncVersions }
             }
         } catch let error as LAError where error.code == .userFallback { await unlock(useBiometrics: false) }
+        catch let error as LAError where error.code == .passcodeNotSet { unlockWithoutPasscode() }
         catch { self.navigation.error = "未能解锁。可以重试 Face ID、Touch ID 或设备密码。" }
+    }
+    /// The phone has no passcode, so the ledger lock cannot protect anything and would keep the
+    /// ledger shut forever: open it and turn the lock off (owner 2026-12-01).
+    private func unlockWithoutPasscode() {
+        ledger.locked = false
+        if update("关闭账本锁", recordUndo: false, showToast: false, { $0.preferences.lockEnabled = false }) {
+            navigation.toast = "手机没设密码，账本锁已关"
+        }
     }
 }
