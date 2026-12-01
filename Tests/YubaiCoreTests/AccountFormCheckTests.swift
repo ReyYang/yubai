@@ -32,4 +32,11 @@ final class AccountFormCheckTests: XCTestCase {
         var (ledger, _) = ledger()
         XCTAssertThrowsError(try Accounts.add(.init(name: "招行储蓄", kind: .bank, balance: 0), in: &ledger, now: Date()))
     }
+
+    /// 首次打开: the picked accounts are not in the ledger yet, so the check runs on their names.
+    func testNamesNotYetInALedger() {
+        XCTAssertEqual(AccountFormCheck.nameProblem(" 支付宝 ", among: ["储蓄卡", "支付宝"])?.message, "已有同名账户")
+        XCTAssertNil(AccountFormCheck.nameProblem("微信零钱", among: ["储蓄卡", "支付宝"]))
+        XCTAssertNil(AccountFormCheck.nameProblem("  ", among: [""]))
+    }
 }

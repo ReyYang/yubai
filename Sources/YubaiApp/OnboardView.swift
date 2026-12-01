@@ -271,6 +271,8 @@ private struct OnboardAccounts: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
 
     var body: some View {
+        // At accessibility sizes the tiles stack one per row: scroll, and keep the last clear of 开始用余白.
+        ScrollView {
         VStack(spacing: .zero) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: SettingsSpec.accountGap),
                                      count: dynamicType.isAccessibilitySize ? SettingsSpec.onboardColumnsLarge : SettingsSpec.onboardColumns),
@@ -306,6 +308,10 @@ private struct OnboardAccounts: View {
             .padding(.top, DS.Space.s20)
         }
         .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s20)
+        .padding(.bottom, SettingsSpec.onboardScrollClearance)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
     }
 
     /// First tap selects; the next opens the balance: a new one through 添加账户, a filled one to change it.
@@ -374,6 +380,9 @@ struct OnboardBalanceSheet: View {
     @State private var replace = true
     @State private var loaded = false
     @FocusState private var nameFocused: Bool
+    @State private var problem: String?
+    @State private var pulse = 0
+    @AccessibilityFocusState private var nameA11yFocus: Bool
 
     var body: some View {
         let draft = store.navigation.onboarding
@@ -388,12 +397,14 @@ struct OnboardBalanceSheet: View {
                     DSInlineTextField(title: "名称", text: $name, autoFocus: false, embedded: true)
                         .focused($nameFocused)
                         .accessibilityIdentifier("onboardBalanceName")
+                        .accessibilityFocused($nameA11yFocus)
                         .padding(.horizontal, SettingsSpec.cardInset).frame(minHeight: SettingsSpec.balanceNameRow)
                         .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
                         .overlay {
                             RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
                                 .strokeBorder(nameFocused ? DS.Color.accent : DS.Color.separator, lineWidth: nameFocused ? DS.Stroke.focus : DS.Stroke.hairline)
                         }
+                        .fieldProblem(problem, trigger: pulse)
                     HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
                         Text((account?.type ?? .debit).balanceLabel).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
                         Spacer(minLength: DS.Space.s8)
@@ -415,7 +426,8 @@ struct OnboardBalanceSheet: View {
                     .onTapGesture { nameFocused = false }
                     .accessibilityElement(children: .combine)
                 }.padding(.top, DS.Space.s4)
-                DSButton("保存", enabled: !clean.isEmpty) { save(close) }.accessibilityIdentifier("onboardBalanceSave")
+                DSButton("保存", enabled: problem == nil && !clean.isEmpty) { save(close) }.accessibilityIdentifier("onboardBalanceSave")
+                    .opacity(problem == nil ? 1 : SettingsSpec.problemDimmed)
                     .padding(.top, OverviewSpec.valuationApplyTop)
             }.padding(.horizontal, DS.Space.s20).padding(.bottom, OverviewSpec.valuationApplyTop)
             if !nameFocused {
@@ -425,6 +437,7 @@ struct OnboardBalanceSheet: View {
                     .background(DS.Color.tray)
             }
         }
+        .onChange(of: name) { _, _ in problem = nil }
         .onAppear {
             guard !loaded, let account else { return }
             loaded = true
@@ -440,6 +453,15 @@ struct OnboardBalanceSheet: View {
     private func save(_ close: @escaping () -> Void) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let index = store.navigation.onboarding.accounts.firstIndex(where: { $0.id == accountID }) else { return }
+        // The other picked accounts are created together with this one: a name they use cannot be saved (B3 行内标注).
+        let others = store.navigation.onboarding.accounts.filter { $0.selected && $0.id != accountID }.map(\.name)
+        if let found = AccountFormCheck.nameProblem(clean, among: others) {
+            problem = found.message; pulse &+= 1; nameA11yFocus = true
+            #if os(iOS)
+            AccessibilityNotification.Announcement("名称，" + found.message).post()
+            #endif
+            return
+        }
         store.navigation.onboarding.accounts[index].name = clean
         store.navigation.onboarding.accounts[index].amount = keypad.amount ?? 0
         close()
@@ -447,7 +469,7 @@ struct OnboardBalanceSheet: View {
 
     private func deselect() {
         guard let index = store.navigation.onboarding.accounts.firstIndex(where: { $0.id == accountID }) else { return }
+        // Kept, so picking it again brings its balance back; 流动现金 counts picked accounts only.
         store.navigation.onboarding.accounts[index].selected = false
-        store.navigation.onboarding.accounts[index].amount = nil
     }
 }

@@ -165,6 +165,14 @@ enum AppSheet: Identifiable {
     }
 }
 
+/// A failure raised on the lock screen is about unlocking: once unlocked it no longer applies.
+private struct UnlockClearsWarning: ViewModifier {
+    @Environment(AppStore.self) private var store
+    func body(content: Content) -> some View {
+        content.onChange(of: store.ledger.locked) { _, locked in if !locked { store.navigation.warning = nil } }
+    }
+}
+
 /// Hides the pages from VoiceOver and touch while an overlay is up. Its own view, so opening the
 /// long-press menu or a sheet re-renders this modifier, not `RootView.body`.
 private struct RootCoveredByOverlay: ViewModifier {
@@ -199,6 +207,11 @@ struct RootView: View {
     @State private var keyboardVisible = false
     @State private var tabBarHeight = HomeSpec.tabHeight
     private var tabBarHidden: Bool { tabPaths[store.navigation.destination]?.isEmpty == false }
+    /// The amber bar: above the undo bar on the pages, near the bottom edge on the lock screen.
+    private var warningBottomPadding: CGFloat {
+        if store.ledger.locked { return DS.Space.s20 }
+        return toastBottomPadding + (hasToast ? toastHeight : .zero)
+    }
     private var toastBottomPadding: CGFloat {
         if store.ask.request != nil { return keyboardVisible ? YubaiSpace.none : AskSpec.composerHeight }
         if keyboardVisible || tabBarHidden { return YubaiSpace.none }
@@ -305,7 +318,9 @@ struct RootView: View {
                 Task { await store.configureSync(); store.runCycleMaintenance() }
             }
             if newValue == .background && store.ledger.preferences.lockEnabled {
-                // The lock only covers the screen: an open 记一笔 and its draft wait underneath.
+                // The lock only covers the screen: an open 记一笔 and its draft wait underneath. A sheet
+                // that already saved was only animating away, so it goes now instead of coming back unsavable.
+                if store.entry.entrySheet?.didSave == true { store.entry.entrySheet = nil }
                 store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.navigation.warning = nil; store.ledger.locked = true
                 backgroundedAt = .now
             }
@@ -374,15 +389,17 @@ struct RootView: View {
                 }
             }
         }
+        .modifier(UnlockClearsWarning())
         .onChange(of: store.accountBeingValued?.id) { _, id in
             if id == nil { store.overview.accountValuationTarget = nil }
         }
         .overlay(alignment: .bottom) {
             // The amber bar sits where the undo bar sits, above it when both show, and above the custom sheets.
-            if !store.ledger.locked, store.navigation.errorHosts.count <= 1, let bar = store.navigation.warning {
+            // On the lock screen it says why unlocking failed (the reason only, no ledger content).
+            if store.navigation.errorHosts.count <= 1, let bar = store.navigation.warning {
                 WarningBarView(bar: bar)
                     #if os(iOS)
-                    .padding(.bottom, toastBottomPadding + (hasToast ? toastHeight : .zero))
+                    .padding(.bottom, warningBottomPadding)
                     #else
                     .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
                     #endif

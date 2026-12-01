@@ -125,8 +125,8 @@ public struct Toast: View {
                     .hidden().accessibilityHidden(true).allowsHitTesting(false)
                     .frame(width: 0, height: 0).clipped()
             }
-            .frame(minHeight: YubaiSize.buttonHeight).background(warning ? DS.Color.warnSoft : YubaiColor.raised, in: RoundedRectangle(cornerRadius: YubaiRadius.row, style: .continuous)).yubaiShadow(YubaiShadow.card)
-            .padding(.horizontal, YubaiSpace.insetPage).padding(.bottom, YubaiSpace.gapGroup)
+            .frame(minHeight: YubaiSize.buttonHeight)
+            .modifier(ToastSurface(warning: warning))
             .transition(DSMotion.toastTransition(reduceMotion: reduceMotion))
             .simultaneousGesture(DragGesture(minimumDistance: YubaiSpace.gapGroup).onEnded { value in
                 if value.translation.height > YubaiSpace.gapSection { dismiss() }
@@ -167,5 +167,23 @@ public struct Toast: View {
         self.messageIdentifier = messageIdentifier
         self.undoIdentifier = undoIdentifier
         self.deadline = deadline
+    }
+}
+
+/// The bar's surface. The amber bar uses design-system tokens (产品问题 · 批次 B3: 圆角 20、float 阴影、左右 16);
+/// the neutral bar keeps its current look until it is redrawn.
+private struct ToastSurface: ViewModifier {
+    let warning: Bool
+    func body(content: Content) -> some View {
+        if warning {
+            content
+                .background(DS.Color.warnSoft, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+                .dsShadow(DS.Shadow.float)
+                .padding(.horizontal, DS.Space.s16).padding(.bottom, DS.Space.s12)
+        } else {
+            content
+                .background(YubaiColor.raised, in: RoundedRectangle(cornerRadius: YubaiRadius.row, style: .continuous)).yubaiShadow(YubaiShadow.card)
+                .padding(.horizontal, YubaiSpace.insetPage).padding(.bottom, YubaiSpace.gapGroup)
+        }
     }
 }

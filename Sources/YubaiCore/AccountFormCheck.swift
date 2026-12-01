@@ -13,8 +13,13 @@ public enum AccountFormCheck {
 
     /// `excluding` is the account being edited, so keeping its own name is fine.
     public static func nameProblem(_ name: String, excluding id: UUID? = nil, in ledger: Ledger) -> Problem? {
+        nameProblem(name, among: ledger.accounts.filter { $0.id != id }.map(\.name))
+    }
+
+    /// The same rule against names that are not in a ledger yet (首次打开's picked accounts).
+    public static func nameProblem(_ name: String, among names: [String]) -> Problem? {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, ledger.accounts.contains(where: { $0.name == clean && $0.id != id }) else { return nil }
+        guard !clean.isEmpty, names.contains(clean) else { return nil }
         return Problem(field: .name, message: "已有同名账户")
     }
 

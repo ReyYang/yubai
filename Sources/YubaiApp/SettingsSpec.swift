@@ -94,6 +94,7 @@ extension SettingsSpec {
     static let progressTrailing: CGFloat = 56 // canvas Onboard.dc.html: progress right margin
     static let titleSide: CGFloat = 24 // canvas Onboard.dc.html: title padding
     static let buttonBottom: CGFloat = 44 // canvas Onboard.dc.html: primary button above the bottom edge
+    static let onboardScrollClearance: CGFloat = 114 // 产品问题 · 批次 B: scrolled accounts clear 开始用余白 (button 50 + 44 below + 20 gap)
     static let incomeBox: CGFloat = 62 // canvas Onboard.dc.html: 每月到手 box
     static let savingBorder: CGFloat = 2 // canvas Onboard.dc.html: focused 先攒 box
     static let caretHeight: CGFloat = 22 // canvas Onboard.dc.html: amount caret
