@@ -94,6 +94,7 @@ extension SettingsSpec {
     static let progressTrailing: CGFloat = 56 // canvas Onboard.dc.html: progress right margin
     static let titleSide: CGFloat = 24 // canvas Onboard.dc.html: title padding
     static let buttonBottom: CGFloat = 44 // canvas Onboard.dc.html: primary button above the bottom edge
+    static let onboardScrollClearance: CGFloat = 114 // 产品问题 · 批次 B: scrolled accounts clear 开始用余白 (button 50 + 44 below + 20 gap)
     static let incomeBox: CGFloat = 62 // canvas Onboard.dc.html: 每月到手 box
     static let savingBorder: CGFloat = 2 // canvas Onboard.dc.html: focused 先攒 box
     static let caretHeight: CGFloat = 22 // canvas Onboard.dc.html: amount caret
@@ -103,6 +104,12 @@ extension SettingsSpec {
     static let badgeIcon: CGFloat = 12 // canvas Onboard.dc.html: check badge glyph
     static let dash: [CGFloat] = [5, 4] // canvas Onboard.dc.html: dashed 其他账户 border
     static let onboardColumns = 2 // canvas Onboard.dc.html: account grid
+    static let problemIcon: CGFloat = 14 // canvas 产品问题 · 批次 B（B3）: error-warning glyph before a row's reason
+    static let problemDimmed = 0.4 // canvas 产品问题 · 批次 B（B3）: primary key while a row is marked
+    static let onboardColumnsLarge = 1 // canvas 产品问题 · 批次 B（B2）: account grid from AX1
+    static let balanceNameRow: CGFloat = 56 // canvas 产品问题 · 批次 B（B2）: 改余额 sheet name row
+    // canvas 产品问题 · 批次 B（B2）: 改余额 sheet number, 26/32 semibold rounded
+    static let balanceNumber = DS.TextStyle(size: 26, lineHeight: 32, weight: .semibold, tracking: -0.5, family: .num, relativeTo: .title, monospacedDigit: true)
 
     // canvas Settings.dc.html: 固定收支 monthly total
     static let total = DS.TextStyle(size: 30, lineHeight: 36, weight: .semibold, tracking: -0.5, family: .num, relativeTo: .largeTitle, monospacedDigit: true)

@@ -233,21 +233,22 @@ private struct EntryCategoryEditView: View {
         }
     }
 
-    /// Canvas S-CatEdit 图标: six to a row, 44 high, the picked one on accent-soft.
+    /// 编辑分类 图标 (产品问题 · 批次 B): six 48pt cells to a row, 6 apart; the picked one on accent-soft with an accent ring.
     private func iconGrid(_ category: YubaiCore.Category) -> some View {
         let picked = category.entryIcon
-        // Spec-Issues 4: every category's icon is its own — one another category shows cannot be picked.
+        // Spec-Issues 4: an icon another category shows cannot be picked.
         let taken = Set(model.ledger.categories.filter { $0.income == category.income && !$0.system && $0.name != category.name }.map(\.entryIcon))
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DS.Space.s8), count: EntrySpec.iconColumns),
-                         spacing: DS.Space.s8) {
+        let shape: RoundedRectangle = .rect(cornerRadius: DS.Radius.s, style: .continuous)
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(EntrySpec.iconCell), spacing: EntrySpec.iconGap), count: EntrySpec.iconColumns),
+                         spacing: EntrySpec.iconGap) {
             ForEach(DS.Icon.categoryChoices, id: \.self) { icon in
                 let on = icon == picked
                 let used = taken.contains(icon) && !on
                 Button { pick(icon) } label: {
-                    icon.view(size: DS.Size.icon, color: on ? DS.Color.accentInk : DS.Color.ink2)
-                        .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin)
-                        .background(on ? DS.Color.accentSoft : DS.Color.surface,
-                                    in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+                    icon.view(size: EntrySpec.iconGlyph, color: on ? DS.Color.accentInk : DS.Color.ink2)
+                        .frame(width: EntrySpec.iconCell, height: EntrySpec.iconCell)
+                        .background(on ? DS.Color.accentSoft : DS.Color.surface, in: shape)
+                        .overlay { if on { shape.strokeBorder(DS.Color.accent, lineWidth: DS.Stroke.focus) } }
                 }
                 .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
                 .disabled(used)
@@ -256,6 +257,7 @@ private struct EntryCategoryEditView: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, DS.Space.s12)
     }
 
@@ -350,9 +352,8 @@ private struct EntryCategoryEditView: View {
                 current = cleaned
             }
         } else {
-            // Every category gets its own icon (Spec-Issues 4).
-            var added = YubaiCore.Category(cleaned, income: income)
-            added.icon = DS.Icon.newCategoryIcon(name: cleaned, income: income, in: model.ledger)
+            // Its name decides the icon (CategoryIconRule); nothing is stored until the person picks one.
+            let added = YubaiCore.Category(cleaned, income: income)
             if model.mutateLedger("添加分类", { try CategoryModel.add(added, in: &$0) }) { current = cleaned }
         }
     }
@@ -460,15 +461,7 @@ struct EntryPageHeader<Trailing: View>: View {
 }
 
 extension DS.Icon {
-    /// The icon a new category starts with, stored so it stays put: what its name means if no category
-    /// already shows it (by meaning or by a stored icon), else the first pick none shows. Nil when the
-    /// meaning icon is free, so nothing needs storing. Income categories show no icon cell.
-    static func newCategoryIcon(name: String, income: Bool, in ledger: Ledger) -> String? {
-        guard !income else { return nil }
-        let shown = Set(categoryIcons(ledger.categories).filter { !$0.key.income }.values)
-        let natural = DS.Icon(category: name, symbol: YubaiCore.Category(name).symbol, income: false)
-        if natural != .catOther && !shown.contains(natural) { return nil }
-        return categoryChoices.first { !shown.contains($0) && $0 != .catOther && $0 != .incInvestment }?.rawValue
-    }
-
+    /// The icon a new category stores: none. Its name decides what it shows (CategoryIconRule), and an
+    /// unrecognized name shows the tag; only a pick in 编辑分类 is stored. Kept for SettingsSheets' add sheet.
+    static func newCategoryIcon(name: String, income: Bool, in ledger: Ledger) -> String? { nil }
 }

@@ -3,15 +3,30 @@ import YubaiCore
 
 extension DS.Icon {
     /// Ledgers store SF Symbol names for categories; every screen draws them through this table.
-    /// Unknown names, including ones from older ledgers, fall back to `.catOther`.
-    /// A category's icon: the one picked in 编辑分类, then a known name, then its stored symbol.
+    /// A category's icon: the one picked in 编辑分类, then a known name, then what the name means
+    /// (expense only), then its stored symbol. Unknown names, including ones from older ledgers, fall back to `.catOther`;
+    /// ledger categories use `init(ledgerCategory:)`, which shows the tag instead.
     public init(category name: String, symbol: String, income: Bool, icon: String? = nil) {
-        self = icon.flatMap(DS.Icon.init(rawValue:)) ?? Self.categoryNames[name] ?? DS.Icon(symbol: symbol, income: income)
+        var category = YubaiCore.Category(name, symbol, income: income)
+        category.icon = icon
+        let ruled = Self.ruled(category)
+        let known = ruled == DS.Icon.catTag.rawValue && icon != ruled ? nil : ruled
+        self = known.flatMap(DS.Icon.init(rawValue:)) ?? DS.Icon(symbol: symbol, income: income)
     }
-    /// 编辑分类 · 图标: the 18 picks, in the canvas order (Main.dc.html iconChoices).
+    /// A ledger category's icon (CategoryIconRule): an expense category whose name means nothing known shows the tag.
+    public init(ledgerCategory category: YubaiCore.Category) {
+        self = Self.ruled(category).flatMap(DS.Icon.init(rawValue:)) ?? DS.Icon(symbol: category.symbol, income: category.income)
+    }
+    private static func ruled(_ category: YubaiCore.Category) -> String? {
+        let symbol = category.symbol == "gift" ? DS.Icon(symbol: "gift", income: category.income) : storedSymbols[category.symbol]
+        return CategoryIconRule.icon(for: category, isGlyph: { DS.Icon(rawValue: $0) != nil },
+                                     named: categoryNames[category.name]?.rawValue, symbol: symbol?.rawValue)
+    }
+    /// 编辑分类 · 图标: the 24 picks, in the canvas order (Main.dc.html iconChoices, then 产品问题 · 批次 B).
     public static let categoryChoices: [DS.Icon] = [
         .catLearning, .catFood, .catCoffee, .catTransport, .catShopping, .catHousing, .catHealth, .catBeauty, .catFun,
         .catTravel, .catFamily, .catInsurance, .catFees, .catDigital, .catDaily, .catGrocery, .catOther, .incInvestment,
+        .catPet, .catKids, .catSport, .catCar, .catClothes, .catTag,
     ]
     /// What VoiceOver says for each pick in 编辑分类 · 图标.
     public var choiceName: String {
@@ -21,6 +36,8 @@ extension DS.Icon {
         case .catFun: "游戏"; case .catTravel: "行李箱"; case .catFamily: "礼物"; case .catInsurance: "盾牌"
         case .catFees: "票据"; case .catDigital: "手机"; case .catDaily: "商店"; case .catGrocery: "菜篮"
         case .catOther: "三个点"; case .incInvestment: "走势"
+        case .catPet: "脚印"; case .catKids: "大人和孩子"; case .catSport: "跑步"; case .catCar: "汽车"
+        case .catClothes: "上衣"; case .catTag: "标签"
         default: "图标"
         }
     }
@@ -29,37 +46,13 @@ extension DS.Icon {
         public let income: Bool
         public init(name: String, income: Bool) { self.name = name; self.income = income }
     }
-    /// Every category's icon in one ledger, with no two expense categories alike unless the person chose so.
-    /// Picks made in 编辑分类 stay as chosen; then each category keeps what its name or symbol means while
-    /// no earlier category has it by meaning; the rest take the first free pick, in the order the categories were added,
-    /// so an icon does not move when the list is reordered. Income categories show no icon cell and keep
-    /// their own; the catch-all keeps its three dots.
+    /// Every category's icon in one ledger. Picks made in 编辑分类 stay as chosen; every other category shows
+    /// what its name or symbol means, and a name with no known meaning shows the tag. Two categories may look
+    /// alike when their names mean the same thing; an icon never moves when the list is reordered or grows.
     public static func categoryIcons(_ categories: [YubaiCore.Category]) -> [CategoryKey: DS.Icon] {
         var result: [CategoryKey: DS.Icon] = [:]
-        // A hand pick may repeat a meaning icon (the person saw it there); it never pushes that one off.
-        var picked = Set<DS.Icon>(), taken = Set<DS.Icon>()
         for category in categories {
-            guard let icon = category.icon.flatMap(DS.Icon.init(rawValue:)) else { continue }
-            result[CategoryKey(name: category.name, income: category.income)] = icon
-            if !category.income { picked.insert(icon) }
-        }
-        var waiting: [CategoryKey] = []
-        for category in categories {
-            let key = CategoryKey(name: category.name, income: category.income)
-            guard result[key] == nil else { continue }
-            let natural = DS.Icon(category: category.name, symbol: category.symbol, income: category.income)
-            if category.income || category.system || category.name == "其他支出" {
-                result[key] = natural
-            } else if natural != .catOther && !taken.contains(natural) {
-                result[key] = natural; taken.insert(natural)
-            } else {
-                waiting.append(key)
-            }
-        }
-        for key in waiting {
-            let free = categoryChoices.first { !taken.contains($0) && !picked.contains($0) && $0 != .catOther && $0 != .incInvestment } ?? .catOther
-            result[key] = free
-            if free != .catOther { taken.insert(free) }
+            result[CategoryKey(name: category.name, income: category.income)] = DS.Icon(ledgerCategory: category)
         }
         return result
     }
@@ -93,7 +86,8 @@ extension DS.Icon {
         "car": .catTransport, "bus": .catTransport, "basket": .catGrocery, "cart": .catGrocery,
         "shoppingbag": .catShopping, "house.fill": .catHousing, "ticket": .catFun, "gamecontroller": .catFun,
         "shippingbox": .catDaily, "iphone": .catDigital, "desktopcomputer": .catDigital,
-        "banknote": .incSalary, "square.grid.2x2": .catOther,
+        // "square.grid.2x2" is the default symbol of a category added by name: it says nothing, so it is not here.
+        "banknote": .incSalary,
         // Nature fallbacks written by ManualBookkeeping.
         "arrow.down.left": .dirIncome, "arrow.up.right": .dirExpense, "arrow.uturn.backward": .refund,
         "person.2": .split, "circle.dotted": .radioOff,

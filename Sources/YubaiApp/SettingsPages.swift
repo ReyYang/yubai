@@ -1,6 +1,9 @@
 import SwiftUI
 import YubaiCore
 import YubaiDesignSystem
+#if os(iOS)
+import UserNotifications
+#endif
 
 // MARK: 固定收支
 
@@ -533,9 +536,11 @@ struct SettingsConfirm: View {
     }
 }
 
-/// 心愿与回顾: one card routing to the three existing pages.
+/// 心愿与回顾: the three pages, then when the weekly letter reminds.
 struct WishesHubView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var notificationsDenied = false
 
     var body: some View {
         let ledger = store.ledger.current
@@ -547,8 +552,18 @@ struct WishesHubView: View {
                     row(.mail, "每周来信", WishesHub.lastLetter(in: ledger).map(SettingsDisplay.monthDay) ?? "", id: "openWeekly") { store.navigation.tabRouteRequest = .weekly(nil) }
                     row(.compass, "消费观", "\(WishesHub.valueCount(in: ledger)) 条", id: "openProfile") { store.navigation.tabRouteRequest = .profile }
                 }.padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s4)
+                DSSettingsCard {
+                    DSSettingsRow(icon: nil, name: "来信提醒", accessory: .toggle(reminder), separator: false)
+                        .disabled(store.navigation.updatingWeeklyPush)
+                        .accessibilityIdentifier("weeklyLetterReminder")
+                    Button { store.navigation.settingsSheet = .weeklyTime } label: {
+                        DSSettingsRow(icon: nil, name: "时间", accessory: .link(SettingsDisplay.reviewTime(ledger.preferences.reviewTime)))
+                    }.dsPressStyle().accessibilityIdentifier("openWeeklyTime")
+                }.padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.groupGap)
             }.scrollIndicators(.hidden)
         }
+        .task { await refreshNotifications() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await refreshNotifications() } } }
         .background(DS.Color.bg.ignoresSafeArea())
         .dsEdgeSwipeBack()
         .accessibilityIdentifier("wishesHubPage")
@@ -561,6 +576,20 @@ struct WishesHubView: View {
         Button(action: action) {
             DSSettingsRow(icon: icon, name: name, accessory: .link(value), separator: !first)
         }.dsPressStyle().accessibilityIdentifier(id)
+    }
+
+    /// Off while iOS has notifications off for 余白; turning it on then asks to open Settings.
+    private var reminder: Binding<Bool> {
+        Binding(get: { !notificationsDenied && store.ledger.preferences.weeklyLetterPush }, set: { value in
+            if notificationsDenied { store.navigation.error = "通知没开"; return }
+            Task { await store.setWeeklyLetterPush(value); await refreshNotifications() }
+        })
+    }
+
+    private func refreshNotifications() async {
+        #if os(iOS)
+        notificationsDenied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+        #endif
     }
 }
 

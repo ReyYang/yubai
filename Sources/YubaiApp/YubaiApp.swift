@@ -45,7 +45,7 @@ enum TabRoute: Hashable {
     case assets, accountDetail(UUID), recoveries
     case filteredBills(categories: Set<String> = [], interval: DateInterval? = nil, entryIDs: Set<UUID>)
     case cycleBills
-    case recurring, categorySettings, aiSettings, notices, accountEdit(UUID), wishesHub
+    case recurring, categorySettings, aiSettings, accountEdit(UUID), wishesHub
 }
 
 struct TabNavigationLink<Content: View, Label: View>: View {
@@ -165,6 +165,14 @@ enum AppSheet: Identifiable {
     }
 }
 
+/// A failure raised on the lock screen is about unlocking: once unlocked it no longer applies.
+private struct UnlockClearsWarning: ViewModifier {
+    @Environment(AppStore.self) private var store
+    func body(content: Content) -> some View {
+        content.onChange(of: store.ledger.locked) { _, locked in if !locked { store.navigation.warning = nil } }
+    }
+}
+
 /// Hides the pages from VoiceOver while an overlay is up. Its own view, so opening the
 /// long-press menu or a sheet re-renders this modifier, not `RootView.body`.
 /// Touch is left to each overlay's own scrim, which lets go as soon as the overlay starts closing:
@@ -192,11 +200,19 @@ struct RootView: View {
     @Namespace private var motionNamespace
     @State private var tabPaths: [Destination: [TabRoute]] = [:]
     @State private var toastHeight = CGFloat.zero
+    /// When the locked app went to the background (monotonic, as `RetainedDraft`); an unsaved 记一笔 left
+    /// longer than `EntrySpec.draftLifetime` is dropped on return.
+    @State private var backgroundedAt: ContinuousClock.Instant?
     private var hasToast: Bool { !store.ledger.locked && !store.showsOverviewOverlay && (store.navigation.unsortedUndo != nil || store.navigation.billUndo != nil || store.navigation.toast != nil) }
     #if os(iOS)
     @State private var keyboardVisible = false
     @State private var tabBarHeight = HomeSpec.tabHeight
     private var tabBarHidden: Bool { tabPaths[store.navigation.destination]?.isEmpty == false }
+    /// The amber bar: above the undo bar on the pages, near the bottom edge on the lock screen.
+    private var warningBottomPadding: CGFloat {
+        if store.ledger.locked { return DS.Space.s20 }
+        return toastBottomPadding + (hasToast ? toastHeight : .zero)
+    }
     private var toastBottomPadding: CGFloat {
         if store.ask.request != nil { return keyboardVisible ? YubaiSpace.none : AskSpec.composerHeight }
         if keyboardVisible || tabBarHidden { return YubaiSpace.none }
@@ -238,7 +254,7 @@ struct RootView: View {
         }
         .yubaiFont(YubaiFont.body).buttonStyle(TextLinkStyle()).toggleStyle(RowToggleStyle()).foregroundStyle(YubaiColor.label).background { PaperCanvas() }
         .environment(\.yubaiZoomNamespace, motionNamespace)
-        .appErrors()
+        .appErrors(drawsBar: false)
         .modifier(AskOverlayHost())
         .overlay(alignment: .bottom) {
             if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.unsortedUndo {
@@ -303,7 +319,18 @@ struct RootView: View {
                 Task { await store.configureSync(); store.runCycleMaintenance() }
             }
             if newValue == .background && store.ledger.preferences.lockEnabled {
-                store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.entry.entrySheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.entry.retainedEntryDraft = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.ledger.locked = true
+                // The lock only covers the screen: an open 记一笔 and its draft wait underneath. A sheet that
+                // already saved or was already leaving was only animating away, so it goes now: after unlock it
+                // would come back unsavable, or reopen what the person had just closed. A cancelled draft is retained.
+                if let sheet = store.entry.entrySheet, sheet.didSave || sheet.leaving { store.entry.entrySheet = nil }
+                store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.navigation.warning = nil; store.ledger.locked = true
+                backgroundedAt = .now
+            }
+            if newValue == .active, let left = backgroundedAt {
+                backgroundedAt = nil
+                if left.duration(to: .now) >= EntrySpec.draftLifetime {
+                    store.entry.entrySheet = nil; store.entry.retainedEntryDraft = nil
+                }
             }
         }
         .task(id: phase == .active && !store.ledger.locked) {
@@ -367,8 +394,21 @@ struct RootView: View {
                 }
             }
         }
+        .modifier(UnlockClearsWarning())
         .onChange(of: store.accountBeingValued?.id) { _, id in
             if id == nil { store.overview.accountValuationTarget = nil }
+        }
+        .overlay(alignment: .bottom) {
+            // The amber bar sits where the undo bar sits, above it when both show, and above the custom sheets.
+            // On the lock screen it says why unlocking failed (the reason only, no ledger content).
+            if store.navigation.errorHosts.count <= 1, let bar = store.navigation.warning {
+                WarningBarView(bar: bar)
+                    #if os(iOS)
+                    .padding(.bottom, warningBottomPadding)
+                    #else
+                    .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
+                    #endif
+            }
         }
         .overlay { LedgerPrivacyCover() }
         .onOpenURL { url in
@@ -518,7 +558,6 @@ struct RootView: View {
         case .recurring: RecurringView()
         case .categorySettings: CategorySettingsView()
         case .aiSettings: AISettingsView()
-        case .notices: NoticeSettingsView()
         case .wishesHub: WishesHubView()
         case .accountEdit(let id): AccountEditView(accountID: id)
         case .savingRule: SavingsView()

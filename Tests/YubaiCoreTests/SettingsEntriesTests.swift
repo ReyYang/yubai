@@ -7,7 +7,7 @@ final class SettingsEntriesTests: XCTestCase {
         var input = SettingsHome.Input(
             cycleDay: 10, savingTarget: 150_000, monthlyFixed: 23_800, expenseCategoryCount: 14,
             activeAccountCount: 2, quickCaptureRecent: 3, cloudAIAvailable: false, memoryCount: 4, wishCount: 1,
-            noticeCount: 0, lockName: "面容 ID 解锁", iCloudAvailable: false,
+            lockName: "面容 ID 解锁", iCloudAvailable: false,
             appearance: "system", lastBackupAt: nil, lastImportAt: nil, storageSize: "12 MB", hideAmounts: false)
         change(&input)
         return SettingsHome.entries(input)
@@ -26,19 +26,21 @@ final class SettingsEntriesTests: XCTestCase {
     func testOrderIdsTitlesAndIcons() {
         let sections = home { $0.iCloudAvailable = true }
         XCTAssertEqual(sections.map(\.id), ["money", "ledger", "capture", "yubai", "device", "data"])
+        // 通知 moved into 心愿与回顾 (产品问题 · 批次 B6): 16 rows with iCloud, 15 without.
+        XCTAssertEqual(sections.flatMap(\.rows).count, 16)
         XCTAssertEqual(sections.map { $0.rows.map(\.id) }, [
             ["settingsCycle", "settingsSaving"],
             ["settingsRecurring", "openCategories", "settingsAccounts"],
             ["openQuickCapture"],
-            ["openIntelligencePrivacy", "openMemories", "openWishesHub", "openNoticeSettings"],
+            ["openIntelligencePrivacy", "openMemories", "openWishesHub"],
             ["settingsLock", "settingsICloud", "settingsAppearance"],
             ["openBackup", "openImportHistory", "settingsExport", "openStorage"],
         ])
         XCTAssertEqual(sections.flatMap(\.rows).map(\.title), ["周期起始日", "先攒", "固定收支", "分类", "账户", "快速记账",
-                                                             "余白的 AI", "余白记得的", "心愿与回顾", "通知", "面容 ID 解锁", "iCloud 同步", "外观",
-                                                             "备份与恢复", "导入记录", "导出账单", "存储空间"])
+                                                             "余白的 AI", "余白记得的", "心愿与回顾", "面容 ID 解锁", "iCloud 同步", "外观",
+                                                             "备份与恢复", "导入账单", "导出账单", "存储空间"])
         XCTAssertEqual(sections.flatMap(\.rows).map(\.icon), [.cycle, .saveFirst, .subscription, .categories, .account, .quickCapture,
-                                                            .ai, .memory, .heart, .bell, .lock, .cloud, .appearance,
+                                                            .ai, .memory, .heart, .lock, .cloud, .appearance,
                                                             .backup, .imports, .export, .storage])
         XCTAssertEqual(sections.flatMap(\.rows).filter { $0.tint == .brand }.map(\.id),
                        ["settingsCycle", "settingsSaving", "openQuickCapture"])
@@ -55,7 +57,6 @@ final class SettingsEntriesTests: XCTestCase {
         XCTAssertEqual(value("openIntelligencePrivacy", in: sections), "未开")
         XCTAssertEqual(value("openMemories", in: sections), "4 条")
         XCTAssertEqual(value("openWishesHub", in: sections), "1 件心愿")
-        XCTAssertEqual(value("openNoticeSettings", in: sections), "0 项")
         XCTAssertEqual(value("settingsAppearance", in: sections), "跟随系统")
         XCTAssertEqual(value("openBackup", in: sections), "未备份")
         XCTAssertEqual(value("openImportHistory", in: sections), "")
@@ -70,7 +71,7 @@ final class SettingsEntriesTests: XCTestCase {
             "settingsCycle": .sheet(.cycle), "settingsSaving": .sheet(.saving),
             "settingsRecurring": .route(.recurring), "openCategories": .route(.categories), "settingsAccounts": .route(.accounts),
             "openQuickCapture": .route(.quickCapture), "openIntelligencePrivacy": .route(.aiSettings), "openMemories": .route(.memories),
-            "openWishesHub": .route(.wishesHub), "openNoticeSettings": .route(.notices), "settingsAppearance": .sheet(.appearance),
+            "openWishesHub": .route(.wishesHub), "settingsAppearance": .sheet(.appearance),
             "openBackup": .route(.backup), "openImportHistory": .route(.importHistory), "settingsExport": .sheet(.export),
             "openStorage": .route(.storage),
         ])
@@ -120,7 +121,7 @@ final class SettingsEntriesTests: XCTestCase {
         let sections = home {
             $0.lastBackupAt = date("2026-11-03"); $0.lastImportAt = date("2026-10-21")
             $0.cycleDay = CycleStart.lastDay; $0.appearance = "dark"; $0.cloudAIAvailable = true
-            $0.noticeCount = 1; $0.lockName = "触控 ID 解锁"
+            $0.lockName = "触控 ID 解锁"
         }
         XCTAssertEqual(value("openBackup", in: sections), "11.03")
         XCTAssertEqual(value("openImportHistory", in: sections), "10.21")
@@ -128,7 +129,6 @@ final class SettingsEntriesTests: XCTestCase {
         XCTAssertEqual(value("settingsAppearance", in: sections), "深色")
         XCTAssertEqual(value("settingsAppearance", in: home { $0.appearance = "light" }), "浅色")
         XCTAssertEqual(value("openIntelligencePrivacy", in: sections), "DeepSeek")
-        XCTAssertEqual(value("openNoticeSettings", in: sections), "1 项")
         XCTAssertEqual(row("settingsLock", in: sections)?.title, "触控 ID 解锁")
     }
 

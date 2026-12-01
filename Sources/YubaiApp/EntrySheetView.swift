@@ -310,7 +310,7 @@ private extension View {
 }
 
 /// Spec-Motion 没分类按记下 / 金额 0 按记下: the row says where the problem is.
-private struct EntryShake: ViewModifier {
+struct EntryShake: ViewModifier {
     let trigger: Int
     @Environment(\.dsReduceMotion) private var reduced
 
@@ -1480,8 +1480,8 @@ struct EntryCategoryPanelView: View {
 }
 
 extension YubaiCore.Category {
-    /// This category's icon in the open ledger (no two alike), else what its name or symbol means.
+    /// This category's icon in the open ledger: its pick, else what its name or symbol means, else the tag.
     var entryIcon: DS.Icon {
-        CategoryIcons.current[DS.Icon.CategoryKey(name: name, income: income)] ?? DS.Icon(category: name, symbol: symbol, income: income, icon: icon)
+        CategoryIcons.current[DS.Icon.CategoryKey(name: name, income: income)] ?? DS.Icon(ledgerCategory: self)
     }
 }

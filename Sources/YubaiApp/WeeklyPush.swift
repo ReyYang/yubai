@@ -47,31 +47,6 @@ import YubaiDesignSystem
     }
 }
 
-struct WeeklyLetterReminder: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var denied = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: YubaiSpace.space8) {
-            Toggle("每周来信提醒", isOn: Binding(get: { store.ledger.preferences.weeklyLetterPush }, set: { value in
-                Task { await store.setWeeklyLetterPush(value); await refresh() }
-            })).tint(YubaiColor.toggleOn).disabled(store.navigation.updatingWeeklyPush).frame(minHeight: YubaiSize.rowSingle)
-            if denied {
-                HStack(spacing: YubaiSpace.space8) {
-                    Text("通知没开").yubaiFont(YubaiFont.caption)
-                    Spacer()
-                    SystemSettingsButton(title: "去打开", pane: .notifications)
-                }.foregroundStyle(YubaiColor.amberInk)
-            }
-        }.task { await refresh() }
-            .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await refresh() } } }
-    }
-    private func refresh() async {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        denied = settings.authorizationStatus == .denied
-    }
-}
-
 /// Butler notifications were removed (owner 2026-11-26). Clears anything an older
 /// build already scheduled or delivered, plus the reservation keys it kept.
 struct ButlerNoticeCleanupTask: ViewModifier {

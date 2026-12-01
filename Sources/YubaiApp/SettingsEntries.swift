@@ -69,7 +69,6 @@ extension SettingsAction.Route {
         case .aiSettings: .aiSettings
         case .memories: .memories
         case .wishesHub: .wishesHub
-        case .notices: .notices
         case .backup: .backup
         case .importHistory: .importHistory
         case .storage: .storage

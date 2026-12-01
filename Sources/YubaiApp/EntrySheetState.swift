@@ -711,8 +711,7 @@ struct EntryCategoryState: Equatable {
                 saved = store.update("记一笔", apply)
                 if saved {
                     if !isPrefilled { store.entry.retainedEntryDraft = nil }
-                    store.entry.lastEntryType = draft.tab
-                    store.entry.lastEntryAccountID = draft.accountID
+                    store.entry.rememberLastEntry(type: draft.tab, accountID: draft.accountID)
                 }
             } else {
                 try apply(&fixtureLedger)
@@ -741,8 +740,7 @@ struct EntryCategoryState: Equatable {
             saved = store.update("借出", apply)
             if saved {
                 if !isPrefilled { store.entry.retainedEntryDraft = nil }
-                store.entry.lastEntryType = draft.tab
-                store.entry.lastEntryAccountID = accountID
+                store.entry.rememberLastEntry(type: draft.tab, accountID: accountID)
             }
         } else {
             do { try apply(&fixtureLedger); saved = true }
