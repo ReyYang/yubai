@@ -141,6 +141,8 @@ private struct BillCardContent: View {
                      impact: effect, metadata: labels, note: entry.note, income: entry.nature.inflow,
                      route: route, recovery: status.map {
                          AnyView(BillRecoveryCard(status: $0, accounts: ledger.accounts, hidden: hide, receive: receive))
+                     }, balance: status.map { _ in
+                         AnyView(BalanceAfterLine(lines: BalanceAfterEntry.lines(for: entry, in: ledger), hidden: hide))
                      }, canRecategorize: entry.canRecategorize, menuInitiallyOpen: menuInitiallyOpen,
                      close: close, edit: edit, recategorize: recategorize, duplicate: duplicate, delete: delete)
     }
@@ -208,6 +210,7 @@ private struct BillMenuCard: View {
     let income: Bool
     let route: (DSFloatingCard.Route, DSFloatingCard.Route)?
     let recovery: AnyView?
+    let balance: AnyView?
     let canRecategorize: Bool
     let menuInitiallyOpen: Bool
     let close: () -> Void
@@ -222,7 +225,7 @@ private struct BillMenuCard: View {
                        showsMenu: menu, onMore: { menu.toggle() }, onDone: close, onEdit: edit,
                        onRecategorize: recategorize, onDuplicate: duplicate, onDelete: delete,
                        amountColor: income ? DS.Color.accentInk : DS.Color.ink, effectValue: impact.value,
-                       effectTail: impact.tail, effectWarning: impact.warning, route: route, recovery: recovery,
+                       effectTail: impact.tail, effectWarning: impact.warning, route: route, recovery: recovery, balance: balance,
                        recategorizationEnabled: canRecategorize)
             .onAppear { menu = menuInitiallyOpen }
             .accessibilityElement(children: .contain)
