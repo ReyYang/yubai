@@ -247,5 +247,103 @@ final class BillEditingStoreTests: XCTestCase {
         XCTAssertTrue(store.update("删除", recordUndo: false) { try EntryRecovery.delete(lunch.id, from: &$0, now: self.now) })
         XCTAssertNil(store.navigation.billMenu)
     }
+
+    func testEnteringBackgroundDismissesDeleteBarAndToasts() throws {
+        var book = book()
+        let lunch = Entry(date: now, amount: 1_200, accountID: book.bank.id, title: "午饭", category: "吃饭")
+        book.ledger.entries = [lunch]
+        let store = try store(book.ledger)
+
+        XCTAssertTrue(store.deleteBill(lunch))
+        let billUndoTask = store.navigation.billUndoExpiry
+        let saveTask = Task<Void, Never> { _ = try? await Task.sleep(for: .seconds(60)) }
+        store.navigation.toast = "已记 1 笔"
+        store.entry.pendingSaveToast = "已保存"
+        store.entry.saveToastTask = saveTask
+        let questionID = UUID()
+        store.navigation.unsortedUndo = UnsortedUndoNotice(
+            questionID: questionID,
+            groupIDs: ["group-1"],
+            label: "已整理 1 笔",
+            recovery: UnsortedGroupsUndo(before: book.ledger, after: book.ledger, entryIDs: [lunch.id])
+        )
+        store.navigation.unsortedUndoRestoration = UnsortedUndoRestoration(questionID: questionID, groupIDs: ["group-1"])
+
+        XCTAssertNotNil(store.navigation.billUndo)
+        XCTAssertNotNil(billUndoTask)
+
+        store.dismissToastsOnBackground()
+
+        XCTAssertNil(store.navigation.toast)
+        XCTAssertNil(store.navigation.billUndo)
+        XCTAssertNil(store.navigation.billUndoExpiry)
+        XCTAssertTrue(billUndoTask?.isCancelled == true)
+        XCTAssertNil(store.navigation.unsortedUndo)
+        XCTAssertNil(store.navigation.unsortedUndoRestoration)
+        XCTAssertNil(store.entry.pendingSaveToast)
+        XCTAssertNil(store.entry.saveToastTask)
+        XCTAssertTrue(saveTask.isCancelled)
+    }
+
+    func testHomeAndOverviewCachesStayConsistentAndInvalidateOnMutation() throws {
+        var book = book()
+        let seedNow = Dates.now
+        let lunch = Entry(date: seedNow, amount: 1_200, accountID: book.bank.id, title: "午饭", category: "吃饭")
+        let bus = Entry(date: seedNow, amount: 400, accountID: book.bank.id, title: "公交", category: "交通")
+        book.ledger.entries = [lunch, bus]
+        let store = try store(book.ledger)
+        let beforeNow = store.ledger.financialNow
+
+        XCTAssertEqual(store.ledger.homeBudgets, HomeBudgets(in: store.ledger.current, now: beforeNow))
+        XCTAssertEqual(store.ledger.homeDailySpending,
+                       DailySpending(in: store.ledger.current, period: Finance.spendableBreakdown(store.ledger.current, now: beforeNow)))
+        XCTAssertEqual(store.ledger.billsAwaitingRecovery, store.ledger.current.billsAwaitingRecovery(now: beforeNow))
+        XCTAssertEqual(store.ledger.homeBillList(filter: nil, fixture: nil),
+                       HomeBillList(ledger: store.ledger.current, now: beforeNow, filter: nil))
+        XCTAssertEqual(store.ledger.homeBillList(filter: HomeBillFilter(category: "吃饭"), fixture: nil),
+                       HomeBillList(ledger: store.ledger.current, now: beforeNow, filter: HomeBillFilter(category: "吃饭")))
+        XCTAssertEqual(store.ledger.homeBillList(filter: nil, fixture: nil).count, 2)
+        XCTAssertEqual(store.ledger.homeBillList(filter: HomeBillFilter(category: "吃饭"), fixture: nil).count, 1)
+        XCTAssertEqual(store.ledger.overviewAssets, OverviewAnalytics.assets(in: store.ledger.current, now: beforeNow))
+        XCTAssertEqual(store.ledger.overviewReview(selection: .current),
+                       OverviewAnalytics.review(in: store.ledger.current, selection: .current, now: beforeNow))
+        XCTAssertEqual(store.ledger.overviewReview(selection: .previous),
+                       OverviewAnalytics.review(in: store.ledger.current, selection: .previous, now: beforeNow))
+        for category in store.ledger.current.categories {
+            XCTAssertEqual(
+                store.ledger.categoriesByKey[LedgerState.CategoryLookupKey(name: category.name, income: category.income)],
+                category
+            )
+        }
+
+        var split = Entry(date: beforeNow, amount: 2_500, accountID: book.bank.id, title: "打车AA", category: "交通")
+        split.pendingRecovery = .split
+        split.personalExpense = 1_000
+        let customCategory = YubaiCore.Category("测试分类", "fork.knife")
+        XCTAssertTrue(store.update("补记一笔", recordUndo: false) { ledger in
+            ledger.entries.append(split)
+            ledger.categories.append(customCategory)
+        })
+
+        let afterNow = store.ledger.financialNow
+        XCTAssertTrue(store.ledger.billsAwaitingRecovery.contains(split.id))
+        XCTAssertEqual(store.ledger.billsAwaitingRecovery, store.ledger.current.billsAwaitingRecovery(now: afterNow))
+        XCTAssertEqual(store.ledger.homeBudgets, HomeBudgets(in: store.ledger.current, now: afterNow))
+        XCTAssertEqual(store.ledger.homeDailySpending,
+                       DailySpending(in: store.ledger.current, period: Finance.spendableBreakdown(store.ledger.current, now: afterNow)))
+        XCTAssertEqual(store.ledger.homeBillList(filter: nil, fixture: nil).count, 3)
+        XCTAssertEqual(store.ledger.homeBillList(filter: nil, fixture: nil),
+                       HomeBillList(ledger: store.ledger.current, now: afterNow, filter: nil))
+        XCTAssertEqual(store.ledger.homeBillList(filter: HomeBillFilter(category: "交通"), fixture: nil).count, 2)
+        XCTAssertEqual(store.ledger.homeBillList(filter: HomeBillFilter(category: "交通"), fixture: nil),
+                       HomeBillList(ledger: store.ledger.current, now: afterNow, filter: HomeBillFilter(category: "交通")))
+        XCTAssertEqual(store.ledger.categoriesByKey[LedgerState.CategoryLookupKey(name: "测试分类", income: false)],
+                       customCategory)
+        XCTAssertEqual(store.ledger.overviewAssets, OverviewAnalytics.assets(in: store.ledger.current, now: afterNow))
+        XCTAssertEqual(store.ledger.overviewReview(selection: .current),
+                       OverviewAnalytics.review(in: store.ledger.current, selection: .current, now: afterNow))
+        XCTAssertEqual(store.ledger.overviewReview(selection: .previous),
+                       OverviewAnalytics.review(in: store.ledger.current, selection: .previous, now: afterNow))
+    }
 }
 #endif
