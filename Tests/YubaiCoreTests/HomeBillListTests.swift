@@ -225,8 +225,13 @@ final class HomeBillListTests: XCTestCase {
         let window = DateInterval(start: at("2026-11-25 00:00:00"), end: at("2026-12-01 00:00:00"))
         XCTAssertEqual(searchable.searchBills("库", now: now, scope: HomeBillFilter(interval: window, categories: ["购物"])).map(\.title), [])
         XCTAssertEqual(searchable.searchBills("库", now: now, scope: HomeBillFilter(categories: ["购物"])).map(\.title), ["优衣库"])
-        // A preset without a category set (a single category, a date range) does not narrow search.
+        // Every drill-down narrows to what it shows: a date range, a 还能花 row's own bills.
+        // A lone single category is ignored inside search.
         XCTAssertEqual(searchable.searchBills("麦", now: now, scope: HomeBillFilter(interval: window, category: "交通")).map(\.title), ["麦当劳"])
+        let book = searchable
+        let didi = book.entries.first { $0.title == "滴滴" }!.id
+        XCTAssertEqual(book.searchBills("麦", now: now, scope: HomeBillFilter(entryIDs: [didi])).map(\.title), [])
+        XCTAssertEqual(book.searchBills("滴", now: now, scope: HomeBillFilter(entryIDs: [didi])).map(\.title), ["滴滴"])
     }
 
     // MARK: Day line
@@ -280,9 +285,10 @@ final class HomeBillListTests: XCTestCase {
         XCTAssertEqual(book.searchBills("咖啡", now: later, scope: HomeBillFilter(interval: november, category: "交通", categories: ["餐饮"])).map(\.title),
                        ["月中咖啡", "月初咖啡"])
         XCTAssertEqual(book.searchBills("咖啡", now: later, scope: HomeBillFilter(categories: ["餐饮"], entryIDs: [first.id])).map(\.title), ["月初咖啡"])
-        // Without a category set nothing narrows, even ids that match nothing.
-        XCTAssertEqual(book.searchBills("咖啡", now: later, scope: HomeBillFilter(interval: november, entryIDs: [])).map(\.title),
-                       ["下月咖啡", "月中咖啡", "月初咖啡"])
+        // Without a category set the ids and dates still narrow (a 还能花 row's bills).
+        XCTAssertEqual(book.searchBills("咖啡", now: later, scope: HomeBillFilter(interval: november, entryIDs: [])).map(\.title), [])
+        XCTAssertEqual(book.searchBills("咖啡", now: later, scope: HomeBillFilter(interval: november, entryIDs: [first.id, next.id])).map(\.title),
+                       ["月初咖啡"])
     }
 
     func testSplitWithOnlyParticipantAmountsSettlesWhenTheRefundArrives() {

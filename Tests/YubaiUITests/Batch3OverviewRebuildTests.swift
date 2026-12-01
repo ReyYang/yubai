@@ -31,8 +31,10 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
     private func openFirstBill() {
         let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "overviewBill_")).firstMatch
         tapControl(first, in: app)
-        XCTAssertTrue(element("billFloatingCard").waitForExistence(timeout: 5))
-        tap("closeBill")
+        // A bill opens straight into editing.
+        let amount = element("entryKeypadAmount")
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        dismissEntrySheet(in: app)
     }
 
     func testReviewPeriodsCustomCalendarAndQuickRanges() {
@@ -117,6 +119,20 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
         label("overviewAccountBalance", contains: "32,056.40")
         label("overviewAccountReconciled", contains: "11.23")
         label("toastMessage", contains: "已记调整 −¥123.60")
+    }
+
+    /// A receipt never outlives a trip to background: leaving the app dismisses it immediately, so coming back it is already gone.
+    func testToastDoesNotSurviveTripToBackground() {
+        launch(["-YubaiAccountFixture", "view"])
+        tap("reconcileAccount")
+        keys("32056.40")
+        tap("reconcileApply")
+        let toast = element("toastMessage")
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1.5)
+        app.activate()
+        XCTAssertTrue(waitForDisappearance(toast, timeout: 2), "the toast survived entering background")
     }
 
     func testInvestmentValuationLeavesSpendableUnchanged() {

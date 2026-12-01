@@ -68,7 +68,7 @@ public struct DSAmberTile: View {
                 Spacer(minLength: 0)
                 Text("已用 \(budget.usedText)").dsText(DS.Font.tCaption)
             }.foregroundStyle(DS.Color.warnInk)
-            Text(budget.displayRemaining).dsText(DS.Font.nTile).foregroundStyle(DS.Color.ink)
+            Text(budget.displayRemaining).dsText(DS.Font.nTile).foregroundStyle(budget.overspent ? DS.Color.warnInk : DS.Color.ink)
                 .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
             Text("/ \(budget.total)").dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
             DSProgress(fraction: budget.usedFraction, warning: true, amber: true,
