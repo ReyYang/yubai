@@ -114,9 +114,6 @@ struct QuickCaptureSettingsView: View {
             .accessibilityElement(children: .combine)
             .accessibilityHint("打开快捷指令添加余白的动作")
             .accessibilityIdentifier(id)
-        #else
-        // The Mac has no 记一笔 actions to add: a plain row with its count.
-        entranceRow(icon, name, count: count, first: first).accessibilityElement(children: .combine).accessibilityIdentifier(id)
         #endif
     }
 

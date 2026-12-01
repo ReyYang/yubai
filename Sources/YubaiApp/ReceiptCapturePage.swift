@@ -41,7 +41,6 @@ struct ReceiptCapturePage: View {
     @State private var preparing = false
     @State private var failure: String?
     @State private var photoPicker = false
-    @State private var filePicker = false
     @State private var photo: PhotosPickerItem?
     @State private var camera = false
     @State private var editingCategory: ReceiptCategorySelection?
@@ -59,26 +58,12 @@ struct ReceiptCapturePage: View {
         Group {
             if let target = editingCategory { categoryPicker(target) }
             else { captureOrReview }
-        }.paperBackground().amountPrivacy(store.ledger.preferences.hideAmounts).navigationTitle("拍小票").yubaiNavigation()
+        }.paperBackground().navigationTitle("拍小票").yubaiNavigation()
             .accessibilityIdentifier("receiptCapturePage")
             #if os(iOS)
             .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(YubaiSize.sheet792), .large])
             #endif
             .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images)
-            .fileImporter(isPresented: $filePicker, allowedContentTypes: [.image]) { result in
-                Task { @MainActor in
-                    do {
-                        let url = try result.get()
-                        let bytes = try await Task.detached(priority: .userInitiated) {
-                            let access = url.startAccessingSecurityScopedResource()
-                            defer { if access { url.stopAccessingSecurityScopedResource() } }
-                            guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= 50 * 1024 * 1024 else { throw YubaiError.invalid("图片请小于 50 MB。") }
-                            return try Data(contentsOf: url)
-                        }.value
-                        start(bytes)
-                    } catch { if (error as NSError).code != NSUserCancelledError { failure = error.localizedDescription } }
-                }
-            }
             .onChange(of: photo) { _, value in
                 guard let value, allowed else { return }
                 request?.cancel()
@@ -104,8 +89,6 @@ struct ReceiptCapturePage: View {
         #if os(iOS)
         if camera { ReceiptCamera { data in camera = false; if let data { start(data) } } }
         else { reviewPage }
-        #else
-        reviewPage
         #endif
     }
     private var reviewPage: some View {
@@ -126,7 +109,7 @@ struct ReceiptCapturePage: View {
 
     private var review: some View {
         VStack(alignment: .leading, spacing: YubaiSpace.gapGroup) {
-            Text("认出 \(lines.count.formatted()) 笔，共 " + (store.ledger.preferences.hideAmounts ? "••••" : AmountLabel.text(total)) + "。")
+            Text("认出 \(lines.count.formatted()) 笔，共 " + AmountLabel.text(total) + "。")
                 .yubaiFont(YubaiFont.lead).accessibilityIdentifier("receiptSummary")
             Text(shop + " · " + ImportStatementText.range(lines.map { $0.draft.date }))
                 .yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
@@ -137,7 +120,7 @@ struct ReceiptCapturePage: View {
                 categoryButton(id: -1, title: shop, income: lines.first?.draft.nature.categoryIncome ?? false, hint: shopHint)
             }
             if let availableAfter {
-                ResultBar(label: "记下后还能花", value: ResultBar.change(store.ledger.funds.available, availableAfter, hide: store.ledger.preferences.hideAmounts),
+                ResultBar(label: "记下后还能花", value: ResultBar.change(store.ledger.funds.available, availableAfter),
                           amber: availableAfter < 0, identifier: "receiptAvailableAfter")
             }
         }
@@ -156,7 +139,7 @@ struct ReceiptCapturePage: View {
                 let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: YubaiSpace.space4)) : AnyLayout(HStackLayout(spacing: YubaiSpace.space8))
                 layout {
                     Text(line.draft.title).yubaiFont(YubaiFont.row).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    AmountLabel(cents: line.draft.amount, hide: store.ledger.preferences.hideAmounts, sign: line.draft.nature.inflow ? .inflow : .outflow)
+                    AmountLabel(cents: line.draft.amount, sign: line.draft.nature.inflow ? .inflow : .outflow)
                 }
                 categoryButton(id: line.id, title: line.draft.title, income: line.draft.nature.categoryIncome, hint: line.hint)
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -192,8 +175,6 @@ struct ReceiptCapturePage: View {
         if UIImagePickerController.isSourceTypeAvailable(.camera), Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") != nil {
             camera = true
         } else { photoPicker = true }
-        #else
-        filePicker = true
         #endif
     }
     private func start(_ data: Data) {

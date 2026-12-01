@@ -8,7 +8,7 @@ final class SettingsEntriesTests: XCTestCase {
             cycleDay: 10, savingTarget: 150_000, monthlyFixed: 23_800, expenseCategoryCount: 14,
             activeAccountCount: 2, quickCaptureRecent: 3, cloudAIAvailable: false, memoryCount: 4, wishCount: 1,
             lockName: "面容 ID 解锁", iCloudAvailable: false,
-            appearance: "system", lastBackupAt: nil, lastImportAt: nil, storageSize: "12 MB", hideAmounts: false)
+            appearance: "system", lastBackupAt: nil, lastImportAt: nil, storageSize: "12 MB")
         change(&input)
         return SettingsHome.entries(input)
     }
@@ -91,15 +91,7 @@ final class SettingsEntriesTests: XCTestCase {
         let sections = home { $0.monthlyFixed = -2_000; $0.savingTarget = -150_000 }
         XCTAssertEqual(value("settingsRecurring", in: sections), "每月 −20.00")
         XCTAssertEqual(value("settingsSaving", in: sections), "−1,500.00")
-        XCTAssertEqual(SettingsFormat.money(-2_000, hidden: false), "\u{2212}20.00")
-    }
-
-    func testHiddenAmountsMaskEveryAmount() {
-        let sections = home { $0.hideAmounts = true }
-        XCTAssertEqual(value("settingsSaving", in: sections), "••••")
-        XCTAssertEqual(value("settingsRecurring", in: sections), "每月 ••••")
-        // Counts are not amounts.
-        XCTAssertEqual(value("settingsAccounts", in: sections), "2 个")
+        XCTAssertEqual(SettingsFormat.money(-2_000), "\u{2212}20.00")
     }
 
     func testEmptyLedgerAndUnknownValues() {

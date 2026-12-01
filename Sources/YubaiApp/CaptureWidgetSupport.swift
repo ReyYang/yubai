@@ -21,8 +21,8 @@ enum CaptureSnapshotBridge {
         publishQueue.async {
             // App Group lookup can itself synchronously wait on system I/O.
             guard let file else { return }
-            // 设备锁或隐藏金额时连用途快照也移除，扩展只能显示入口。
-            if ledger.preferences.lockEnabled || ledger.preferences.hideAmounts {
+            // 设备锁时连用途快照也移除，扩展只能显示入口。
+            if ledger.preferences.lockEnabled {
                 try? FileManager.default.removeItem(at: file)
             } else {
                 do {

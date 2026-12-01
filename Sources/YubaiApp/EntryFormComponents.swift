@@ -52,8 +52,6 @@ private struct EntryDiscardGuard: ViewModifier {
             }
             #if os(iOS)
             .background { DismissAttempt(dirty: dirty) { confirming = true }.frame(width: YubaiSpace.none, height: YubaiSpace.none) }
-            #elseif os(macOS)
-            .onExitCommand { if dirty { confirming = true } else { dismiss() } }
             #endif
             .sheet(isPresented: $confirming) {
                 ConfirmationSheet(title: amount == 0 ? "放弃修改？" : "已经填了 \(Money.text(amount, currency: false)) 元") {
@@ -120,7 +118,7 @@ private struct RootTabScroll: ViewModifier {
     #if os(iOS)
     @State private var position = ScrollPosition(edge: .top)
     #endif
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
         #if os(iOS)
         content.scrollPosition($position).onChange(of: store.navigation.rootScrollRequest[tab]) { _, _ in
             withAnimation(DSMotion.animation(.scroll, reduceMotion: reduceMotion)) { position.scrollTo(edge: .top) }

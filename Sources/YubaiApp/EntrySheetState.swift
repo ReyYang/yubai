@@ -238,7 +238,6 @@ struct EntryCategoryState: Equatable {
     var now: Date { fixtureNow ?? Dates.now }
     var hasReceipt: Bool { draft.screenshot != nil }
     var hidesKeypad: Bool { drawer == .purpose }
-    var hidesAmounts: Bool { store?.ledger.preferences.hideAmounts == true }
     var canRepeat: Bool {
         guard editingID == nil, draft.lendTo == nil else { return false }
         return draft.originalNature == nil && (draft.type == .income || draft.type == .expense ||
@@ -792,7 +791,7 @@ struct EntryLendEffect: Equatable, Sendable {
     }
 
     /// Canvas Q-Lend: 还能花 a → b, the canvas's numbers only.
-    func text(hidesAmounts: Bool) -> String {
-        hidesAmounts ? "还能花 ••••" : "还能花 " + Money.text(before, currency: false) + " → " + Money.text(after, currency: false)
+    var text: String {
+        "还能花 " + Money.text(before, currency: false) + " → " + Money.text(after, currency: false)
     }
 }

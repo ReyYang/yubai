@@ -16,11 +16,7 @@ import YubaiDesignSystem
     nonisolated static func rememberFolder(_ folder: URL, for ledgerID: UUID) throws {
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
-        #if os(macOS)
-        let options: URL.BookmarkCreationOptions = .withSecurityScope
-        #else
         let options: URL.BookmarkCreationOptions = .minimalBookmark
-        #endif
         let bookmark = try folder.bookmarkData(options: options, includingResourceValuesForKeys: nil, relativeTo: nil)
         UserDefaults.standard.set(bookmark, forKey: Self.key(ledgerID))
     }
@@ -51,13 +47,8 @@ import YubaiDesignSystem
 
     nonisolated private static func write(_ ledger: Ledger, bookmark: Data, at date: Date) throws -> Data? {
         var stale = false
-        #if os(macOS)
-        let resolving: URL.BookmarkResolutionOptions = [.withSecurityScope, .withoutUI]
-        let creating: URL.BookmarkCreationOptions = .withSecurityScope
-        #else
         let resolving: URL.BookmarkResolutionOptions = .withoutUI
         let creating: URL.BookmarkCreationOptions = .minimalBookmark
-        #endif
         let folder = try URL(resolvingBookmarkData: bookmark, options: resolving, relativeTo: nil, bookmarkDataIsStale: &stale)
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }

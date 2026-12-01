@@ -17,7 +17,7 @@ struct ReserveView: View {
             return true
         }
         ZStack {
-            ReservePage(total: funds.fixedSavingsTotal, lines: lines, hidden: store.ledger.preferences.hideAmounts,
+            ReservePage(total: funds.fixedSavingsTotal, lines: lines,
                         canTake: funds.fixedSavingsTotal > 0, canPut: funds.available > 0,
                         back: { dismiss() }, move: { moving = $0 })
                 .accessibilityHidden(moving != nil)
@@ -46,7 +46,6 @@ private struct ReservePage: View {
     @Environment(\.dsReduceMotion) private var reduceMotion
     let total: Int64
     let lines: [ReserveLine]
-    let hidden: Bool
     let canTake: Bool
     let canPut: Bool
     let back: () -> Void
@@ -57,12 +56,12 @@ private struct ReservePage: View {
             navigation
             ScrollView {
                 VStack(alignment: .leading, spacing: .zero) {
-                    Text(HomeDisplay.money(total, hidden: hidden))
+                    Text(Money.text(total, currency: false))
                         .dsText(DS.Font.nHero, maxScale: HomeSpec.heroMaxScale).foregroundStyle(DS.Color.ink)
                         .lineLimit(1).minimumScaleFactor(HomeSpec.heroMinimumScale)
                         .contentTransition(reduceMotion ? .identity : .numericText())
                         .animation(DSMotion.animation(.number, reduceMotion: reduceMotion), value: total)
-                        .accessibilityLabel("存着，" + (hidden ? "金额已隐藏" : HomeDisplay.money(total, hidden: false)))
+                        .accessibilityLabel("存着，" + (Money.text(total, currency: false)))
                         .accessibilityIdentifier("reserveTotal")
                     HStack(spacing: DS.Space.s12) {
                         button("拿来花", enabled: canTake, identifier: "reserveTake") { move(.take) }
@@ -108,7 +107,7 @@ private struct ReservePage: View {
             LazyVStack(spacing: .zero) {
                 ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                     if index > 0 { DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16) }
-                    ReserveLineRow(line: line, hidden: hidden).accessibilityIdentifier("reserveLine_\(index)")
+                    ReserveLineRow(line: line).accessibilityIdentifier("reserveLine_\(index)")
                 }
             }.dsSurface(DS.Color.raised, radius: DS.Radius.m)
         }
@@ -118,7 +117,6 @@ private struct ReservePage: View {
 struct ReserveLineRow: View {
     @Environment(\.dynamicTypeSize) private var textSize
     let line: ReserveLine
-    let hidden: Bool
 
     private var title: String {
         if !line.title.isEmpty, line.paybackID == nil { return line.title }
@@ -145,13 +143,13 @@ struct ReserveLineRow: View {
                     .accessibilityIdentifier("truncatableName")
                 Text(date).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
             }.dsFillWidth()
-            Text(HomeDisplay.signed(line.amount, hidden: hidden)).dsText(HomeSpec.factAmount)
+            Text(HomeDisplay.signed(line.amount)).dsText(HomeSpec.factAmount)
                 .foregroundStyle(line.amount > 0 ? DS.Color.accentInk : DS.Color.ink)
                 .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 .frame(maxWidth: stacked ? .infinity : nil, alignment: .leading)
         }.padding(.horizontal, DS.Space.s16).padding(.vertical, HomeSpec.formulaCardVertical)
             .frame(minHeight: HomeSpec.factRow)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(date + "，" + title + "，" + (hidden ? "金额已隐藏" : HomeDisplay.signed(line.amount, hidden: false)))
+            .accessibilityLabel(date + "，" + title + "，" + (HomeDisplay.signed(line.amount)))
     }
 }

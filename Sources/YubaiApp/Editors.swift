@@ -14,7 +14,7 @@ struct AccountsView: View {
             if !hand.isEmpty { accountGroup(hand, heading: nil) }
             if !other.isEmpty { accountGroup(other, heading: "不算在手上的") }
             actions(hasHand: !hand.isEmpty)
-        }.amountPrivacy(store.ledger.preferences.hideAmounts).accessibilityIdentifier("accountsPage")
+        }.accessibilityIdentifier("accountsPage")
             .navigationTitle("手上的钱").yubaiNavigation().manualSheetHeader("手上的钱", cancelTitle: "关闭", showsAction: false)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -29,7 +29,7 @@ struct AccountsView: View {
         let count = hand.count < names.count ? names[hand.count] : String(hand.count)
         return VStack(alignment: .leading, spacing: YubaiSpace.space4) {
             Text(count + "个账户一共").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
-            AmountLabel(cents: hand.reduce(Int64(0)) { $0 + store.ledger.balance($1) }, hide: store.ledger.preferences.hideAmounts, role: .display)
+            AmountLabel(cents: hand.reduce(Int64(0)) { $0 + store.ledger.balance($1) }, role: .display)
         }.padding(.horizontal, YubaiSpace.space4).accessibilityElement(children: .combine).accessibilityIdentifier("accountsTotal")
     }
     private func accountGroup(_ accounts: [Account], heading: String?) -> some View {
@@ -50,7 +50,7 @@ struct AccountsView: View {
             .foregroundStyle(YubaiColor.labelSecondary).accessibilityHidden(true)
     }
     private func accountRow(_ a: Account) -> some View {
-        let balance = AmountLabel(cents: store.ledger.balance(a), hide: store.ledger.preferences.hideAmounts, role: .amount).fixedSize(horizontal: false, vertical: true)
+        let balance = AmountLabel(cents: store.ledger.balance(a), role: .amount).fixedSize(horizontal: false, vertical: true)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: YubaiSpace.gapGroup) { accountName(a); Spacer(minLength: YubaiSpace.space8); balance }
             VStack(alignment: .leading, spacing: YubaiSpace.space8) { accountName(a); balance }
@@ -89,7 +89,7 @@ struct AccountsView: View {
     func accountDetail(_ a: Account) -> some View {
         Page {
             Text(a.name).yubaiFont(YubaiFont.cardTitle).fixedSize(horizontal: false, vertical: true)
-            AmountLabel(cents: store.ledger.balance(a), hide: store.ledger.preferences.hideAmounts, role: .display)
+            AmountLabel(cents: store.ledger.balance(a), role: .display)
             Card(style: .list) {
                 VStack(spacing: YubaiSpace.none) {
                     EntryFormRow(title: "类型") { Text(a.kind.label) }
@@ -97,7 +97,7 @@ struct AccountsView: View {
                     EntryFormRow(title: "上次对账") { Text(Dates.monthDay(a.anchorDate) + " " + a.anchorDate.formatted(.dateTime.hour().minute().locale(Locale(identifier: "zh_CN")))).fixedSize() }
                     if a.creditLimit > 0 {
                         EntryFormDivider()
-                        EntryFormRow(title: "信用额度") { AmountLabel(cents: a.creditLimit, hide: store.ledger.preferences.hideAmounts) }
+                        EntryFormRow(title: "信用额度") { AmountLabel(cents: a.creditLimit) }
                     }
                     if !a.note.isEmpty { EntryFormDivider(); Text(a.note).frame(minHeight: YubaiSize.rowSingle) }
                 }
@@ -105,7 +105,7 @@ struct AccountsView: View {
             Button("对一下余额") { store.openAccountValuation(a.kind == .investment ? .invest(a.id) : .reconcile(a.id)) }.buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("reconcileAccount")
             VStack(alignment: .leading, spacing: YubaiSpace.gapHeading) {
                 SectionHeading(title: "关联记录").padding(.horizontal, YubaiSpace.insetCard)
-                CardRows(store.ledger.accountEntries(a.id)) { e in EntryLink(entry: e, hideAmount: store.ledger.preferences.hideAmounts, editable: true) }
+                CardRows(store.ledger.accountEntries(a.id)) { e in EntryLink(entry: e, editable: true) }
             }
             Button(a.archived ? "取消归档" : "归档账户") {
                 store.update(a.archived ? "取消归档" : "归档账户") { ledger in

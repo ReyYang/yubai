@@ -2,8 +2,6 @@
 import SwiftUI
 #if os(iOS)
 import UIKit
-#elseif os(macOS)
-import AppKit
 #endif
 
 public enum DS {
@@ -653,14 +651,9 @@ public enum DS {
             let hex = isDark ? (high?.dark ?? dark) : (high?.light ?? light)
             return UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: isDark ? darkAlpha : lightAlpha)
         }))
-        #elseif os(macOS)
-        return SwiftUI.Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
-            let match = appearance.bestMatch(from: [.darkAqua, .aqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua])
-            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
-            let high = match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua ? contrast : nil
-            let hex = isDark ? (high?.dark ?? dark) : (high?.light ?? light)
-            return NSColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: isDark ? darkAlpha : lightAlpha)
-        }))
+        #else
+        // iPhone only. Plain light color so `swift test` can still build the design system on a Mac host.
+        return SwiftUI.Color(red: Double((light >> 16) & 255) / 255, green: Double((light >> 8) & 255) / 255, blue: Double(light & 255) / 255, opacity: Double(lightAlpha))
         #endif
     }
 }

@@ -1,8 +1,6 @@
 import SwiftUI
 #if os(iOS)
 import UIKit
-#elseif os(macOS)
-import AppKit
 #endif
 
 public enum YubaiColor {
@@ -65,18 +63,15 @@ public enum YubaiColor {
     static let swipeDelete = adaptive(0x9e3f2c, 0xb85440) // legacy: no DS v4 token
 
     public static func adaptive(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
-        #if os(macOS)
-        return Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let hex = isDark ? dark : light
-            return NSColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: isDark ? darkAlpha : lightAlpha)
-        }))
-        #elseif os(iOS)
+        #if os(iOS)
         return Color(uiColor: UIColor(dynamicProvider: { traits in
             let isDark = traits.userInterfaceStyle == .dark
             let hex = isDark ? dark : light
             return UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: isDark ? darkAlpha : lightAlpha)
         }))
+        #else
+        // iPhone only. Plain light color so `swift test` can still build the design system on a Mac host.
+        return Color(red: Double((light >> 16) & 255) / 255, green: Double((light >> 8) & 255) / 255, blue: Double(light & 255) / 255, opacity: Double(lightAlpha))
         #endif
     }
 }

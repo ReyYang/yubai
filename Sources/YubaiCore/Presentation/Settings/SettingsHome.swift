@@ -22,12 +22,11 @@ public enum SettingsHome {
         public var lastImportAt: Date?
         /// Measured off the main thread; nil until known.
         public var storageSize: String?
-        public var hideAmounts: Bool
 
         public init(cycleDay: Int, savingTarget: Int64, monthlyFixed: Int64, expenseCategoryCount: Int,
                     activeAccountCount: Int, quickCaptureRecent: Int, cloudAIAvailable: Bool, memoryCount: Int, wishCount: Int,
                     lockName: String, iCloudAvailable: Bool, appearance: String,
-                    lastBackupAt: Date?, lastImportAt: Date?, storageSize: String?, hideAmounts: Bool) {
+                    lastBackupAt: Date?, lastImportAt: Date?, storageSize: String?) {
             self.cycleDay = cycleDay; self.savingTarget = savingTarget
             self.monthlyFixed = monthlyFixed; self.expenseCategoryCount = expenseCategoryCount
             self.activeAccountCount = activeAccountCount; self.quickCaptureRecent = quickCaptureRecent
@@ -35,7 +34,7 @@ public enum SettingsHome {
             self.lockName = lockName
             self.iCloudAvailable = iCloudAvailable; self.appearance = appearance
             self.lastBackupAt = lastBackupAt; self.lastImportAt = lastImportAt
-            self.storageSize = storageSize; self.hideAmounts = hideAmounts
+            self.storageSize = storageSize
         }
     }
 
@@ -45,7 +44,6 @@ public enum SettingsHome {
     }
 
     public static func entries(_ input: Input) -> [SettingsSection] {
-        let hidden = input.hideAmounts
         var device: [SettingsEntry] = [
             SettingsEntry(id: "settingsLock", icon: .lock, title: input.lockName, accessory: .toggle(.lock))
         ]
@@ -57,11 +55,11 @@ public enum SettingsHome {
         return [
             SettingsSection(id: "money", rows: [
                 SettingsEntry(id: "settingsCycle", icon: .cycle, title: "周期起始日", accessory: .link(SettingsFormat.cycleDay(input.cycleDay), .sheet(.cycle)), tint: .brand),
-                SettingsEntry(id: "settingsSaving", icon: .saveFirst, title: "先攒", accessory: .link(SettingsFormat.money(input.savingTarget, hidden: hidden), .sheet(.saving)), tint: .brand),
+                SettingsEntry(id: "settingsSaving", icon: .saveFirst, title: "先攒", accessory: .link(SettingsFormat.money(input.savingTarget), .sheet(.saving)), tint: .brand),
             ]),
             SettingsSection(id: "ledger", rows: [
                 SettingsEntry(id: "settingsRecurring", icon: .subscription, title: "固定收支",
-                            accessory: .link("每月 " + SettingsFormat.money(input.monthlyFixed, hidden: hidden), .route(.recurring))),
+                            accessory: .link("每月 " + SettingsFormat.money(input.monthlyFixed), .route(.recurring))),
                 SettingsEntry(id: "openCategories", icon: .categories, title: "分类", accessory: .link("\(input.expenseCategoryCount) 个", .route(.categories))),
                 SettingsEntry(id: "settingsAccounts", icon: .account, title: "账户", accessory: .link("\(input.activeAccountCount.formatted()) 个", .route(.accounts))),
             ]),

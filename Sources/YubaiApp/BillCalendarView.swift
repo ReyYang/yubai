@@ -66,7 +66,7 @@ struct BillCalendarRow: View {
         return value
     }
     private var amounts: some View {
-        AmountLabel(cents: row.amount, hide: store.ledger.preferences.hideAmounts, role: .amount,
+        AmountLabel(cents: row.amount, role: .amount,
                     sign: row.inflow ? .inflow : .outflow, ink: row.inflow ? YubaiColor.brandInk : YubaiColor.label)
     }
 }

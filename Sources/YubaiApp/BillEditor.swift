@@ -38,7 +38,7 @@ struct FixedFlowEditor: View {
             amountCard
             scheduleCard
             moreCard
-        }.amountPrivacy(store.ledger.preferences.hideAmounts)
+        }
             .entryDiscardGuard(dirty: initialized && signature != initialSignature, amount: cents ?? 0, confirming: $confirmingDiscard)
             .onAppear(perform: load)
             .onChange(of: inflow) { _, value in

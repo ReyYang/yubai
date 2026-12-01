@@ -40,9 +40,6 @@ public struct CardTextFieldRow: View {
                 .onTapGesture { fieldFocus.wrappedValue = true }
             if let error { InlineFieldError(message: error) }
         }.padding(.vertical, stacks ? YubaiSpace.space8 : YubaiSpace.none)
-            #if os(macOS)
-            .task { if autofocus { fieldFocus.wrappedValue = true } }
-            #endif
     }
     public init(title: String, text: Binding<String>, placeholder: String = "", identifier: String = "", multiline: Bool = false, numeric: Bool = false, hidesValue: Bool = false, leading: AnyView? = nil, trailing: AnyView? = nil, focus: FocusState<Bool>.Binding? = nil, autofocus: Bool = false, error: String? = nil, submit: (() -> Void)? = nil) {
         self.title = title

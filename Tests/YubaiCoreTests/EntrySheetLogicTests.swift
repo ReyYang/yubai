@@ -412,7 +412,6 @@ final class EntrySheetLogicTests: XCTestCase {
         let reserve = try XCTUnwrap(effect(input))
         XCTAssertEqual(reserve, .reserve(142_100))
         XCTAssertEqual(reserve.text, "存着还剩 1,421.00")
-        XCTAssertEqual(reserve.displayText(hidesAmount: true), "••••")
         XCTAssertFalse(reserve.warning)
 
         input.exception = nil

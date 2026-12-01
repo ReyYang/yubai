@@ -14,7 +14,7 @@ struct LedgerTabView: View {
     }
     var body: some View {
         HomeView(request: request)
-            .navigationTitle("账本").yubaiNavigation().amountPrivacy(store.ledger.preferences.hideAmounts)
+            .navigationTitle("账本").yubaiNavigation()
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             #endif

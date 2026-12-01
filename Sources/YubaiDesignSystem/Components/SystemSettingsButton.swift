@@ -1,8 +1,6 @@
 import SwiftUI
 #if os(iOS)
 import UIKit
-#elseif os(macOS)
-import AppKit
 #endif
 
 public struct SystemSettingsButton: View {
@@ -15,8 +13,6 @@ public struct SystemSettingsButton: View {
             #if os(iOS)
             let address = pane == .notifications ? UIApplication.openNotificationSettingsURLString : UIApplication.openSettingsURLString
             if let url = URL(string: address) { openURL(url) }
-            #elseif os(macOS)
-            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
             #endif
         }.frame(minHeight: YubaiSize.tapMin).accessibilityHint("打开系统设置，调整余白的权限")
     }

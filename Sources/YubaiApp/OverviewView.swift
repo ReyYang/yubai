@@ -17,7 +17,6 @@ extension Funds {
 struct SavingsView: View {
     @Environment(AppStore.self) private var store
     @State private var editing: SavingsAmountField?
-    private var hide: Bool { store.ledger.preferences.hideAmounts }
     private var fixed: Int64 { store.ledger.funds.fixedSavingsTotal }
     private var sharing: Bool { if case .share = store.ledger.current.savingRule { true } else { false } }
     private var percent: Int { if case .share(let value) = store.ledger.current.savingRule { value } else { 20 } }
@@ -35,7 +34,6 @@ struct SavingsView: View {
             if !sharing { fixedSavingsRow }
             if !directIncome.isEmpty { directSection }
         }
-            .amountPrivacy(hide)
             .navigationTitle("每月存").yubaiNavigation().accessibilityIdentifier("savingsPage")
             .sheet(item: $editing) { field in
                 SavingsAmountEditor(field: field, initial: field == .fixed ? fixed : field == .target ? fixedTarget : Int64(percent) * 100) { value in
@@ -55,14 +53,14 @@ struct SavingsView: View {
         VStack(alignment: sharing ? .center : .leading, spacing: YubaiSpace.space4) {
             Text(sharing ? "存着" : "每月存").yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
             HStack(spacing: YubaiSpace.gapGroup) {
-                AmountLabel(cents: sharing ? fixed : fixedTarget, hide: hide, role: .hero)
+                AmountLabel(cents: sharing ? fixed : fixedTarget, role: .hero)
                 Button { editing = sharing ? .fixed : .target } label: {
                     DSIconView(icon: .edit, size: YubaiFont.callout.size, color: YubaiColor.brandInk)
                         .frame(width: YubaiSize.iconButton, height: YubaiSize.iconButton).controlSurface(in: Circle()).yubaiHitTarget()
                 }.buttonStyle(PressButtonStyle()).accessibilityLabel(sharing ? "修改存着" : "修改每月存")
                     .accessibilityIdentifier(sharing ? "editFixedSavings" : "editSavingTarget")
             }
-            Text("这个月已存进 " + amount2(store.ledger.reserve.setAside, hide: hide)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk)
+            Text("这个月已存进 " + AmountLabel.text(store.ledger.reserve.setAside)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk)
         }.frame(maxWidth: .infinity, alignment: sharing ? .center : .leading)
     }
     private var fixedSavingsRow: some View {
@@ -70,7 +68,7 @@ struct SavingsView: View {
             Card(style: .list) {
                 EntryFormRow(title: "存着") {
                     HStack(spacing: YubaiSpace.space8) {
-                        AmountLabel(cents: fixed, hide: hide, role: .small, ink: YubaiColor.labelSecondary)
+                        AmountLabel(cents: fixed, role: .small, ink: YubaiColor.labelSecondary)
                         DSIconView(icon: .chevron, size: YubaiFont.meta.size, color: YubaiColor.labelSecondary)
                     }
                 }
@@ -106,8 +104,8 @@ struct SavingsView: View {
     }
     private func suggestionTitle(_ value: (average: Int64, suggestion: Int64)) -> some View {
         VStack(alignment: .leading, spacing: YubaiSpace.space2) {
-            Text("改成每月存 " + amount2(value.suggestion, hide: hide)).yubaiFont(YubaiFont.row)
-            Text("前三个月平均每月剩 " + amount2(value.average, hide: hide)).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
+            Text("改成每月存 " + AmountLabel.text(value.suggestion)).yubaiFont(YubaiFont.row)
+            Text("前三个月平均每月剩 " + AmountLabel.text(value.average)).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
         }
     }
     private func suggestionButton(_ amount: Int64) -> some View {
@@ -160,7 +158,7 @@ struct SavingsView: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private func directIncomeAmount(_ entry: Entry) -> some View {
-        AmountLabel(cents: entry.amount, hide: hide, sign: .inflow, ink: YubaiColor.brandInk)
+        AmountLabel(cents: entry.amount, sign: .inflow, ink: YubaiColor.brandInk)
     }
 
 }

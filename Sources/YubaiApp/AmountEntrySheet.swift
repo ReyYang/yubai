@@ -42,7 +42,6 @@ struct KeypadSheet<Content: View, Footer: View>: View {
 }
 
 struct AmountEntrySheet<Accessory: View>: View {
-    @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     let title: String
@@ -108,7 +107,7 @@ struct AmountEntrySheet<Accessory: View>: View {
         } label: {
             VStack(alignment: .leading, spacing: YubaiSpace.space2) {
                 Text(preset.title).yubaiFont(YubaiFont.caption)
-                Text(amount2(preset.amount, hide: store.ledger.preferences.hideAmounts)).yubaiFont(YubaiFont.amountSummary)
+                Text(AmountLabel.text(preset.amount)).yubaiFont(YubaiFont.amountSummary)
             }.foregroundStyle(on ? YubaiColor.raised : YubaiColor.label)
                 .padding(.horizontal, YubaiSpace.gapGroup).padding(.vertical, YubaiSpace.space8)
                 .frame(maxWidth: .infinity, minHeight: YubaiSize.tapMin, alignment: .leading)

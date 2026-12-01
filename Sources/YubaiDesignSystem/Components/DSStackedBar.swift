@@ -15,11 +15,9 @@ public struct DSStackedBar: View {
     public enum Kind { case drill, assets }
     public let segments: [Segment]
     public var kind: Kind = .drill
-    public var hidesAmounts = false
 
     public var body: some View {
-        let positive = hidesAmounts ? segments.map { Segment(id: $0.id, value: 1, color: DS.Color.ink3) }
-            : segments.filter { $0.value > 0 }
+        let positive = segments.filter { $0.value > 0 }
         let total = positive.reduce(0) { $0 + $1.value }
         GeometryReader { geometry in
             let width = max(0, geometry.size.width - CGFloat(max(0, positive.count - 1)) * OverviewSpec.barGap)
@@ -34,9 +32,8 @@ public struct DSStackedBar: View {
             .clipShape(kind == .drill ? AnyShape(DS.Shape.pill) : AnyShape(RoundedRectangle(cornerRadius: DS.Radius.xs, style: .continuous)))
             .accessibilityHidden(true)
     }
-    public init(segments: [Segment], kind: Kind = .drill, hidesAmounts: Bool = false) {
+    public init(segments: [Segment], kind: Kind = .drill) {
         self.segments = segments
         self.kind = kind
-        self.hidesAmounts = hidesAmounts
     }
 }

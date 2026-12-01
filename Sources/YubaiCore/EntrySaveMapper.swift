@@ -338,10 +338,6 @@ public enum EntryEffect: Equatable, Sendable {
         }
     }
 
-    public func displayText(hidesAmount: Bool) -> String {
-        hidesAmount ? "••••" : text
-    }
-
     public var warning: Bool {
         switch self {
         case .split, .reimbursement: true

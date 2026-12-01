@@ -21,7 +21,6 @@ private extension EnvironmentValues {
 }
 
 struct MoneyInputRow: View {
-    @Environment(AppStore.self) private var store
     @Environment(\.moneyInputFocus) private var inputFocus
     @Environment(\.dynamicTypeSize) private var textSize
     let title: String
@@ -35,7 +34,6 @@ struct MoneyInputRow: View {
     @State private var selected = true
     private var value: Int64 { (try? Money.parse(text, allowNegative: allowNegative)) ?? 0 }
     private var editing: Bool { inputFocus.active == identity }
-    private var hidden: Bool { store.ledger.preferences.hideAmounts && !editing }
     var body: some View {
         VStack(alignment: .leading, spacing: YubaiSpace.space8) {
             valueRow
@@ -65,11 +63,11 @@ struct MoneyInputRow: View {
     private var valueButton: some View {
         HStack(spacing: YubaiSpace.space8) {
             Button(action: activate) {
-                Text(hidden ? "••••" : "¥ " + AmountLabel.text(value)).yubaiFont(YubaiFont.amount)
+                Text("¥ " + AmountLabel.text(value)).yubaiFont(YubaiFont.amount)
                     .fixedSize(horizontal: false, vertical: true).layoutPriority(1).frame(minHeight: YubaiSize.tapMin)
                     .contentShape(Rectangle())
             }.buttonStyle(PressButtonStyle()).accessibilityIdentifier(identifier)
-                .accessibilityLabel(title.isEmpty ? "金额" : title).accessibilityValue(hidden ? "金额已隐藏" : AmountLabel.text(value))
+                .accessibilityLabel(title.isEmpty ? "金额" : title).accessibilityValue(AmountLabel.text(value))
             if let trailing { trailing }
         }
     }

@@ -19,8 +19,7 @@ struct BudgetDetailView: View {
     var body: some View {
         let period = Finance.spendableBreakdown(store.ledger.current, now: store.ledger.financialNow)
         ZStack {
-            BudgetPage(period: period, budgets: store.ledger.homeBudgets, balanceDetail: balanceDetail(for: period),
-                   hidden: store.ledger.preferences.hideAmounts, editing: editing, back: { dismiss() },
+            BudgetPage(period: period, budgets: store.ledger.homeBudgets, balanceDetail: balanceDetail(for: period), editing: editing, back: { dismiss() },
                    toggleEdit: {
                        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion)) { editOverride = !editing }
                    }, edit: { target = $0 }, move: move, openFormulaSource: openFormulaSource, openFact: openFact)
@@ -114,7 +113,6 @@ private struct BudgetPage: View {
     let period: SpendableBreakdown
     let budgets: HomeBudgets
     let balanceDetail: String
-    let hidden: Bool
     let editing: Bool
     let back: () -> Void
     let toggleEdit: () -> Void
@@ -161,7 +159,7 @@ private struct BudgetPage: View {
     }
 
     private var summary: some View {
-        let rows = budgets.ordered.sorted { $0.fraction > $1.fraction }.map { HomeDisplay.dsBudget($0, hidden: hidden) }
+        let rows = budgets.ordered.sorted { $0.fraction > $1.fraction }.map { HomeDisplay.dsBudget($0) }
         let amber = rows.filter(\.isWarning)
         let calm = rows.filter { !$0.isWarning }
         return VStack(alignment: .leading, spacing: .zero) {
@@ -170,7 +168,7 @@ private struct BudgetPage: View {
                 Text(period.headlineTitle).dsText(DS.Font.tSub)
                     .foregroundStyle(period.showsSpendableDeficit ? DS.Color.warnInk : DS.Color.ink3)
             }
-            Text(HomeDisplay.money(period.headlineAmount, hidden: hidden))
+            Text(Money.text(period.headlineAmount, currency: false))
                 .dsText(DS.Font.nHero, maxScale: HomeSpec.heroMaxScale)
                 .foregroundStyle(period.showsSpendableDeficit ? DS.Color.warnInk : DS.Color.ink)
                 .lineLimit(1).minimumScaleFactor(HomeSpec.heroMinimumScale)
@@ -208,7 +206,7 @@ private struct BudgetPage: View {
                                 tint: row.kind == .balance ? DS.Color.ink : DS.Color.ink2, strong: false)
                 }.buttonStyle(EntryTactileButtonStyle())
                     .accessibilityLabel(row.title + "，" + (sign == "−" ? "减 " : sign == "+" ? "加 " : "")
-                                        + (hidden ? "金额已隐藏" : HomeDisplay.money(abs(row.amount), hidden: false)))
+                                        + (Money.text(abs(row.amount), currency: false)))
                     .accessibilityIdentifier("formulaRow_" + row.kind.rawValue)
                 DS.Color.separator.frame(height: DS.Stroke.hairline)
             }
@@ -218,7 +216,7 @@ private struct BudgetPage: View {
             formulaLine(title, detail: nil, sign: "=", amount: period.spendableDisplayAmount,
                         tint: over ? DS.Color.warnInk : DS.Color.ink, strong: true)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(title + "，等于 " + HomeDisplay.money(period.spendableDisplayAmount, hidden: hidden))
+                .accessibilityLabel(title + "，等于 " + Money.text(period.spendableDisplayAmount, currency: false))
                 .accessibilityIdentifier("formulaRow_result")
         }.padding(.vertical, HomeSpec.formulaCardVertical).padding(.horizontal, DS.Space.s16)
             .dsSurface(DS.Color.raised, radius: DS.Radius.m)
@@ -242,7 +240,7 @@ private struct BudgetPage: View {
                 }
             }.dsFillWidth()
             Text(sign).dsText(DS.Font.tLabel).frame(width: HomeSpec.formulaSign).foregroundStyle(DS.Color.ink3)
-            Text(HomeDisplay.money(amount, hidden: hidden)).dsText(DS.Font.nSpine)
+            Text(Money.text(amount, currency: false)).dsText(DS.Font.nSpine)
                 .foregroundStyle(tint).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 .frame(minWidth: HomeSpec.formulaAmount, alignment: .trailing)
         }.padding(.vertical, DS.Space.s4).frame(minHeight: HomeSpec.formulaRow).contentShape(Rectangle())
@@ -254,10 +252,10 @@ private struct BudgetPage: View {
             Text("这个周期").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink2)
                 .padding(.horizontal, DS.Space.s4).accessibilityAddTraits(.isHeader)
             VStack(spacing: .zero) {
-                factLine("进账", amount: HomeDisplay.signed(period.income, hidden: hidden),
+                factLine("进账", amount: HomeDisplay.signed(period.income),
                          tint: period.income > 0 ? DS.Color.accentInk : DS.Color.ink, fact: .income)
                 DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16)
-                factLine("已经花了", amount: HomeDisplay.signed(-period.spent, hidden: hidden), tint: DS.Color.ink, fact: .spent)
+                factLine("已经花了", amount: HomeDisplay.signed(-period.spent), tint: DS.Color.ink, fact: .spent)
             }.dsSurface(DS.Color.raised, radius: DS.Radius.m)
         }.accessibilityElement(children: .contain).accessibilityIdentifier("formulaFacts")
     }
@@ -333,11 +331,11 @@ private struct BudgetPage: View {
             VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
                 Text(row.name).dsText(draggable ? HomeSpec.doneText : DS.Font.tLabelStrong)
                     .foregroundStyle(DS.Color.ink2).lineLimit(1)
-                Text("已花 " + HomeDisplay.money(row.spent, hidden: hidden)).dsText(DS.Font.tCaption)
+                Text("已花 " + Money.text(row.spent, currency: false)).dsText(DS.Font.tCaption)
                     .monospacedDigit().foregroundStyle(DS.Color.ink3)
             }.dsFillWidth()
             Button { edit(.init(row)) } label: {
-                Text(HomeDisplay.money(row.baseAmount, hidden: hidden))
+                Text(Money.text(row.baseAmount, currency: false))
                     .dsText(draggable ? DS.Font.nSpine : HomeSpec.billName).fontWeight(.semibold).monospacedDigit()
                     .foregroundStyle(DS.Color.ink).fixedSize()
                     .padding(.horizontal, DS.Space.s12)
@@ -345,7 +343,7 @@ private struct BudgetPage: View {
                     .dsPill(DS.Color.surface)
                     .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin).contentShape(Rectangle())
             }.buttonStyle(EntryTactileButtonStyle()).accessibilityLabel(row.name + " 预算")
-                .accessibilityValue(HomeDisplay.money(row.baseAmount, hidden: hidden))
+                .accessibilityValue(Money.text(row.baseAmount, currency: false))
                 .accessibilityIdentifier("editBudget_" + row.name)
             if draggable {
                 VStack(spacing: HomeSpec.gap6) {
@@ -374,7 +372,7 @@ enum BudgetPageDate {
     let fixture = HomeFixture.budget(.view)
     let ledger = fixture.makeLedger().ledger
     BudgetPage(period: Finance.spendableBreakdown(ledger, now: fixture.now), budgets: HomeBudgets(in: ledger, now: fixture.now),
-               balanceDetail: "招行储蓄卡 · 今天对过", hidden: false, editing: false,
+               balanceDetail: "招行储蓄卡 · 今天对过", editing: false,
                back: {}, toggleEdit: {}, edit: { _ in }, move: { _, _ in }, openFormulaSource: { _ in }, openFact: { _, _ in })
 }
 #endif

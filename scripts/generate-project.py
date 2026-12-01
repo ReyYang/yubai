@@ -27,11 +27,8 @@ refs.append(assets)
 privacy = add("privacy", 'isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>";')
 refs.append(privacy)
 privacy_build = add("privacy-build", f'isa = PBXBuildFile; fileRef = {privacy};')
-# iOS and unsandboxed macOS share the iCloud-only file; iCloud.xcconfig selects the sandbox variants.
 entitlements = add("icloud-entitlements", 'isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Yubai-iCloud.entitlements; sourceTree = "<group>";')
 refs.append(entitlements)
-for key, filename in [("mac-entitlements", "Yubai-macOS.entitlements"), ("mac-icloud-entitlements", "Yubai-macOS-iCloud.entitlements")]:
-    refs.append(add(key, f'isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = {filename}; sourceTree = "<group>";'))
 config_ref = add("icloud-config", 'isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/iCloud.xcconfig; sourceTree = "<group>";')
 signing_ref = add("signing-config", 'isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Signing.xcconfig; sourceTree = "<group>";')
 source_group = add("app-group", f'isa = PBXGroup; children = ({",".join(refs)},); path = Sources/YubaiApp; sourceTree = "<group>";')
@@ -54,16 +51,15 @@ settings = '''ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
     GENERATE_INFOPLIST_FILE = NO;
     INFOPLIST_FILE = Sources/YubaiApp/Info.plist;
     IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-    MACOSX_DEPLOYMENT_TARGET = 14.0;
     MARKETING_VERSION = 2.0.0;
     PRODUCT_BUNDLE_IDENTIFIER = app.yubai.personal;
     PRODUCT_NAME = Yubai;
-    SDKROOT = auto;
-    SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+    SDKROOT = iphoneos;
+    SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
     SUPPORTS_MACCATALYST = NO;
     SWIFT_VERSION = 5.0;
     TARGETED_DEVICE_FAMILY = "1,2";
-    LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../Frameworks");
+    LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
 '''
 configs = []
 for name in ["Debug", "Release"]:
@@ -118,9 +114,9 @@ core_test_link = add("core-test-link", f'isa = PBXBuildFile; productRef = {core_
 core_test_frameworks = add("core-test-frameworks", f'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ({core_test_link},); runOnlyForDeploymentPostprocessing = 0;')
 core_test_resources = add("core-test-resources", f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({fixtures_build},); runOnlyForDeploymentPostprocessing = 0;')
 core_test_configs = [add("core-test-config:" + name, f'''isa = XCBuildConfiguration; baseConfigurationReference = {signing_ref}; name = {name}; buildSettings = {{
-CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 26.0; MACOSX_DEPLOYMENT_TARGET = 14.0;
+CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 PRODUCT_BUNDLE_IDENTIFIER = app.yubai.personal.coretests; PRODUCT_NAME = "$(TARGET_NAME)";
-SDKROOT = auto; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx"; SWIFT_VERSION = 5.0;
+SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 5.0;
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = {quote("DEBUG" if name == "Debug" else "")};
 TARGETED_DEVICE_FAMILY = "1,2"; ONLY_ACTIVE_ARCH = YES;
 }};''') for name in ["Debug", "Release"]]

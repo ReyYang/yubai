@@ -42,9 +42,6 @@ struct ProfileView: View {
                     case .principle(let old): ProfilePrincipleEditor(original: old)
                     }
                 }.environment(store).tint(YubaiColor.brandInk).appErrors().yubaiSheetBackground()
-                    #if os(macOS)
-                    .frame(minWidth: YubaiSize.sheetMinimumWidth, minHeight: YubaiSize.sheetMinimumHeight)
-                    #endif
             }
     }
 
@@ -108,7 +105,7 @@ struct ProfileView: View {
                 VStack(alignment: .leading, spacing: YubaiSpace.space2) {
                     Text(area.title).yubaiFont(YubaiFont.row).lineLimit(1).truncationMode(.tail)
                     if stance == .restrain, let limit = area.softLimit {
-                        Text(store.ledger.preferences.hideAmounts && (limit.perPeriodAmount != nil || limit.perMonthAmount != nil) ? "••••" : limit.text).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
+                        Text(limit.text).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
                     }
                     if showsNote(area, stance: stance) {
                         Text(area.note).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary).multilineTextAlignment(.leading)
@@ -159,7 +156,7 @@ struct ProfileView: View {
     }
     private func principleRow(_ text: String) -> some View {
         Button { sheet = .principle(text) } label: {
-            Text(store.ledger.preferences.hideAmounts ? "••••" : text).yubaiFont(YubaiFont.row).multilineTextAlignment(.leading)
+            Text(text).yubaiFont(YubaiFont.row).multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, minHeight: YubaiSize.rowDouble, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("profilePrinciple_" + text)
             .contextMenu {
@@ -247,7 +244,7 @@ private struct ProfileAreaEditor: View {
                 } label: {
                     Group {
                         if monthly.isEmpty { Text("—").yubaiFont(YubaiFont.amountSmall) }
-                        else { AmountLabel(cents: (try? Money.parse(monthly)) ?? 0, hide: store.ledger.preferences.hideAmounts, role: .small) }
+                        else { AmountLabel(cents: (try? Money.parse(monthly)) ?? 0, role: .small) }
                     }.yubaiHitTarget()
                 }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("profileMonthlyLimit")
                 if !monthly.isEmpty {
@@ -340,7 +337,7 @@ struct ProfileProposalCard: View {
     let secondaryTitle: String
     let secondary: () -> Void
     var body: some View {
-        ProposalCard(title: store.ledger.preferences.hideAmounts ? "余白的建议" : change.reason, lines: store.ledger.preferences.hideAmounts ? [] : change.preview(in: store.ledger.current, showPreviousValues: true),
-                     primaryTitle: "改好这 \(change.items.count) 项", secondaryTitle: secondaryTitle, canConfirm: !store.ledger.preferences.hideAmounts, confirm: confirm, cancel: secondary)
+        ProposalCard(title: change.reason, lines: change.preview(in: store.ledger.current, showPreviousValues: true),
+                     primaryTitle: "改好这 \(change.items.count) 项", secondaryTitle: secondaryTitle, confirm: confirm, cancel: secondary)
     }
 }

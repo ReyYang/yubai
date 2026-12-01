@@ -26,7 +26,7 @@ public enum BillSpeech {
 
     /// Reads an amount exactly as a row shows it: 「−42.00」 → 「支出 42 元」, 「+1,850.50」 → 「收入 1850.50 元」,
     /// no sign → 转账. Rows whose sign is relative (an account's own in / out) speak that same sign.
-    /// Nil when the amount is hidden (「••••」) or not a money text.
+    /// Nil when the text is not a money text.
     public static func amount(displayed text: String) -> String? {
         var body = Substring(text.trimmingCharacters(in: .whitespaces))
         let direction: Direction

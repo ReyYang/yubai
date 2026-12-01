@@ -359,25 +359,24 @@ struct SavingAmountSheet: View {
         let takeHome = SettingsSummary.takeHome(in: store.ledger.current, now: store.ledger.financialNow)
         let current = SettingsSummary.savingTarget(in: store.ledger.current, now: store.ledger.financialNow)
         let amount = keypad.amount ?? 0
-        let hidden = store.ledger.preferences.hideAmounts
         let values = (SettingsSummary.savingChips(takeHome: takeHome) + [current]).reduce(into: [Int64]()) { if $1 > 0 && !$0.contains($1) { $0.append($1) } }
         SettingsSheetFrame(title: "每月先攒", identifier: "savingSheet") { close in
             KeypadSheetLayout(cta: "完成", enabled: keypad.amount != nil, onKey: press, action: {
                 let value = keypad.amount ?? 0
                 if store.update("先攒", entryMotion: false, showToast: false, { $0.savingRule = .fixed(value) }) { close() }
             }) {
-                SettingsAmountBox(label: "每月先攒", value: text(hidden: hidden)) {
+                SettingsAmountBox(label: "每月先攒", value: text()) {
                     if takeHome > 0 {
                         DSSplitBar(share: Double(amount) / Double(takeHome)).padding(.top, SettingsSpec.chipsTop)
                         HStack {
                             Text("先攒 " + OverviewDisplay.share(amount, of: takeHome))
                             Spacer(minLength: DS.Space.s8)
-                            Text("留给花 " + SettingsDisplay.cny(takeHome - amount, hidden: hidden))
+                            Text("留给花 " + SettingsDisplay.cny(takeHome - amount))
                         }.dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
                             .padding(.top, SettingsSpec.labelsTop)
                     }
                 }
-                SettingsChips(chips: values.map { .init(id: "\($0)", title: SettingsDisplay.cny($0, hidden: hidden), selected: $0 == amount) }) { id in
+                SettingsChips(chips: values.map { .init(id: "\($0)", title: SettingsDisplay.cny($0), selected: $0 == amount) }) { id in
                     keypad = EntryKeypad(amount: Int64(id) ?? 0); replace = true
                 }.padding(.top, SettingsSpec.chipsTop)
             }
@@ -389,8 +388,8 @@ struct SavingAmountSheet: View {
         }
     }
 
-    private func text(hidden: Bool) -> String {
-        SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText, hidden: hidden)
+    private func text() -> String {
+        SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText)
     }
 
     private func press(_ key: String) {
@@ -553,7 +552,6 @@ struct SubscriptionAddSheet: View {
     var body: some View {
         @Bindable var navigation = store.navigation
         let draft = store.navigation.subscriptionDraft
-        let hidden = store.ledger.preferences.hideAmounts
         let canSave = !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && (keypad.amount ?? 0) > 0
         SettingsSheetFrame(title: "添加订阅", identifier: "subscriptionAddSheet") { close in
             VStack(spacing: .zero) {
@@ -569,7 +567,7 @@ struct SubscriptionAddSheet: View {
                     .padding(.horizontal, SettingsSpec.nameFieldInset).frame(minHeight: SettingsSpec.row)
                     .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).strokeBorder(DS.Color.separator, lineWidth: DS.Stroke.hairline) }
-                    SettingsAmountBox(label: draft.yearly ? "每年" : "每月", value: SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText, hidden: hidden))
+                    SettingsAmountBox(label: draft.yearly ? "每年" : "每月", value: SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText))
                         .padding(.top, SettingsSpec.balanceTop)
                         .onTapGesture { nameFocused = false }
                     SettingsChips(chips: [.init(id: "day", title: "每月 \(draft.day) 日", selected: !draft.yearly),
@@ -889,7 +887,6 @@ struct AccountAddSheet: View {
     }
 
     var body: some View {
-        let hidden = store.ledger.preferences.hideAmounts
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         SettingsSheetFrame(title: "添加账户", identifier: "accountAddSheet") { close in
             VStack(spacing: .zero) {
@@ -913,7 +910,7 @@ struct AccountAddSheet: View {
                         .padding(.top, SettingsSpec.chipsTop)
                     VStack(alignment: .leading, spacing: OverviewSpec.headingGap) {
                         Text(type.balanceLabel).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
-                        Text(SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText, hidden: hidden))
+                        Text(SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText))
                             .dsText(DS.Font.nSpineLg).foregroundStyle(DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                             .accessibilityIdentifier("accountBalance")
                     }
@@ -1019,13 +1016,12 @@ struct CreditLimitSheet: View {
     @State private var loaded = false
 
     var body: some View {
-        let hidden = store.ledger.preferences.hideAmounts
         SettingsSheetFrame(title: "额度", identifier: "creditLimitSheet") { close in
             KeypadSheetLayout(cta: "完成", enabled: keypad.amount != nil, onKey: press, action: {
                 let value = keypad.amount ?? 0
                 if store.update("额度", entryMotion: false, showToast: false, { try Accounts.update(accountID, .init(creditLimit: value), in: &$0, now: store.ledger.financialNow) }) { close() }
             }) {
-                SettingsAmountBox(label: "额度", value: SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText, hidden: hidden))
+                SettingsAmountBox(label: "额度", value: SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText))
             }
         }
         .onAppear { if !loaded { loaded = true; keypad = EntryKeypad(amount: store.ledger.accounts.first { $0.id == accountID }?.creditLimit ?? 0) } }

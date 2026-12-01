@@ -9,11 +9,11 @@ task_fail() {
 
 task_platform="${1:-ios}"
 if (( $# > 1 )); then
-  task_fail '用法：scripts/testflight.sh [ios|mac|all]（默认 ios）。'
+  task_fail '用法：scripts/testflight.sh [ios]（默认 ios）。'
 fi
 case "$task_platform" in
-  ios|mac|all) ;;
-  *) task_fail '用法：scripts/testflight.sh [ios|mac|all]（默认 ios）。' ;;
+  ios) ;;
+  *) task_fail '用法：scripts/testflight.sh [ios]（默认 ios）。' ;;
 esac
 
 task_root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -63,7 +63,7 @@ task_run="$task_root/build/testflight/$task_build"
 mkdir -p "$task_root/build/testflight"
 # Reserve the minute atomically: never reuse an archive/build number in this checkout.
 if ! mkdir "$task_run"; then
-  task_fail "无法创建 $task_run；若本分钟已运行过，请等下一个 UTC 分钟再试，保留旧归档和日志。两端一起上传请使用 all。"
+  task_fail "无法创建 $task_run；若本分钟已运行过，请等下一个 UTC 分钟再试，保留旧归档和日志。"
 fi
 task_finish() {
   local task_status=$?
@@ -93,10 +93,6 @@ task_upload() {
   local task_directory="$task_run/$task_name"
   local task_archive="$task_directory/Yubai.xcarchive"
   local task_archive_args=("CURRENT_PROJECT_VERSION=$task_build")
-  if [[ "$task_name" == mac ]]; then
-    # Mac App Store / TestFlight requires sandbox, regardless of local defaults.
-    task_archive_args+=(YUBAI_MAC_SANDBOX=YES)
-  fi
   mkdir -p "$task_directory"
   printf '\n正在归档 %s…\n' "$task_name"
   xcodebuild -project "$task_source/Yubai.xcodeproj" -scheme Yubai \
@@ -112,10 +108,5 @@ task_upload() {
 
 case "$task_platform" in
   ios) task_upload ios 'generic/platform=iOS' ;;
-  mac) task_upload mac 'generic/platform=macOS' ;;
-  all)
-    task_upload ios 'generic/platform=iOS'
-    task_upload mac 'generic/platform=macOS'
-    ;;
 esac
 printf '\n上传命令已完成。请到 App Store Connect → 余白 → TestFlight 等待审核，再把构建加入自己的内部测试组。\n'

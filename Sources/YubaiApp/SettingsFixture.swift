@@ -86,7 +86,6 @@ enum SettingsFixture: Equatable {
         var ledger = Ledger()
         ledger.updatedAt = now
         ledger.preferences.onboardingComplete = true
-        ledger.preferences.hideAmounts = ProcessInfo.processInfo.environment["YUBAI_GALLERY_HIDE_AMOUNTS"] == "1"
         let bank = Account(name: "招行储蓄", balance: 3_218_000, at: Self.date("2026-11-20"))
         let alipay = Account(name: "支付宝", kind: .cash, balance: 2_499_960, at: Self.date("2026-11-20"))
         let wechat = Account(name: "微信零钱", kind: .cash, balance: 124_040, at: Self.date("2026-11-20"))

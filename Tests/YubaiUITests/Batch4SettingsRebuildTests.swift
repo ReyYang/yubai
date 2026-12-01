@@ -9,7 +9,6 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
     private func launch(_ fixture: [String], dark: Bool = false) {
         app.launchArguments = fixture + ["-YubaiTheme", dark ? "dark" : "light", "-YubaiLogSettingsRenderCounts",
                                          "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
-        app.launchEnvironment["YUBAI_GALLERY_HIDE_AMOUNTS"] = "0"
         XCTAssertTrue(launchApp(app))
     }
 

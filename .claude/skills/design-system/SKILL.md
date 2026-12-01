@@ -102,8 +102,7 @@ DSButton(_ title: String, kind: DSButton.Kind = .primary, enabled: Bool = true,
          action: @escaping () -> Void) // .primary / .secondary / .text
 DSAlertCard(title: String, detail: String = "", value: String = "", tone: DSAlertCard.Tone = .warning,
             subtitle: String? = nil, onTap: () -> Void = {}) // .warning / .positive
-DSDonut(slices: [DSDonut.Slice], identifierPrefix: String = "overviewCategory_", showsShares: Bool = true,
-        hidesAmounts: Bool = false, onSelect: (String) -> Void = { _ in })
+DSDonut(slices: [DSDonut.Slice], identifierPrefix: String = "overviewCategory_", onSelect: (String) -> Void = { _ in })
 DSSubCalendar(days: [DSSubCalendar.Day], leadingEmptyDays: Int = 0, onSelect: (Int) -> Void = { _ in })
 DSSwitch(title: String, isOn: Binding<Bool>, showsTitle: Bool = true)
 ```
@@ -145,7 +144,7 @@ DSSwitch(title: String, isOn: Binding<Bool>, showsTitle: Bool = true)
 | `.layout` | smooth | 面板进出、步骤切换、列表插删、搜索态 |
 | `.scroll` | smooth | 替用户滚动：回到顶部、跳到最新一条 |
 | `.progress` | smooth | 进度条、余额线描线 |
-| `.stateChange` | standard | 原地换状态：标签页内容、选中颜色、提示行、高亮洗白、隐藏金额、键的可用态 |
+| `.stateChange` | standard | 原地换状态：标签页内容、选中颜色、提示行、高亮洗白、键的可用态 |
 | `.number` | standard | numericText，仅变化的位 |
 | `.barGrow` | standard | 日线柱长出，staggerDelay 0.012 |
 | `.rowEnter` | smooth | offsetY 8，staggerDelay 0.04，首次出现 |

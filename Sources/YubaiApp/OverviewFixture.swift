@@ -60,7 +60,6 @@ enum OverviewFixture {
     private func baseLedger() -> Ledger {
         var ledger = Ledger()
         ledger.preferences.onboardingComplete = true
-        ledger.preferences.hideAmounts = ProcessInfo.processInfo.environment["YUBAI_GALLERY_HIDE_AMOUNTS"] == "1"
         ledger.updatedAt = now
         return ledger
     }

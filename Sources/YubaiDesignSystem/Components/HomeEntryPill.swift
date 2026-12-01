@@ -27,13 +27,6 @@ public struct HomeEntryPill: View {
                 // tabs use the system viewer, whose gesture owns a long press.
                 HomeEntryPillControl(title: title, pressed: $pressed, action: action, quick: quick)
             }
-            #else
-            .gesture(LongPressGesture(minimumDuration: 0.4).exclusively(before: TapGesture()).onEnded { result in
-                switch result { case .first: quick(); case .second: action() }
-            })
-            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-            .accessibilityLabel(title).accessibilityIdentifier("addEntry")
-            .accessibilityAction(.default, action).accessibilityAction(named: "常用", quick)
             #endif
             .dynamicTypeSize(...YubaiFont.floatingChromeCeiling)
     }

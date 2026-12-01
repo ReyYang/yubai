@@ -60,10 +60,10 @@ final class BillEditingStoreTests: XCTestCase {
         XCTAssertTrue(store.update("先攒", entryMotion: false, showToast: false) { $0.savingRule = .fixed(100_000) })
         XCTAssertEqual(store.ledger.undoLabel, "先攒")
         // This write is not undoable; 撤销 afterwards must not roll it back with the saving.
-        XCTAssertTrue(store.update("隐藏金额", recordUndo: false, entryMotion: false, showToast: false) { $0.preferences.hideAmounts = true })
+        XCTAssertTrue(store.update("外观", recordUndo: false, entryMotion: false, showToast: false) { $0.preferences.appearance = "dark" })
         XCTAssertNil(store.ledger.undoLabel)
         store.undo()
-        XCTAssertTrue(store.ledger.current.preferences.hideAmounts)
+        XCTAssertEqual(store.ledger.current.preferences.appearance, "dark")
         XCTAssertEqual(store.ledger.current.savingRule, .fixed(100_000))
     }
 

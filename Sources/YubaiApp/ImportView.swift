@@ -6,8 +6,6 @@ import YubaiCore
 import YubaiDesignSystem
 #if os(iOS)
 import UIKit
-#elseif os(macOS)
-import AppKit
 #endif
 
 struct ReceiptCandidate: Sendable {
@@ -81,8 +79,6 @@ struct ImportView: View {
     @State private var data: Data?
     #if os(iOS)
     @State private var screenshotImage: UIImage?
-    #elseif os(macOS)
-    @State private var screenshotImage: NSImage?
     #endif
     @State private var tableData: Data?
     @State private var filename = ""
@@ -131,10 +127,10 @@ struct ImportView: View {
             if let result { resultView(result) }
             else if let preview { previewView(preview) }
             else { intake }
-            if let localError { InlineNote(text: store.ledger.preferences.hideAmounts ? "这份账单还没读好" : localError, style: .attention).padding(YubaiSpace.insetPage).textSelection(.enabled) }
+            if let localError { InlineNote(text: localError, style: .attention).padding(YubaiSpace.insetPage).textSelection(.enabled) }
         }
         .yubaiFont(YubaiFont.body).foregroundStyle(YubaiColor.label).paperBackground()
-        .amountPrivacy(store.ledger.preferences.hideAmounts).navigationTitle(resultTitle).yubaiNavigation()
+        .navigationTitle(resultTitle).yubaiNavigation()
         .accessibilityIdentifier("importPage")
         // The page owns every action: previewActions (跳过这份 / 导入 N 笔) and
         // ImportResultPage (整批撤销). The header keeps only title and dismiss.
@@ -374,7 +370,7 @@ struct ImportView: View {
     private func total(_ title: String, entries: [Entry]) -> some View {
         HStack(spacing: YubaiSpace.space8) {
             Text("\(title) \(entries.count) 笔").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelMuted)
-            AmountLabel(cents: entries.reduce(0) { $0 + $1.amount }, hide: store.ledger.preferences.hideAmounts, role: .small, sign: .none)
+            AmountLabel(cents: entries.reduce(0) { $0 + $1.amount }, role: .small, sign: .none)
         }.accessibilityElement(children: .combine).accessibilityIdentifier("importTotal_" + title)
     }
     private var accountPicker: some View {
@@ -385,14 +381,9 @@ struct ImportView: View {
     }
     private var screenshotOriginal: some View {
         Page {
-            if store.ledger.preferences.hideAmounts { Text("金额已隐藏") }
-            else {
-                #if os(iOS)
-                if let image = screenshotImage { Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("账单原图") }
-                #elseif os(macOS)
-                if let image = screenshotImage { Image(nsImage: image).resizable().scaledToFit().accessibilityLabel("账单原图") }
-                #endif
-            }
+            #if os(iOS)
+            if let image = screenshotImage { Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("账单原图") }
+            #endif
         }.navigationTitle("原图").yubaiNavigation().manualSheetHeader("原图", cancelTitle: "关闭", showsAction: false)
     }
     private func unknownCategories(_ p: ImportPreview) -> [String] {
@@ -504,7 +495,7 @@ struct ImportView: View {
                 Text(row.entry?.title ?? "第 \(row.line) 行").yubaiFont(YubaiFont.row).lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 Text(rowSubtitle(row)).yubaiFont(YubaiFont.meta).foregroundStyle(needsDecision(row) ? YubaiColor.amberInk : YubaiColor.labelSecondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if let entry = row.entry { AmountLabel(cents: entry.amount, hide: store.ledger.preferences.hideAmounts, sign: entry.nature.inflow ? .inflow : .none) }
+            if let entry = row.entry { AmountLabel(cents: entry.amount, sign: entry.nature.inflow ? .inflow : .none) }
             if screenshot, row.entry != nil {
                 Button { editingScreenshotRow = row } label: { DSIconView(icon: .chevron, size: YubaiFont.meta.size).frame(width: YubaiSize.tapMin, height: YubaiSize.tapMin) }
                     .buttonStyle(PressButtonStyle()).accessibilityLabel("核对这一笔").accessibilityIdentifier("editScreenshotRow_" + String(row.line))
@@ -512,7 +503,6 @@ struct ImportView: View {
         }.opacity(row.status == .duplicate ? 0.6 : 1).padding(.vertical, YubaiSpace.space4)
     }
     private func rowSubtitle(_ row: ImportRow) -> String {
-        if store.ledger.preferences.hideAmounts && [.invalid, .conflict].contains(row.status) { return "这一行需要核对" }
         guard let entry = row.entry else { return row.message }
         let detail: String
         switch row.status {
@@ -530,7 +520,7 @@ struct ImportView: View {
                 HStack(spacing: YubaiSpace.gapGroup) {
                     Text("选了 \(p.selectedEntries.count.formatted()) 笔").yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
                     Spacer()
-                    AmountLabel(cents: p.selectedEntries.filter { !$0.nature.inflow }.reduce(0) { $0 + $1.amount }, hide: store.ledger.preferences.hideAmounts, sign: .outflow)
+                    AmountLabel(cents: p.selectedEntries.filter { !$0.nature.inflow }.reduce(0) { $0 + $1.amount }, sign: .outflow)
                 }.padding(.horizontal, YubaiSpace.insetCard)
             }
             layout {
@@ -642,8 +632,6 @@ struct ImportView: View {
         confirmedNewCategories = item.confirmedNewCategories
         #if os(iOS)
         screenshotImage = item.screenshot ? item.original.flatMap { UIImage(data: $0) } : nil
-        #elseif os(macOS)
-        screenshotImage = item.screenshot ? item.original.flatMap { NSImage(data: $0) } : nil
         #endif
         screenshot = item.screenshot; screenshotConfirmed = item.screenshotConfirmed; filter = "全部"; preview = prepared
         refreshPreview()
@@ -731,7 +719,6 @@ struct ImportView: View {
 }
 
 private struct ImportScreenshotEntryEditor: View {
-    @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State var entry: Entry
     let save: (Entry) -> Void
@@ -739,7 +726,7 @@ private struct ImportScreenshotEntryEditor: View {
         Form {
             Section {
                 CardTextFieldRow(title: "用途", text: $entry.title, identifier: "screenshotPurpose", autofocus: true)
-                AmountLabel(cents: entry.amount, hide: store.ledger.preferences.hideAmounts)
+                AmountLabel(cents: entry.amount)
                 EntryDateRow(date: $entry.date, showsTime: true)
                 Picker("收支", selection: $entry.nature) { Text("支出").tag(Nature.expense); Text("收入").tag(Nature.income) }
                 CategoryPickerField(income: entry.nature.categoryIncome,

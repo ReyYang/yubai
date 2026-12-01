@@ -29,12 +29,12 @@ public struct ButlerSuggestion: Codable, Equatable, Identifiable, Sendable {
     public let memoryIDs: [UUID]
     public let createdAt: Date
     public var answeredAt: Date?
-    public func text(_ pieces: [ButlerTextPiece], hidden: Bool = false) -> String {
+    public func text(_ pieces: [ButlerTextPiece]) -> String {
         pieces.map { piece in
             switch piece {
-            case .text(let value): return HomeButler.privacyText(value, hidden: hidden)
+            case .text(let value): return value
             case .count: return String(count)
-            case .sum: return hidden ? "••••" : Money.text(sumCents, currency: false)
+            case .sum: return Money.text(sumCents, currency: false)
             }
         }.joined()
     }

@@ -13,15 +13,14 @@ struct RecoveriesView: View {
     var body: some View {
         let now = store.ledger.financialNow
         let pending = store.ledger.pendingRecoveries
-        let hidden = store.ledger.preferences.hideAmounts
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "待收回")
             ScrollView {
                 VStack(alignment: .leading, spacing: .zero) {
-                    Text(OverviewDisplay.money(pending.total, hidden: hidden)).dsText(DS.Font.nHero)
+                    Text(OverviewDisplay.money(pending.total)).dsText(DS.Font.nHero)
                         .foregroundStyle(DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                         .contentTransition(reduced ? .identity : .numericText())
-                        .accessibilityLabel(hidden ? "金额已隐藏" : OverviewDisplay.money(pending.total, hidden: false))
+                        .accessibilityLabel(OverviewDisplay.money(pending.total))
                         .accessibilityIdentifier("recoveriesTotal")
                     Text("\(pending.items.count.formatted()) 笔").dsText(DS.Font.tSub).monospacedDigit()
                         .foregroundStyle(DS.Color.ink3).padding(.top, DS.Space.s4)
@@ -32,7 +31,7 @@ struct RecoveriesView: View {
                             .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                             .accessibilityIdentifier("recoveriesEmpty")
                     } else {
-                        list(pending.items, now: now, hidden: hidden).padding(.top, OverviewSpec.recoveryListTop)
+                        list(pending.items, now: now).padding(.top, OverviewSpec.recoveryListTop)
                     }
                 }
                 .padding(.top, OverviewSpec.drillTop)
@@ -53,11 +52,11 @@ struct RecoveriesView: View {
         }
     }
 
-    private func list(_ items: [PendingRecoveries.Item], now: Date, hidden: Bool) -> some View {
+    private func list(_ items: [PendingRecoveries.Item], now: Date) -> some View {
         VStack(spacing: .zero) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let text = RecoveryText(item)
-                let amount = Text(OverviewDisplay.money(item.outstanding, hidden: hidden)).dsText(DS.Font.tLabelStrong)
+                let amount = Text(OverviewDisplay.money(item.outstanding)).dsText(DS.Font.tLabelStrong)
                     .monospacedDigit().foregroundStyle(DS.Color.ink)
                     .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
                     .contentTransition(reduced ? .identity : .numericText())
@@ -87,7 +86,7 @@ struct RecoveriesView: View {
                 }
                 .dsPressStyle()
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(text.title + "，" + text.detail + "，" + (hidden ? "金额已隐藏" : Money.text(item.outstanding, currency: false) + " 元"))
+                .accessibilityLabel(text.title + "，" + text.detail + "，" + Money.text(item.outstanding, currency: false) + " 元")
                 .accessibilityIdentifier("recovery_" + text.title)
                 .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
             }
@@ -143,7 +142,6 @@ private struct RecoveryCard: View {
         .onAppear { accountID = defaultAccount?.id }
     }
 
-    private var hidden: Bool { store.ledger.preferences.hideAmounts }
     private var isLoan: Bool { if case .loan = item.source { true } else { false } }
     private var cashAccounts: [Account] { store.ledger.current.visibleAccounts.filter { ($0.kind == .cash || $0.kind == .bank) && !$0.archived } }
 
@@ -168,15 +166,14 @@ private struct RecoveryCard: View {
             Group {
                 if isLoan {
                     // Empty means the whole amount, shown as the prompt; typing replaces it.
-                    // Hidden amounts mask only what is owed; a part can still be typed.
-                    DSInlineTextField(title: HomeDisplay.money(item.outstanding, hidden: hidden), text: $amountText,
+                    DSInlineTextField(title: Money.text(item.outstanding, currency: false), text: $amountText,
                                       decimal: true, autoFocus: false, embedded: true, font: DS.Font.nHero)
                         .multilineTextAlignment(.center)
                         .accessibilityLabel("收回金额")
-                        .accessibilityValue(hidden && amountText.isEmpty ? "金额已隐藏" : Money.text(amount ?? item.outstanding, currency: false))
+                        .accessibilityValue(Money.text(amount ?? item.outstanding, currency: false))
                         .accessibilityIdentifier("recoveryAmount")
                 } else {
-                    Text(HomeDisplay.money(item.outstanding, hidden: hidden))
+                    Text(Money.text(item.outstanding, currency: false))
                         .accessibilityIdentifier("recoveryAmount")
                 }
             }
@@ -218,7 +215,7 @@ private struct RecoveryCard: View {
             ForEach(Array(waiting.enumerated()), id: \.element.id) { index, person in
                 HStack(spacing: DS.Space.s12) {
                     Text(person.participant.name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1).dsFillWidth()
-                    Text(HomeDisplay.money(person.participant.amount, hidden: hidden)).dsText(DS.Font.tBody)
+                    Text(Money.text(person.participant.amount, currency: false)).dsText(DS.Font.tBody)
                         .fontWeight(.semibold).monospacedDigit().foregroundStyle(DS.Color.ink).fixedSize()
                     Button { receive(participant: person) } label: {
                         Text("收到了").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.ink)

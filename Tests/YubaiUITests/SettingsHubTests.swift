@@ -10,7 +10,6 @@ final class SettingsHubTests: YubaiUITestCase {
     private func launch(_ fixture: String) {
         app.launchArguments = ["-YubaiSettingsFixture", fixture, "-YubaiTheme", "light",
                                "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
-        app.launchEnvironment["YUBAI_GALLERY_HIDE_AMOUNTS"] = "0"
         XCTAssertTrue(launchApp(app))
     }
 

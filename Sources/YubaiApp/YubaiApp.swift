@@ -6,8 +6,6 @@ import YubaiDesignSystem
 #if os(iOS)
 import UIKit
 import BackgroundTasks
-#elseif os(macOS)
-import AppKit
 #endif
 
 enum Destination: String, CaseIterable, Identifiable {
@@ -88,9 +86,6 @@ enum AppSheet: Identifiable {
     #if os(iOS)
     @UIApplicationDelegateAdaptor(HomeActionDelegate.self) private var homeActionDelegate
     #endif
-    #if os(macOS)
-    @NSApplicationDelegateAdaptor(LedgerTerminationDelegate.self) private var terminationDelegate
-    #endif
     @State private var store = AppStore.shared
     init() {
         #if DEBUG && targetEnvironment(simulator)
@@ -111,16 +106,6 @@ enum AppSheet: Identifiable {
     }
     var body: some Scene {
         WindowGroup { launchRoot }
-        #if os(macOS)
-        .defaultSize(width: YubaiSize.desktopIdealWidth, height: YubaiSize.desktopIdealHeight)
-        .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("记一笔") { store.present(.addEntry, from: "add") }.keyboardShortcut("n").disabled(store.ledger.locked)
-                Button("问余白") { store.openAsk() }.keyboardShortcut("k").disabled(store.ledger.locked)
-            }
-            CommandGroup(replacing: .undoRedo) { Button("撤销上一项修改") { store.undo() }.keyboardShortcut("z").disabled((store.ledger.undoLabel == nil && store.navigation.billUndo?.isLive != true) || store.ledger.locked) }
-        }
-        #endif
     }
     @ViewBuilder private var launchRoot: some View {
         #if DEBUG
@@ -159,9 +144,6 @@ enum AppSheet: Identifiable {
         // A ledger boundary discards all tab NavigationPaths and pager state together.
         RootView().id(store.navigation.navigationRevision).environment(store).tint(YubaiColor.brandInk)
             .preferredColorScheme(rootColorScheme)
-            #if os(macOS)
-            .frame(minWidth: YubaiSize.desktopMinimumWidth, minHeight: YubaiSize.contentNarrow)
-            #endif
     }
 }
 
@@ -248,9 +230,6 @@ struct RootView: View {
                     if let sheet = store.navigation.settingsSheet { SettingsSheetHost(sheet: sheet).id(sheet).environment(store) }
                 }
                 .overlay { LedgerPrivacyCover() }
-                #if os(macOS)
-                .frame(minWidth: YubaiSize.sheetMinimumWidth, idealWidth: YubaiSize.sheetIdealWidth, minHeight: YubaiSize.sheetMinimumHeight, idealHeight: YubaiSize.sheetIdealHeight)
-                #endif
         }
         .yubaiFont(YubaiFont.body).buttonStyle(TextLinkStyle()).toggleStyle(RowToggleStyle()).foregroundStyle(YubaiColor.label).background { PaperCanvas() }
         .environment(\.yubaiZoomNamespace, motionNamespace)
@@ -258,15 +237,13 @@ struct RootView: View {
         .modifier(AskOverlayHost())
         .overlay(alignment: .bottom) {
             if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.unsortedUndo {
-                Toast(text: HomeButler.privacyText(notice.label, hidden: store.ledger.preferences.hideAmounts), onUndo: { store.undoUnsorted(notice.id) }, onDismiss: {
+                Toast(text: notice.label, onUndo: { store.undoUnsorted(notice.id) }, onDismiss: {
                     if store.navigation.unsortedUndo?.id == notice.id { store.navigation.unsortedUndo = nil }
                 }, messageIdentifier: "unsortedUndoMessage", undoIdentifier: "quickSortUndo")
                     .id(notice.id)
                     .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
                     #if os(iOS)
                     .padding(.bottom, toastBottomPadding)
-                    #else
-                    .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
                     #endif
             } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.billUndo {
                 Toast(text: notice.label, onUndo: { store.undoBillDeletion(notice.id) }, onDismiss: {
@@ -276,18 +253,14 @@ struct RootView: View {
                     .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
                     #if os(iOS)
                     .padding(.bottom, toastBottomPadding)
-                    #else
-                    .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
                     #endif
                     .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
-                Toast(text: HomeButler.privacyText(toast, hidden: store.ledger.preferences.hideAmounts), onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } }, deadline: store.navigation.toastDeadline)
+                Toast(text: toast, onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } }, deadline: store.navigation.toastDeadline)
                     .id(store.navigation.toastRevision)
                     .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
                     #if os(iOS)
                     .padding(.bottom, toastBottomPadding)
-                    #else
-                    .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
                     #endif
                     .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             }
@@ -431,24 +404,7 @@ struct RootView: View {
         if !store.ledger.locked { store.navigation.sheet = url.pathExtension.lowercased() == "yubaibackup" ? .backup : .imports }
     }
     @ViewBuilder var mainContent: some View {
-        @Bindable var navigation = store.navigation
-        #if os(macOS)
-        NavigationSplitView {
-            List(Destination.allCases, selection: $navigation.destination) { d in
-                Label { Text(d.title) } icon: {
-                    DestinationGlyph(destination: d, selected: store.navigation.destination == d, size: YubaiFont.tabIcon.size)
-                }.tag(d).accessibilityIdentifier("tab_" + d.rawValue)
-            }.listStyle(.sidebar).navigationTitle("余白")
-                .navigationSplitViewColumnWidth(min: YubaiSize.sidebarMinimumWidth, ideal: YubaiSize.sidebarIdealWidth, max: YubaiSize.sidebarMaximumWidth)
-        } detail: {
-            NavigationStack(path: Binding(get: { tabPaths[store.navigation.destination] ?? [] }, set: { tabPaths[store.navigation.destination] = $0 })) {
-                tabRoot(store.navigation.destination).navigationDestination(for: TabRoute.self) { tabDestination($0) }
-            }.id(store.navigation.destination)
-        }
-        .onChange(of: store.navigation.tabRouteRequest, initial: true) { _, route in
-            if let route { openTabRoute(route) }
-        }
-        #else
+        #if os(iOS)
         let generation = store.navigation.navigationRevision
         let activeTab: Destination = store.navigation.destination == .insights ? .insights : .ledger
         ZStack {
@@ -463,6 +419,9 @@ struct RootView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in keyboardVisible = false }
+        #else
+        // iPhone only. This branch exists so `swift test` can still build the app on a Mac host.
+        Color.clear
         #endif
     }
     #if os(iOS)
@@ -584,21 +543,10 @@ struct RootView: View {
         if let id { LetterDetailView(cardID: id) } else { WeeklyReviewView() }
     }
     private func tabRoot(_ d: Destination) -> some View {
-        #if os(macOS)
-        ZStack(alignment: .bottom) {
-            destination(d).frame(maxWidth: .infinity, maxHeight: .infinity)
-            if d == .ledger && store.navigation.sheet == nil && store.entry.entrySheet == nil && !store.showsOverviewOverlay {
-                HomeEntryPill(title: store.ledger.homeHero.isFirstOpen ? "记第一笔" : "记一笔", action: {
-                    store.entry.homeEntrySession = true
-                    if store.ledger.accounts.isEmpty { store.beginFirstEntry() } else { store.requestCaptureSheet(.addEntry) }
-                }, quick: { store.navigation.sheet = .frequentEntries })
-                    .padding(.bottom, YubaiSpace.gapSection)
-            }
-        }.background(YubaiColor.canvas)
-        #else
         destination(d).frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if os(iOS)
             .environment(\.yubaiRootNavigationHeight, tabBarHeight)
-        #endif
+            #endif
     }
     @ViewBuilder func destination(_ d: Destination) -> some View {
         switch d {
@@ -632,8 +580,6 @@ struct RootView: View {
             #if os(iOS)
             Button("用手机密码") { Task { await store.unlock(useBiometrics: false) } }
                 .frame(minHeight: YubaiSize.tapMin).accessibilityHint("打开设备身份验证，可使用手机密码解锁")
-            #else
-            Button("用设备密码") { Task { await store.unlock(useBiometrics: false) } }.frame(minHeight: YubaiSize.tapMin)
             #endif
         }.padding(YubaiSpace.insetPage).accessibilityIdentifier("lockedPage")
     }
@@ -697,18 +643,3 @@ private struct LedgerPrivacyCover: View {
     }
 }
 
-#if os(macOS)
-/// AppKit keeps the process alive while the disk queue drains, without blocking
-/// the UI thread on a serial queue that may be pruning or encoding a ledger.
-@MainActor final class LedgerTerminationDelegate: NSObject, NSApplicationDelegate {
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        Task { @MainActor in
-            await AppStore.shared.waitForLedger()
-            await AppStore.shared.flushPersistence()
-            await AppStore.shared.ledger.ledgerWriter.flush()
-            sender.reply(toApplicationShouldTerminate: true)
-        }
-        return .terminateLater
-    }
-}
-#endif

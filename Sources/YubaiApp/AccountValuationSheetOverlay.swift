@@ -52,7 +52,6 @@ struct AccountValuationSheetOverlay: View {
     private var amount: Int64 { (keypad.amount ?? 0) * (owes ? -1 : 1) }
     private var difference: Int64 { amount - book }
     private var canSave: Bool { !saved && difference != 0 && keypad.amount != nil }
-    private var hidden: Bool { store.ledger.preferences.hideAmounts }
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("valuationSheetBody")
@@ -87,12 +86,12 @@ struct AccountValuationSheetOverlay: View {
         VStack(alignment: .leading, spacing: OverviewSpec.headingGap) {
             Text(label).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
                 .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-            let text = input ? inputText : SettingsDisplay.cny(owes ? -value : value, hidden: hidden, symbol: true)
+            let text = input ? inputText : SettingsDisplay.cny(owes ? -value : value, symbol: true)
             let amountLabel = Text(text)
                 .dsText(DS.Font.tTitle).monospacedDigit()
                 .foregroundStyle(input ? DS.Color.ink : DS.Color.ink2)
                 .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-                .accessibilityLabel(hidden ? "金额已隐藏" : text)
+                .accessibilityLabel(text)
                 .accessibilityIdentifier(input ? "overviewValuationAmount" : "overviewBookAmount")
             if input {
                 amountLabel
@@ -114,18 +113,18 @@ struct AccountValuationSheetOverlay: View {
     }
 
     private var inputText: String {
-        SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText, hidden: hidden)
+        SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText)
     }
 
     private var differenceRow: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(target.isInvestment ? "涨跌" : "差额").dsText(DS.Font.tLabel)
             Spacer(minLength: DS.Space.s8)
-            Text(SettingsDisplay.cnySigned(difference, hidden: hidden))
+            Text(SettingsDisplay.cnySigned(difference))
                 .dsText(OverviewSpec.difference).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 .contentTransition(reduced ? .identity : .numericText(value: Double(difference)))
                 .animation(DSMotion.animation(.number, reduceMotion: reduced), value: difference)
-                .accessibilityLabel(hidden ? "金额已隐藏" : SettingsDisplay.cnySigned(difference, hidden: false))
+                .accessibilityLabel(SettingsDisplay.cnySigned(difference))
                 .accessibilityIdentifier("overviewValuationDifference")
         }.foregroundStyle(!target.isInvestment && difference != 0 ? DS.Color.warnInk : DS.Color.ink)
     }
@@ -159,7 +158,7 @@ struct AccountValuationSheetOverlay: View {
             close()
             if let adjustment {
                 let delta = adjustment.delta(for: target.accountID)
-                store.navigation.toast = "已记调整 " + SettingsDisplay.cnySigned(delta, hidden: store.ledger.preferences.hideAmounts)
+                store.navigation.toast = "已记调整 " + SettingsDisplay.cnySigned(delta)
             }
         }
     }

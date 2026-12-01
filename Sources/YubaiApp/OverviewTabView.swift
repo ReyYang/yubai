@@ -47,8 +47,8 @@ struct OverviewTabView: View {
 }
 
 enum OverviewDisplay {
-    static func money(_ amount: Int64, hidden: Bool, currency: Bool = false) -> String {
-        HomeDisplay.money(amount, hidden: hidden, currency: currency).replacingOccurrences(of: "-", with: "−")
+    static func money(_ amount: Int64, currency: Bool = false) -> String {
+        Money.text(amount, currency: currency).replacingOccurrences(of: "-", with: "−")
     }
 
     static func range(_ range: ClosedRange<Date>) -> String {
@@ -129,7 +129,7 @@ struct OverviewBillRow: View {
                 .contentShape(Rectangle())
         }.dsPressStyle()
             // One sentence: 「午饭，餐饮，支出 42 元，今天」. The amount reads the sign the row shows
-            // (an account's own in / out on its page) and is left out while amounts are hidden.
+            // (an account's own in / out on its page).
             .accessibilityLabel(BillSpeech.label([entry.displayTitle, entry.category, BillSpeech.amount(displayed: amount), date]))
             .accessibilityIdentifier("overviewBill_" + entry.id.uuidString)
     }

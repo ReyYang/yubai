@@ -29,7 +29,7 @@ struct CaptureSnippetIntent: SnippetIntent {
         await store.waitForLedger()
         let ids = Set(entryIDs.compactMap(UUID.init(uuidString:)))
         let entries = store.ledger.current.activeEntries.filter { ids.contains($0.id) }
-        let privateResult = store.ledger.preferences.lockEnabled || store.ledger.preferences.hideAmounts
+        let privateResult = store.ledger.preferences.lockEnabled
         return .result(view: CaptureSnippetView(entries: entries, ledger: store.ledger.current, privateResult: privateResult))
     }
 }
@@ -44,7 +44,7 @@ private struct CaptureSnippetView: View {
                     HStack(alignment: .firstTextBaseline, spacing: YubaiSpace.gapGroup) {
                         if !privateResult { Text(entry.displayTitle).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.cardTitle) }
                         Spacer()
-                        Text(ledger.preferences.hideAmounts ? "••••" : "−" + Money.text(entry.amount))
+                        Text("−" + Money.text(entry.amount))
                             .yubaiFont(YubaiFont.amountAccount).monospacedDigit()
                     }
                     if !privateResult {
@@ -58,7 +58,7 @@ private struct CaptureSnippetView: View {
             Divider()
             HStack(spacing: YubaiSpace.gapGroup) {
                 Text(Finance.spendableBreakdown(ledger).headlineTitle).foregroundStyle(YubaiColor.labelSecondary)
-                Spacer(); Text(ledger.preferences.hideAmounts ? "••••" : Money.text(Finance.spendableBreakdown(ledger).headlineAmount))
+                Spacer(); Text(Money.text(Finance.spendableBreakdown(ledger).headlineAmount))
                     .monospacedDigit()
             }.yubaiFont(YubaiFont.caption)
             ForEach(entries) { entry in

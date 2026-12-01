@@ -3,24 +3,18 @@ import YubaiCore
 import YubaiDesignSystem
 
 enum HomeDisplay {
-    static func money(_ cents: Int64, hidden: Bool, currency: Bool = false) -> String {
-        hidden ? (currency ? "¥••••" : "••••") : Money.text(cents, currency: currency)
+    static func signed(_ cents: Int64) -> String {
+        (cents < 0 ? "−" : cents > 0 ? "+" : "") + Money.text(abs(cents), currency: false)
     }
 
-    static func signed(_ cents: Int64, hidden: Bool) -> String {
-        guard !hidden else { return money(cents, hidden: true) }
-        return (cents < 0 ? "−" : cents > 0 ? "+" : "") + money(abs(cents), hidden: false)
-    }
-
-    static func billAmount(_ entry: Entry, hidden: Bool) -> String {
-        guard !hidden else { return money(entry.amount, hidden: true) }
+    static func billAmount(_ entry: Entry) -> String {
         let sign = entry.nature.paired || entry.intoFixedSavings ? "" : entry.nature.inflow ? "+" : "−"
-        return sign + money(entry.amount, hidden: false)
+        return sign + Money.text(entry.amount, currency: false)
     }
 
-    static func dsBudget(_ row: HomeBudget, hidden: Bool) -> DSBudget {
-        DSBudget(id: row.id.uuidString, name: row.name, total: money(row.amount, hidden: hidden),
-                 remaining: money(row.over > 0 ? row.over : row.remaining, hidden: hidden),
+    static func dsBudget(_ row: HomeBudget) -> DSBudget {
+        DSBudget(id: row.id.uuidString, name: row.name, total: Money.text(row.amount, currency: false),
+                 remaining: Money.text(row.over > 0 ? row.over : row.remaining, currency: false),
                  usedFraction: row.fraction, overspent: row.over > 0)
     }
 
@@ -198,7 +192,6 @@ private struct HomePage: View {
             }
     }
 
-    private var hide: Bool { ledger.preferences.hideAmounts }
     private var period: SpendableBreakdown { spendablePeriod?() ?? Finance.spendableBreakdown(ledger, now: now) }
     private var hero: some View {
         let period = period
@@ -224,18 +217,18 @@ private struct HomePage: View {
         let tight = fixture?.isTight == true
             || (fixture == nil && HomePace.isTight(available: period.available, fast: period.waterBar?.fast == true, daysUntilSpent: projected, daysLeft: days))
         let tint = over || tight ? DS.Color.warnInk : !period.offersFormula ? DS.Color.ink3 : DS.Color.ink
-        let budgets = (budgetsValue?() ?? HomeBudgets(in: ledger, now: now)).home.map { HomeDisplay.dsBudget($0, hidden: hide) }
+        let budgets = (budgetsValue?() ?? HomeBudgets(in: ledger, now: now)).home.map { HomeDisplay.dsBudget($0) }
         return VStack(spacing: .zero) {
-            DSHero(amount: HomeDisplay.money(amount, hidden: hide, currency: true),
+            DSHero(amount: Money.text(amount, currency: true),
                    // Spec-Issues 7: overspent shows 每天 0.00, not an empty slot.
-                   daily: over ? HomeDisplay.money(0, hidden: hide) : period.offersFormula ? HomeDisplay.money(daily, hidden: hide) : "",
+                   daily: over ? Money.text(0, currency: false) : period.offersFormula ? Money.text(daily, currency: false) : "",
                    remainingDays: days, days: bars.days, budgets: [], onAmount: openBudget,
                    title: period.headlineTitle, tint: tint, titleTint: over || tight ? DS.Color.warnInk : DS.Color.ink3,
                    guide: bars.guide)
             if over {
                 let reserve = ledger.fixedSavingsTotal(now: now)
-                HomeStatus(text: "存着 " + HomeDisplay.money(reserve, hidden: hide),
-                           action: reserve >= amount ? "补上 " + HomeDisplay.money(amount, hidden: hide) : nil,
+                HomeStatus(text: "存着 " + Money.text(reserve, currency: false),
+                           action: reserve >= amount ? "补上 " + Money.text(amount, currency: false) : nil,
                            onAction: { cover(amount) }, identifier: "coverFromReserve")
             } else if period.income == 0 {
                 HomeStatus(text: "工资未到账", action: "记工资", onAction: recordSalary, identifier: "recordSalary")
@@ -258,7 +251,7 @@ private struct HomePage: View {
             ?? HomeBillList(ledger: ledger, now: now, filter: preset?.billFilter, include: { fixture?.shows($0) ?? true })
         let _ = selectionDrag.prepare(order: groups.days.flatMap { $0.entries.map(\.id) }, frames: frames, selection: selection)
         if preset != nil {
-            DSDayHeader(title: "\(groups.count.formatted()) 笔", total: HomeDisplay.signed(groups.net, hidden: hide))
+            DSDayHeader(title: "\(groups.count.formatted()) 笔", total: HomeDisplay.signed(groups.net))
                 .accessibilityIdentifier("entriesSearchTotal")
                 .homeRow()
         }
@@ -274,7 +267,7 @@ private struct HomePage: View {
             Section {
                 // The day line is the section's first row, not its header, so it scrolls away like the canvas.
                 let title = HomeBillList.dayTitle(day.day, now: now)
-                let total = day.net == 0 || fixture == .home(.empty) ? "" : HomeDisplay.signed(day.net, hidden: hide)
+                let total = day.net == 0 || fixture == .home(.empty) ? "" : HomeDisplay.signed(day.net)
                 let header = DSDayHeader(title: title, total: total, today: day.day == Dates.day(now), first: day.day == groups.days.first?.day)
                 if preset == nil && !selecting, let openDay {
                     // Canvas Q-Day: the whole line is a shortcut to 记一笔 on that day.
@@ -325,7 +318,7 @@ private struct HomePage: View {
             : account?.kind == .credit ? account?.name : nil
         let icon = HomeDisplay.icon(entry, category: categoriesByKey[.init(name: category, income: entry.nature.categoryIncome)],
                                     name: category)
-        let amount = HomeDisplay.billAmount(entry, hidden: hide)
+        let amount = HomeDisplay.billAmount(entry)
         let amountColor = entry.nature.inflow || entry.intoFixedSavings ? DS.Color.accentInk : DS.Color.ink
         let frames = frames
         let selecting = selecting
@@ -334,7 +327,7 @@ private struct HomePage: View {
         let beginSelection = beginSelection
         let allowsSelection = !searching
         let spoken = BillSpeech.label([entry.displayTitle, category, account?.name,
-                                       hide ? nil : BillSpeech.amount(entry.amount, BillSpeech.direction(of: entry)),
+                                       BillSpeech.amount(entry.amount, BillSpeech.direction(of: entry)),
                                        tag?.title, HomeBillList.dayTitle(Dates.day(entry.date), now: now)])
         return HomeBillButton(onTap: {
             focused = false
@@ -438,7 +431,7 @@ private struct HomePage: View {
                 }.foregroundStyle(DS.Color.accentInk).frame(height: SettingsSpec.row).contentShape(Rectangle())
             }.dsPressStyle().padding(.top, DS.Space.s4).accessibilityIdentifier("askHomeSearch")
             DS.Color.separator.frame(height: DS.Stroke.hairline)
-            DSDayHeader(title: "\(results.count.formatted()) 笔", total: HomeDisplay.signed(HomeBillList.net(results), hidden: hide))
+            DSDayHeader(title: "\(results.count.formatted()) 笔", total: HomeDisplay.signed(HomeBillList.net(results)))
                 .accessibilityIdentifier("entriesSearchTotal")
             ForEach(Array(results.enumerated()), id: \.element.id) { index, entry in
                 billRow(entry, account: accounts[entry.accountID], pending: pending.contains(entry.id), separator: index > 0,

@@ -37,10 +37,8 @@ struct SavingsHeader: View {
     }
     private func numbers(_ increase: Int64) -> some View {
         Group {
-            AmountLabel(cents: SavingInsights.wishSavings(store.ledger.current, now: store.ledger.financialNow).total, hide: store.ledger.preferences.hideAmounts, role: .input)
-            if !store.ledger.preferences.hideAmounts {
-                Text("这个月 +" + amount2(increase, hide: false)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk)
-            }
+            AmountLabel(cents: SavingInsights.wishSavings(store.ledger.current, now: store.ledger.financialNow).total, role: .input)
+            Text("这个月 +" + AmountLabel.text(increase)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk)
         }
     }
 }
@@ -67,11 +65,10 @@ private struct CooldownWishCard: View {
     let wish: WishItem
     let record: (WishItem) -> Void
     private var question: String {
-        let amount: String = store.ledger.preferences.hideAmounts ? "" : " " + Money.text(wish.amount, currency: false)
-        return wish.title + amount + "，还想要吗？"
+        wish.title + " " + Money.text(wish.amount, currency: false) + "，还想要吗？"
     }
     private var purpose: String {
-        store.ledger.preferences.hideAmounts ? "金额已隐藏" : "当时说「" + wish.purpose + "」"
+        "当时说「" + wish.purpose + "」"
     }
     var body: some View {
         Card(background: YubaiColor.amberTint) {
@@ -124,7 +121,6 @@ enum WishWaitText {
 }
 
 struct WishRegretEntry: View {
-    @Environment(AppStore.self) private var store
     let wish: WishItem
     @State private var dismissed = false
     var body: some View {
@@ -133,7 +129,7 @@ struct WishRegretEntry: View {
                 VStack(alignment: .leading, spacing: YubaiSpace.space8) {
                     HStack(spacing: YubaiSpace.space8) {
                         Text(wish.title).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.rowTitle)
-                        AmountLabel(cents: wish.amount, hide: store.ledger.preferences.hideAmounts)
+                        AmountLabel(cents: wish.amount)
                         Text("· 有点后悔").yubaiFont(YubaiFont.callout)
                     }
                     Button("收起") { dismissed = true }.buttonStyle(SecondaryButtonStyle(background: YubaiColor.raised, compact: true))
@@ -176,12 +172,12 @@ struct LetterSubscriptionCard: View {
                 Text(candidate.title).yubaiFont(YubaiFont.rowTitle).lineLimit(1)
                 Text(schedule(candidate)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            AmountLabel(cents: candidate.amount, hide: store.ledger.preferences.hideAmounts)
+            AmountLabel(cents: candidate.amount)
             }
             VStack(alignment: .leading, spacing: YubaiSpace.space4) {
                 Text(candidate.title).yubaiFont(YubaiFont.rowTitle).lineLimit(1)
                 Text(schedule(candidate)).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
-                AmountLabel(cents: candidate.amount, hide: store.ledger.preferences.hideAmounts)
+                AmountLabel(cents: candidate.amount)
             }
         }
     }

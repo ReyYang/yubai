@@ -68,7 +68,7 @@ struct AmountKeypadOverlay: View {
                         Color.clear.frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
                     }
                 }
-                Text(SettingsDisplay.typed(expression.formattedDisplay, hidden: false)).dsText(DS.Font.nDetail).foregroundStyle(DS.Color.ink)
+                Text(SettingsDisplay.typed(expression.formattedDisplay)).dsText(DS.Font.nDetail).foregroundStyle(DS.Color.ink)
                     .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).accessibilityIdentifier(identifier + "Amount")
             }
             DSKeypad(canSave: expression.canSave, onKey: press, onSave: {
