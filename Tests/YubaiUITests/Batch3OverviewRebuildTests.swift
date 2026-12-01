@@ -81,17 +81,16 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
         tap("overviewSeeAll"); label("entriesSearchTotal", contains: "4 笔")
     }
 
-    func testAssetsMemoryFloorReserveCreditAndAddAccount() {
+    func testAssetsReserveCreditAndAddAccount() {
         launch(["-YubaiAssetsFixture"])
         label("overviewLiquidCash", contains: "58,420.00")
         label("overviewAccount_招行信用卡", contains: "−3,216.80")
         tap("tab_ledger"); tap("tab_insights")
         XCTAssertTrue(element("overviewSegment_资产").isSelected)
-        tap("overviewFloor")
-        XCTAssertTrue(element("savingsFloorSheet").waitForExistence(timeout: 5))
-        dismissNativeSheet(in: app)
-        XCTAssertTrue(waitForDisappearance(element("savingsFloorSheet")))
         tap("overviewReserve"); XCTAssertTrue(element("reservePage").waitForExistence(timeout: 5))
+        label("reserveTotal", contains: "58,420.00")
+        tap("reserveTake"); XCTAssertTrue(element("reserveKeypad").waitForExistence(timeout: 5))
+        tap("cancelReserveKeypad"); XCTAssertTrue(waitForDisappearance(element("reserveKeypad")))
         tap("BackButton")
         tap("overviewAddAccount"); XCTAssertTrue(element("accountName").waitForExistence(timeout: 5))
     }

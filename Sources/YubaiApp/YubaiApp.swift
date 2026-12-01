@@ -72,7 +72,6 @@ enum AppSheet: Identifiable {
     case imports, accounts, backup, history, syncVersions, addEntry, addPlan
     case editEntry(UUID), editPlan(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
     case ask(String)
-    case savingsFloor
     case frequentEntries
     var id: String { String(describing: self) }
     var motionSource: String? {
@@ -484,7 +483,7 @@ struct RootView: View {
         }
         else if case let .overviewBills(categories, interval, entryIDs) = route {
             tabPaths[.ledger] = []
-            store.navigation.ledgerPreset = LedgerPreset(mode: .detail, interval: interval, categories: categories, entryIDs: entryIDs)
+            store.navigation.ledgerPreset = LedgerPreset(mode: .detail, interval: interval, categories: categories.isEmpty ? nil : categories, entryIDs: entryIDs)
             store.navigation.destination = .ledger
         }
         else if route == .assets {
@@ -569,7 +568,6 @@ struct RootView: View {
         case .backup: BackupView()
         case .history: RecoveryVersionsView()
         case .syncVersions: SyncVersionsView()
-        case .savingsFloor: SavingsFloorSheet(initial: store.ledger.current.profile.floorAmount)
         case .frequentEntries: FrequentEntriesView().manualSheetHeader("编辑常用", cancelTitle: "关闭", showsAction: false)
         }
     }

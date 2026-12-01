@@ -41,7 +41,7 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
     func testHomeHeroPushAndSearchAcrossLedger() {
         launch("-YubaiHomeFixture", "normal")
         wait("fundsFormula", type: .button).tap()
-        XCTAssertTrue(wait("formulaResult").label.contains("6,268.40"))
+        XCTAssertTrue(wait("formulaResult").label.contains("17,848.40"))
         wait("BackButton", type: .button).tap()
         wait("openLedgerSearch", type: .button).tap()
         let field = wait("entriesSearch", type: .textField)
@@ -53,11 +53,11 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         XCTAssertTrue(waitForDisappearance(field))
     }
 
-    /// A 还能花 row opens its bills on 首页 with 取消, and 取消 brings the hero back.
+    /// 已经花了 opens this cycle's bills on 首页 with 取消, and 取消 brings the hero back.
     func testFormulaDrillDownReturnsToHero() {
         launch("-YubaiHomeFixture", "normal")
         wait("fundsFormula", type: .button).tap()
-        wait("formulaRow_spent", type: .button).tap()
+        wait("formulaFact_spent", type: .button).tap()
         XCTAssertTrue(wait("entriesSearchTotal").label.contains("笔"))
         XCTAssertFalse(app.buttons["fundsFormula"].exists)
         wait("entriesSearchCancel", type: .button).tap()
@@ -66,7 +66,7 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
 
     func testBudgetEditKeypadAndHomeOrder() {
         launch("-YubaiBudgetFixture", "view")
-        XCTAssertTrue(wait("formulaResult").label.contains("6,268.40"))
+        XCTAssertTrue(wait("formulaResult").label.contains("17,848.40"))
         wait("toggleBudgetEditing", type: .button).tap()
         let shopping = wait("editBudget_购物", type: .button)
         let food = wait("editBudget_吃饭", type: .button)

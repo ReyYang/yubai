@@ -19,16 +19,16 @@ struct BudgetDetailView: View {
     var body: some View {
         ZStack {
             BudgetPage(period: Finance.spendableBreakdown(store.ledger.current, now: store.ledger.financialNow),
-                   budgets: store.ledger.homeBudgets,
-                   leftover: store.ledger.current.savingHistory.last(where: { $0.cycleEnd < store.ledger.financialNow })?.leftover ?? 0,
+                   budgets: store.ledger.homeBudgets, balanceDetail: balanceDetail,
                    hidden: store.ledger.preferences.hideAmounts, editing: editing, back: { dismiss() },
                    toggleEdit: {
                        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion)) { editOverride = !editing }
-                   }, edit: { target = $0 }, move: move, openFormulaSource: openFormulaSource)
+                   }, edit: { target = $0 }, move: move, openFormulaSource: openFormulaSource, openFact: openFact)
                 .accessibilityHidden(target != nil)
                 .allowsHitTesting(target == nil)
             if let target {
-                BudgetKeypadOverlay(target: target, close: { self.target = nil }, commit: { commit($0, target: target) })
+                AmountKeypadOverlay(title: target.title, initial: target.amount, identifier: "budgetKeypad", deletable: target.id != nil,
+                                    close: { self.target = nil }, commit: { commit($0, target: target) })
                     .id(target)
             }
         }
@@ -45,6 +45,28 @@ struct BudgetDetailView: View {
                     target = current.map(BudgetAmountTarget.init) ?? BudgetAmountTarget(category: category)
                 }
             }
+    }
+
+    /// Spend-Formula: which cash the first line adds up, and when it was last checked against the bank.
+    private var balanceDetail: String {
+        let accounts = store.ledger.accounts.filter { !$0.archived && ($0.kind == .bank || $0.kind == .cash) }
+        let names = accounts.count == 1 ? accounts[0].name : "\(accounts.count) 个账户"
+        guard let checked = store.ledger.current.lastReconciledAt else { return names }
+        let days = Dates.calendar.dateComponents([.day], from: Dates.day(checked), to: Dates.day(store.ledger.financialNow)).day ?? 0
+        return names + " · " + (days <= 0 ? "今天对过" : "\(days) 天前对过")
+    }
+
+    /// 这个周期: the bills behind 进账 and 已经花了, on 首页 filtered to this cycle.
+    private func openFact(_ fact: BudgetFact, _ period: SpendableBreakdown) {
+        let now = store.ledger.financialNow
+        let ids = store.ledger.current.entries.filter { entry in
+            guard entry.deletedAt == nil, entry.date >= period.cycleStart, entry.date <= now, entry.kind != .adjustment else { return false }
+            switch fact {
+            case .income: return entry.nature == .income && !entry.intoFixedSavings
+            case .spent: return (entry.nature == .expense || entry.nature == .refund) && !entry.fromReserve
+            }
+        }.map(\.id)
+        store.navigation.tabRouteRequest = .overviewBills([], period.interval, Set(ids))
     }
 
     private func openFormulaSource(_ row: SpendableRow) {
@@ -91,11 +113,13 @@ private struct BudgetAmountTarget: Hashable {
     }
 }
 
+enum BudgetFact { case income, spent }
+
 private struct BudgetPage: View {
     @Environment(\.dsReduceMotion) private var reduceMotion
     let period: SpendableBreakdown
     let budgets: HomeBudgets
-    let leftover: Int64
+    let balanceDetail: String
     let hidden: Bool
     let editing: Bool
     let back: () -> Void
@@ -103,6 +127,7 @@ private struct BudgetPage: View {
     let edit: (BudgetAmountTarget) -> Void
     let move: (UUID, UUID) -> Void
     let openFormulaSource: (SpendableRow) -> Void
+    let openFact: (BudgetFact, SpendableBreakdown) -> Void
 
     var body: some View {
         let _ = HomeRenderCounts.increment("budgetBody")
@@ -146,22 +171,22 @@ private struct BudgetPage: View {
         let amber = rows.filter(\.isWarning)
         let calm = rows.filter { !$0.isWarning }
         return VStack(alignment: .leading, spacing: .zero) {
-            // Spec-Issues 7: the label says which it is; overspent is amber 超支.
-            Text(period.headlineTitle).dsText(DS.Font.tSub)
-                .foregroundStyle(period.showsSpendableDeficit ? DS.Color.warnInk : DS.Color.ink3)
-                .padding(.top, DS.Space.s8)
+            // Spend-Formula: the title bar already says 还能花; only 超支 or 这个月花了 need their own label.
+            if period.headlineTitle != "还能花" {
+                Text(period.headlineTitle).dsText(DS.Font.tSub)
+                    .foregroundStyle(period.showsSpendableDeficit ? DS.Color.warnInk : DS.Color.ink3)
+            }
             Text(HomeDisplay.money(period.headlineAmount, hidden: hidden))
-                .dsText(DS.Font.nHero).foregroundStyle(period.showsSpendableDeficit ? DS.Color.warnInk : DS.Color.ink)
-                .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-                .padding(.top, DS.Space.s4).accessibilityIdentifier("formulaResult")
+                .dsText(DS.Font.nHero, maxScale: HomeSpec.heroMaxScale)
+                .foregroundStyle(period.showsSpendableDeficit ? DS.Color.warnInk : DS.Color.ink)
+                .lineLimit(1).minimumScaleFactor(HomeSpec.heroMinimumScale)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(DSMotion.animation(.number, reduceMotion: reduceMotion), value: period.headlineAmount)
+                .accessibilityIdentifier("formulaResult")
             Text("\(BudgetPageDate.text(period.cycleStart)) – \(BudgetPageDate.text(period.cycleEnd)) · 还剩 \(HomeDisplay.daysLeft(period)) 天")
                 .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
-            formula.padding(.top, HomeSpec.formulaTop)
-            if leftover > 0 {
-                DSAlertCard(title: "上期留下", detail: "已转入存着",
-                            value: HomeDisplay.signed(leftover, hidden: hidden), tone: .positive)
-                    .padding(.top, HomeSpec.budgetTileGap)
-            }
+            formula.padding(.top, DS.Space.s20)
+            facts.padding(.top, DS.Space.s28)
             if !amber.isEmpty {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: HomeSpec.budgetTileGap) {
                     ForEach(amber) { DSAmberTile(budget: $0) }
@@ -175,42 +200,85 @@ private struct BudgetPage: View {
                     }
                 }.padding(.top, HomeSpec.calmTop)
             }
-        }.dsFillWidth()
+        }.dsFillWidth().padding(.top, DS.Space.s8)
     }
 
     private var formula: some View {
         VStack(spacing: .zero) {
             ForEach(period.rows) { row in
+                let sign = row.amount < 0 ? "−" : row.kind != .balance && row.amount > 0 ? "+" : ""
                 Button {
                     openFormulaSource(row)
                 } label: {
-                    formulaLine(row.title, sign: row.amount < 0 ? "−" : row.kind != .balance && row.amount > 0 ? "+" : "",
-                                amount: abs(row.amount), tint: row.kind == .balance ? DS.Color.ink : DS.Color.ink2, strong: false)
+                    formulaLine(row.title, detail: detail(row), sign: sign, amount: abs(row.amount),
+                                tint: row.kind == .balance ? DS.Color.ink : DS.Color.ink2, strong: false)
                 }.buttonStyle(EntryTactileButtonStyle())
-                    .accessibilityLabel(row.title + "，" + (hidden ? "金额已隐藏" : HomeDisplay.money(row.amount, hidden: false)))
+                    .accessibilityLabel(row.title + "，" + (sign == "−" ? "减 " : sign == "+" ? "加 " : "")
+                                        + (hidden ? "金额已隐藏" : HomeDisplay.money(abs(row.amount), hidden: false)))
                     .accessibilityIdentifier("formulaRow_" + row.kind.rawValue)
                 DS.Color.separator.frame(height: DS.Stroke.hairline)
             }
-            // Canvas Main.dc.html 还能花 page: the sum is the last line — 还能花, or amber 超支.
+            // Spend-Formula: the sum is the last line — 还能花, or amber 超支.
             let over = period.showsSpendableDeficit
-            formulaLine(over ? "超支" : "还能花", sign: "=", amount: period.spendableDisplayAmount,
+            let title = over ? "超支" : "还能花"
+            formulaLine(title, detail: nil, sign: "=", amount: period.spendableDisplayAmount,
                         tint: over ? DS.Color.warnInk : DS.Color.ink, strong: true)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title + "，等于 " + HomeDisplay.money(period.spendableDisplayAmount, hidden: hidden))
                 .accessibilityIdentifier("formulaRow_result")
-        }.padding(.vertical, HomeSpec.heroLabelGap).padding(.horizontal, DS.Space.s16)
+        }.padding(.vertical, HomeSpec.formulaCardVertical).padding(.horizontal, DS.Space.s16)
             .dsSurface(DS.Color.raised, radius: DS.Radius.m)
             .accessibilityElement(children: .contain).accessibilityIdentifier("formulaCard")
     }
 
-    private func formulaLine(_ name: String, sign: String, amount: Int64, tint: Color, strong: Bool) -> some View {
+    private func detail(_ row: SpendableRow) -> String? {
+        switch row.kind {
+        case .balance: balanceDetail
+        case .bills: BudgetPageDate.text(period.cycleEnd) + " 前"
+        case .debt, .savings, .saving: nil
+        }
+    }
+
+    private func formulaLine(_ name: String, detail: String?, sign: String, amount: Int64, tint: Color, strong: Bool) -> some View {
         HStack(spacing: DS.Space.s8) {
-            Text(name).dsText(strong ? DS.Font.tLabelStrong : DS.Font.tLabel).foregroundStyle(tint).dsFillWidth()
-            Text(sign).frame(width: HomeSpec.formulaSign).foregroundStyle(DS.Color.ink3)
-            Text(HomeDisplay.money(amount, hidden: hidden)).dsText(HomeSpec.headerNumber)
-                .foregroundStyle(strong ? tint : DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+            VStack(alignment: .leading, spacing: .zero) {
+                Text(name).dsText(strong ? DS.Font.tLabelStrong : DS.Font.tLabel).foregroundStyle(tint)
+                if let detail {
+                    Text(detail).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3).lineLimit(1)
+                }
+            }.dsFillWidth()
+            Text(sign).dsText(DS.Font.tLabel).frame(width: HomeSpec.formulaSign).foregroundStyle(DS.Color.ink3)
+            Text(HomeDisplay.money(amount, hidden: hidden)).dsText(DS.Font.nSpine)
+                .foregroundStyle(tint).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 .frame(minWidth: HomeSpec.formulaAmount, alignment: .trailing)
-        }.frame(minHeight: DS.Size.iconTile)
-            .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin).contentShape(Rectangle())
+        }.padding(.vertical, DS.Space.s4).frame(minHeight: HomeSpec.formulaRow).contentShape(Rectangle())
+    }
+
+    /// Spend-Formula 这个周期: what came in and went out, for reference; neither is in the sum.
+    private var facts: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s8) {
+            Text("这个周期").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink2)
+                .padding(.horizontal, DS.Space.s4).accessibilityAddTraits(.isHeader)
+            VStack(spacing: .zero) {
+                factLine("进账", amount: HomeDisplay.signed(period.income, hidden: hidden),
+                         tint: period.income > 0 ? DS.Color.accentInk : DS.Color.ink, fact: .income)
+                DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16)
+                factLine("已经花了", amount: HomeDisplay.signed(-period.spent, hidden: hidden), tint: DS.Color.ink, fact: .spent)
+            }.dsSurface(DS.Color.raised, radius: DS.Radius.m)
+        }.accessibilityElement(children: .contain).accessibilityIdentifier("formulaFacts")
+    }
+
+    private func factLine(_ name: String, amount: String, tint: Color, fact: BudgetFact) -> some View {
+        Button { openFact(fact, period) } label: {
+            HStack(spacing: DS.Space.s8) {
+                Text(name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).dsFillWidth()
+                Text(amount).dsText(HomeSpec.factAmount).foregroundStyle(tint).lineLimit(1)
+                    .minimumScaleFactor(HomeSpec.numberMinimumScale)
+                DSIconView(icon: .chevron, size: HomeSpec.chevron, color: DS.Color.chevron)
+            }.padding(.horizontal, DS.Space.s16).frame(minHeight: HomeSpec.factRow).contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+        }.buttonStyle(EntryTactileButtonStyle())
+            .accessibilityIdentifier(fact == .income ? "formulaFact_income" : "formulaFact_spent")
     }
 
     private var editor: some View {
@@ -307,95 +375,12 @@ enum BudgetPageDate {
     }
 }
 
-private struct BudgetKeypadOverlay: View {
-    let target: BudgetAmountTarget
-    let close: () -> Void
-    let commit: (Int64?) -> Bool
-    @Environment(\.dsReduceMotion) private var reduced
-    @State private var motion = EntrySheetMotion(settled: false)
-    @State private var expression: EntryAmountExpression
-    @State private var replaceAmount = true
-    @State private var saves = 0
-
-    init(target: BudgetAmountTarget, close: @escaping () -> Void, commit: @escaping (Int64?) -> Bool) {
-        self.target = target
-        self.close = close
-        self.commit = commit
-        _expression = State(initialValue: EntryAmountExpression(cents: target.amount))
-    }
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .bottom) {
-                EntryScrimView(motion: motion, color: DS.Color.scrim, close: cancel).ignoresSafeArea()
-                panel(bottom: geometry.safeAreaInsets.bottom)
-                    .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close))
-            }.ignoresSafeArea(.container, edges: .bottom)
-        }.accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal).accessibilityAction(.escape, cancel)
-            .accessibilityIdentifier("budgetKeypad")
-    }
-
-    private func panel(bottom: CGFloat) -> some View {
-        VStack(spacing: DS.Space.s8) {
-            VStack(spacing: DS.Space.s4) {
-                Capsule(style: .continuous).fill(DS.Color.grabber)
-                    .frame(width: HomeSpec.sheetGrabberWidth, height: DS.Size.barCalm)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, DS.Space.s4)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(coordinateSpace: .global).onChanged { motion.drag($0) }
-                        .onEnded { motion.release($0, reduced: reduced, onClose: close) })
-                    .accessibilityHidden(true)
-                HStack {
-                    Button(action: cancel) {
-                        DSIconView(icon: .close, size: DS.Size.icon, color: DS.Color.ink3)
-                            .frame(width: DS.Size.tapMin, height: DS.Size.tapMin).contentShape(Rectangle())
-                    }.dsPressStyle().accessibilityLabel("取消").accessibilityIdentifier("cancelBudgetKeypad")
-                    Text(target.title).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink).frame(maxWidth: .infinity)
-                    if target.id != nil {
-                        Button { save(nil) } label: {
-                            Text("删除").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.warnInk)
-                                .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin).contentShape(Rectangle())
-                        }.dsPressStyle().accessibilityIdentifier("deleteBudgetKeypad")
-                    } else {
-                        Color.clear.frame(width: DS.Size.tapMin)
-                    }
-                }
-                Text(SettingsDisplay.typed(expression.formattedDisplay, hidden: false)).dsText(DS.Font.nDetail).foregroundStyle(DS.Color.ink)
-                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).accessibilityIdentifier("budgetKeypadAmount")
-            }
-            DSKeypad(canSave: expression.canSave, onKey: press, onSave: {
-                if let amount = expression.evaluatedCents { save(amount) }
-            }).clipShape(.rect(cornerRadius: DS.Radius.m, style: .continuous))
-                .sensoryFeedback(DSMotion.Haptic.save, trigger: saves)
-        }.padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s12)
-            .padding(.bottom, max(DS.Space.s12, bottom))
-            .dsSurface(DS.Color.raised, radius: DS.Radius.sheet)
-    }
-
-    private func cancel() { motion.close(reduced: reduced, onClose: close) }
-
-    private func save(_ amount: Int64?) {
-        guard !motion.closing, commit(amount) else { return }
-        if amount != nil { saves += 1 }
-        motion.close(reduced: reduced, sealed: true, onClose: close)
-    }
-
-    private func press(_ key: String) {
-        if replaceAmount && (key.first?.isNumber == true || key == ".") { expression.reset() }
-        replaceAmount = false
-        expression.press(key)
-    }
-}
-
-
 #if DEBUG
 #Preview("还能花") {
     let fixture = HomeFixture.budget(.view)
     let ledger = fixture.makeLedger().ledger
     BudgetPage(period: Finance.spendableBreakdown(ledger, now: fixture.now), budgets: HomeBudgets(in: ledger, now: fixture.now),
-               leftover: ledger.savingHistory.last?.leftover ?? 0, hidden: false, editing: false,
-               back: {}, toggleEdit: {}, edit: { _ in }, move: { _, _ in }, openFormulaSource: { _ in })
+               balanceDetail: "招行储蓄卡 · 今天对过", hidden: false, editing: false,
+               back: {}, toggleEdit: {}, edit: { _ in }, move: { _, _ in }, openFormulaSource: { _ in }, openFact: { _, _ in })
 }
 #endif
