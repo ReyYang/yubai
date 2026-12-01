@@ -24,7 +24,7 @@ public enum EntryException: String, CaseIterable, Equatable, Sendable {
 
     public var title: String {
         switch self {
-        case .reserve: "走机动余钱"
+        case .reserve: "从存着出"
         case .reimbursement: "待报销"
         case .split: "待 AA"
         }
@@ -331,7 +331,7 @@ public enum EntryEffect: Equatable, Sendable {
 
     public var text: String {
         switch self {
-        case .reserve(let amount): "机动余钱还剩 " + Money.text(amount, currency: false)
+        case .reserve(let amount): "存着还剩 " + Money.text(amount, currency: false)
         case .monthly(let amount): "下期起每月先留 " + Money.text(amount, currency: false)
         case .split(let amount): "待收回 " + Money.text(amount, currency: false)
         case .reimbursement(let amount): "待收回 " + Money.text(amount, currency: false)
@@ -380,10 +380,9 @@ public enum EntrySaveMapper {
     public static func depositedThisCycle(in ledger: Ledger, now: Date, adding draftAmount: Int64, on draftDate: Date) -> Int64 {
         let cycle = Finance.cycle(in: ledger, now: now)
         func inCycle(_ date: Date) -> Bool { Dates.day(date) >= Dates.day(cycle.start) && Dates.day(date) <= Dates.day(cycle.end) }
-        let saved = ledger.activeEntries.reduce(Int64(0)) { total, entry in
-            guard entry.intoFixedSavings || entry.nature == .investBuy, inCycle(entry.date) else { return total }
-            return total + abs(entry.amount)
-        }
+        let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
+        let saved = ledger.savingsDeposits(accountsByID: accountsByID, now: .distantFuture)
+            .filter { inCycle($0.date) }.reduce(Int64(0)) { $0 + $1.amount }
         return saved + (inCycle(draftDate) ? max(0, draftAmount) : 0)
     }
 

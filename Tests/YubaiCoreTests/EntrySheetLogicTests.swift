@@ -141,7 +141,7 @@ final class EntrySheetLogicTests: XCTestCase {
         XCTAssertEqual(afterAA.available - afterReimburse.available, 15_580)
     }
 
-    func testCountsFromCycleStartExcludesCurrentCycleAndIncludesNextCycle() throws {
+    func testDeferredIncomeCountsInCashImmediatelyAndInNextCycleIncome() throws {
         var ledger = makeLedger()
         let bank = ledger.accounts[0]
         let dec9 = Dates.parse("2026-12-09 10:00:00")!
@@ -164,10 +164,10 @@ final class EntrySheetLogicTests: XCTestCase {
         let saved = try XCTUnwrap(ledger.entries.last)
         XCTAssertEqual(saved.countsFromCycleStart, dec10)
 
-        // Excluded on Dec 9 (current cycle)
+        // Cash has arrived, even though the income reference belongs to the next cycle.
         let onDec9 = Finance.spendableBreakdown(ledger, now: dec9)
         XCTAssertEqual(onDec9.income, before.income)
-        XCTAssertEqual(onDec9.available, before.available)
+        XCTAssertEqual(onDec9.available, before.available + 1_850_000)
 
         // Included from Dec 10 onwards (next cycle)
         let onDec10 = Finance.spendableBreakdown(ledger, now: dec10)
@@ -336,7 +336,7 @@ final class EntrySheetLogicTests: XCTestCase {
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 30_000)
         let projected = Finance.spendableBreakdown(ledger, now: now)
         XCTAssertEqual(projected.available, 70_000)
-        XCTAssertEqual(projected.rows.first(where: { $0.kind == .deposit })?.amount, -30_000)
+        XCTAssertEqual(projected.rows.first(where: { $0.kind == .savings })?.amount, -30_000)
         let nextCycle = try XCTUnwrap(Dates.parse("2026-12-01 12:00:00"))
         var reconciled = ledger
         let reconciliationDate = Dates.addDays(1, to: now)
@@ -344,15 +344,15 @@ final class EntrySheetLogicTests: XCTestCase {
         XCTAssertEqual(reconciled.fixedSavings, 30_000)
         XCTAssertEqual(Finance.spendableBreakdown(reconciled, now: reconciliationDate).available, 70_000)
         Savings.closeCycles(&reconciled, now: nextCycle)
-        XCTAssertEqual(reconciled.savingHistory.last?.leftover, 70_000)
-        XCTAssertEqual(reconciled.fixedSavingsTotal(now: nextCycle), 100_000)
+        XCTAssertEqual(reconciled.savingHistory.last?.leftover, 0)
+        XCTAssertEqual(reconciled.fixedSavingsTotal(now: nextCycle), 30_000)
 
         Savings.closeCycles(&ledger, now: nextCycle)
-        XCTAssertEqual(ledger.savingHistory.last?.leftover, 70_000)
-        XCTAssertEqual(ledger.fixedSavings, 70_000)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextCycle), 100_000)
+        XCTAssertEqual(ledger.savingHistory.last?.leftover, 0)
+        XCTAssertEqual(ledger.fixedSavings, 0)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextCycle), 30_000)
         Savings.closeCycles(&ledger, now: nextCycle)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextCycle), 100_000)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextCycle), 30_000)
     }
 
     func testImportMergePreservesManualRecoveryAndDeferredIncome() throws {
@@ -411,7 +411,7 @@ final class EntrySheetLogicTests: XCTestCase {
         input.exception = .reserve
         let reserve = try XCTUnwrap(effect(input))
         XCTAssertEqual(reserve, .reserve(142_100))
-        XCTAssertEqual(reserve.text, "机动余钱还剩 1,421.00")
+        XCTAssertEqual(reserve.text, "存着还剩 1,421.00")
         XCTAssertEqual(reserve.displayText(hidesAmount: true), "••••")
         XCTAssertFalse(reserve.warning)
 

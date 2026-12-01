@@ -1,15 +1,15 @@
 import Foundation
 
-/// Presentation facts for the home page. Unknown income is never a negative budget.
+/// The home headline falls back to period spending when the opening balance is unknown.
 public struct HomeHero: Equatable, Sendable {
     public var isFirstOpen: Bool
-    public var hasSalaryPlan: Bool
+    public var offersFormula: Bool
     public var title: String
     public var amount: Int64
     public static func make(_ ledger: Ledger, now: Date) -> Self {
         let funds = Finance.funds(ledger, now: now)
         let value = funds.spendable
-        return Self(isFirstOpen: ledger.entries.isEmpty, hasSalaryPlan: value.offersFormula,
+        return Self(isFirstOpen: ledger.entries.isEmpty, offersFormula: value.offersFormula,
                     title: value.headlineTitle, amount: value.headlineAmount)
 
     }

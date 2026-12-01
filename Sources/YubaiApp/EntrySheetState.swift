@@ -184,7 +184,7 @@ struct EntryCategoryState: Equatable {
             if let participants = prefill.copiedEntry?.recoveryParticipants {
                 fixtureSplitNames = ["我"] + participants.map(\.name)
             }
-        } else if let retained = store.entry.retainedEntryDraft {
+        } else if let retained = store.entry.retainedEntryDraft?.draft(lifetime: EntrySpec.draftLifetime) {
             draft = retained
         } else {
             draft = EntrySheetDraft()
@@ -669,6 +669,6 @@ struct EntryCategoryState: Equatable {
 
     func retainDraft() {
         guard let store, editingID == nil, !didSave, !isPrefilled || draft.hasContent else { return }
-        store.entry.retainedEntryDraft = draft.hasContent ? draft : nil
+        store.entry.retainedEntryDraft = draft.hasContent ? RetainedDraft(draft) : nil
     }
 }

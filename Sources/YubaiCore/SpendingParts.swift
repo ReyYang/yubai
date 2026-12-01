@@ -72,8 +72,7 @@ public enum SpendingParts {
         let entriesByID = rows.contains(where: { $0.nature == .refund }) ? Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) }) : nil
         var spent: [UUID: Int64] = [:]; var total: Int64 = 0
         for entry in rows {
-            let source = entry.relatedEntryID.flatMap { entriesByID?[$0] } ?? entry
-            guard !(entry.nature == .refund && EntryRecovery.goesToReserve(entry, original: source, cycleStart: Finance.cycle(in: ledger, now: entry.date).start)) else { continue }
+            guard !(entry.nature == .refund && EntryRecovery.goesToReserve(entry)) else { continue }
             let value = flexibleAmount(entry, in: ledger, entriesByID: entriesByID)
             total += value
             if value != 0, let part = part(for: entry, in: ledger, entriesByID: entriesByID) { spent[part.id, default: 0] += value }

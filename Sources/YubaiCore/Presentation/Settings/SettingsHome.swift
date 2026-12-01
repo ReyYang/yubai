@@ -60,7 +60,7 @@ public enum SettingsHome {
             SettingsSection(id: "money", rows: [
                 SettingsEntry(id: "settingsCycle", icon: .cycle, title: "周期起始日", accessory: .link(SettingsFormat.cycleDay(input.cycleDay), .sheet(.cycle)), tint: .brand),
                 SettingsEntry(id: "settingsSaving", icon: .saveFirst, title: "先攒", accessory: .link(SettingsFormat.money(input.savingTarget, hidden: hidden), .sheet(.saving)), tint: .brand),
-                SettingsEntry(id: "settingsFloor", icon: .floor, title: "底线存款",
+                SettingsEntry(id: "settingsFloor", icon: .floor, title: "想一直留着",
                             accessory: .link(input.floorAmount.map { SettingsFormat.money($0, hidden: hidden) } ?? "未设", .sheet(.floor)), tint: .brand),
             ]),
             SettingsSection(id: "ledger", rows: [

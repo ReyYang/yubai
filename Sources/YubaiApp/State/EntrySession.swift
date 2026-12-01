@@ -6,7 +6,8 @@ import YubaiCore
 /// 只由 AppStore（`update`、保存动效那几个方法）和记一笔 sheet 改。
 @MainActor @Observable final class EntrySession {
     var entrySheet: EntrySheetViewModel?
-    @ObservationIgnored var retainedEntryDraft: EntrySheetDraft?
+    /// The closed sheet's draft; reopening brings it back for `EntrySpec.draftLifetime`.
+    @ObservationIgnored var retainedEntryDraft: RetainedDraft<EntrySheetDraft>?
     @ObservationIgnored var lastEntryType = EntryType.expense
     @ObservationIgnored var lastEntryAccountID: UUID?
     var homeEntrySession = false
