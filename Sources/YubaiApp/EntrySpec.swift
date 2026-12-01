@@ -106,6 +106,8 @@ extension EntrySpec {
     static let popoverGap: CGFloat = 8 // Spec-Redlines 弹出列表离胶囊 8
     static let popoverScale: CGFloat = 0.94 // Spec-Motion 胶囊弹出列表 scale 0.94 → 1
     static let accountListWidth: CGFloat = 300 // Spec-Redlines 弹出列表宽：账户 300
+    static let lendListWidth: CGFloat = 240 // canvas Q-Lend: 借给谁 列表宽 240
+    static let lendHeader: CGFloat = 40 // canvas Q-Lend: 借给谁 标题行 40
     static let accountRow: CGFloat = 52 // Spec-Redlines 账户行高 52
     static let listRow: CGFloat = 48 // Spec-Redlines 弹出列表行高 48
     static let pageIcon: CGFloat = 22 // Main.dc.html 推进页 返回 / 新建 icon 22

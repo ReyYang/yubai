@@ -36,7 +36,9 @@ import YubaiCore
     var warning: WarningBar?
     var errorHosts: [UUID] = []
     var toastRevision = 0
-    var toast: String? { didSet { if toast != nil { toastRevision &+= 1 } } }
+    var toast: String? { didSet { if toast != nil { toastRevision &+= 1 }; toastDeadline = nil } }
+    /// Set right after `toast` for a bar that ends at a fixed time (改分类's 撤销, like a deletion's).
+    var toastDeadline: Date?
 
     // MARK: Home bill row
     /// 常用: the long-press menu on 记一笔.

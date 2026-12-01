@@ -92,6 +92,7 @@ import YubaiDesignSystem
     let pendingRecoverySlot = TimedSlot<Set<UUID>>()
     let homeBillListSlot = TimedSlot<HomeBillList>()
     let overviewAssetsSlot = TimedSlot<OverviewAssetsSnapshot>()
+    let pendingRecoveriesSlot = TimedSlot<PendingRecoveries>()
     let homeTasksSlot = TimedSlot<[HomeTask]>()
     let butlerSavedSlot = TimedSlot<Int64>()
     let homeHeroSlot = TimedSlot<HomeHero>()
@@ -209,6 +210,7 @@ import YubaiDesignSystem
         pendingRecoverySlot.clear()
         homeBillListSlot.clear()
         overviewAssetsSlot.clear()
+        pendingRecoveriesSlot.clear()
         cachedFilteredHomeBillList = nil
         cachedOverviewReviews = nil
         let oldFunds = cachedFunds?.value

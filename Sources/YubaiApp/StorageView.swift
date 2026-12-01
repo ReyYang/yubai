@@ -213,7 +213,7 @@ private struct StorageEraseSheet: View {
         StorageSheet(title: "抹掉全部数据") {
             StorageSummaryCard(rows: [
                 ("账目", "\(store.ledger.current.activeEntries.count.formatted()) 笔"),
-                ("账户", "\(store.ledger.accounts.count) 个"),
+                ("账户", "\(store.ledger.current.visibleAccounts.count) 个"),
                 ("余白记得的", "\(store.ledger.current.memories.count) 条"),
                 ("截图和账单原件", attachmentCount),
                 ("恢复历史", currentRecoveryCount.map { "\($0) 份" } ?? "正在读取…")

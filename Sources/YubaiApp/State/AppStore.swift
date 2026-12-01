@@ -18,6 +18,7 @@ import YubaiDesignSystem
     let overview = OverviewState()
     let organizer = ImportOrganizationState()
     let ask = AskController()
+    let selection = BillSelectionState()
 
     private static func fixtureNow(_ overviewFixture: OverviewFixture?) -> Date? {
         overviewFixture?.now ?? SettingsFixture.current?.now ?? HomeFixture.current?.now
@@ -165,6 +166,7 @@ import YubaiDesignSystem
         navigation.resetRoot()
         overview.reset()
         entry.reset()
+        selection.end()
     }
     /// The batches being organized feed the home tasks; the ledger state holds the only copy.
     func setOrganizingBatches(_ ids: Set<UUID>) {
@@ -192,7 +194,7 @@ import YubaiDesignSystem
     }
 
     func openBalanceReconciliation() {
-        let cash = ledger.accounts.filter { !$0.archived && ($0.kind == .cash || $0.kind == .bank) }
+        let cash = ledger.current.visibleAccounts.filter { !$0.archived && ($0.kind == .cash || $0.kind == .bank) }
         if cash.count == 1, let account = cash.first {
             openAccountValuation(.reconcile(account.id))
         } else {
