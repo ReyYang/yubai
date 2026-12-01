@@ -127,7 +127,11 @@ struct OverviewBillRow: View {
             DSListRow(icon: nil, name: entry.displayTitle, amount: amount, separator: separator,
                       amountColor: tint, inline: .init(date: date, swatch: swatch))
                 .contentShape(Rectangle())
-        }.dsPressStyle().accessibilityIdentifier("overviewBill_" + entry.id.uuidString)
+        }.dsPressStyle()
+            // One sentence: 「午饭，餐饮，支出 42 元，今天」. The amount reads the sign the row shows
+            // (an account's own in / out on its page) and is left out while amounts are hidden.
+            .accessibilityLabel(BillSpeech.label([entry.displayTitle, entry.category, BillSpeech.amount(displayed: amount), date]))
+            .accessibilityIdentifier("overviewBill_" + entry.id.uuidString)
     }
 }
 

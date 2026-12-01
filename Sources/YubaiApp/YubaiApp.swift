@@ -177,6 +177,13 @@ private struct RootCoveredByOverlay: ViewModifier {
     }
 }
 
+/// Loading the ledger: the page background from the first frame. No spinner, no text.
+private struct LedgerLoadingPlaceholder: View {
+    var body: some View {
+        DS.Color.bg.ignoresSafeArea().accessibilityHidden(true)
+    }
+}
+
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var phase
@@ -184,8 +191,9 @@ struct RootView: View {
     @Namespace private var motionNamespace
     @State private var tabPaths: [Destination: [TabRoute]] = [:]
     @State private var toastHeight = CGFloat.zero
-    /// When the locked app went to the background; an unsaved 记一笔 older than `EntryDraftRetention.lockGrace` is dropped on return.
-    @State private var backgroundedAt: Date?
+    /// When the locked app went to the background (monotonic, as `RetainedDraft`); an unsaved 记一笔 left
+    /// longer than `EntrySpec.draftLifetime` is dropped on return.
+    @State private var backgroundedAt: ContinuousClock.Instant?
     private var hasToast: Bool { !store.ledger.locked && !store.showsOverviewOverlay && (store.navigation.unsortedUndo != nil || store.navigation.billUndo != nil || store.navigation.toast != nil) }
     #if os(iOS)
     @State private var keyboardVisible = false
@@ -203,7 +211,7 @@ struct RootView: View {
         // the tab stacks, including while their root pages are off screen.
         ZStack {
             ZStack {
-                if store.ledger.loadingLedger { ProgressView() }
+                if store.ledger.loadingLedger { LedgerLoadingPlaceholder() }
                 else if store.ledger.locked { lockedView }
                 else if let failure = store.ledger.loadFailure { recoveryView(failure) }
                 else if store.ledger.needsOnboarding { OnboardView().transition(.opacity) }
@@ -300,11 +308,11 @@ struct RootView: View {
             if newValue == .background && store.ledger.preferences.lockEnabled {
                 // The lock only covers the screen: an open 记一笔 and its draft wait underneath.
                 store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.navigation.warning = nil; store.ledger.locked = true
-                backgroundedAt = Dates.now
+                backgroundedAt = .now
             }
             if newValue == .active, let left = backgroundedAt {
                 backgroundedAt = nil
-                if !EntryDraftRetention.keepsDraft(backgroundedAt: left, now: Dates.now) {
+                if left.duration(to: .now) >= EntrySpec.draftLifetime {
                     store.entry.entrySheet = nil; store.entry.retainedEntryDraft = nil
                 }
             }

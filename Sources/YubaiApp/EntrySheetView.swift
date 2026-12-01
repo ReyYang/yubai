@@ -737,7 +737,8 @@ private struct EntryAACardView: View {
 }
 
 /// Spec-Redlines 胶囊: 34 high, 14 each side, surface; the open one turns `selected`.
-private struct EntryPill: View {
+/// Internal so the design-system gallery shows the real pill.
+struct EntryPill: View {
     let title: String?
     var icon: DS.Icon? = nil
     var suffix: String? = nil
@@ -785,7 +786,7 @@ private struct EntryOptionalAnchor: ViewModifier {
 }
 
 /// Main.dc.html 例外胶囊: 「待报销 ×」 — the label reopens the list, × clears it.
-private struct EntryFlagPill: View {
+struct EntryFlagPill: View {
     let title: String
     let pillFocus: AccessibilityFocusState<EntryDrawer?>.Binding
     let open: () -> Void

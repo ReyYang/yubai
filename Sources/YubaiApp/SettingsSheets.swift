@@ -349,7 +349,7 @@ struct CyclePreview: View {
     }
 }
 
-// MARK: 先攒 / 底线存款
+// MARK: 先攒 / 想一直留着
 
 struct SavingAmountSheet: View {
     @Environment(AppStore.self) private var store
@@ -413,13 +413,13 @@ struct FloorAmountSheet: View {
         let amount = keypad.amount ?? 0
         let hidden = store.ledger.preferences.hideAmounts
         let titles = ["3 个月花销", "6 个月花销"]
-        SettingsSheetFrame(title: "底线存款", identifier: "floorSheet") { close in
+        SettingsSheetFrame(title: "想一直留着", identifier: "floorSheet") { close in
             KeypadSheetLayout(cta: "完成", enabled: keypad.amount != nil, onKey: press, action: {
                 let value = keypad.amount ?? 0
                 if onboarding { store.navigation.onboarding.floor = value; close(); return }
-                if store.update("底线存款", entryMotion: false, showToast: false, { try Reserve.setFloor(value, in: &$0, now: store.ledger.financialNow) }) { close() }
+                if store.update("想一直留着", entryMotion: false, showToast: false, { try Reserve.setFloor(value, in: &$0, now: store.ledger.financialNow) }) { close() }
             }) {
-                SettingsAmountBox(label: "底线存款", value: SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(amount) : keypad.groupedText, hidden: hidden))
+                SettingsAmountBox(label: "想一直留着", value: SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(amount) : keypad.groupedText, hidden: hidden))
                 if !chips.isEmpty {
                     let values = chips
                     SettingsChips(chips: zip(titles, values).map { .init(id: $0.0, title: $0.0, selected: $0.1 == amount && $0.1 > 0) }) { id in

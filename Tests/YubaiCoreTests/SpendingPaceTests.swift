@@ -23,16 +23,20 @@ final class SpendingPaceTests: XCTestCase {
     func testFastThresholdHasStrictFifteenPercentBoundary() {
         for (spend, fast) in [(Int64(45_000), false), (45_001, true)] {
             var l = LedgerFixture.ledger(); l.plans.removeAll { !$0.inflow }; l.savingRule = nil
+            l.accounts[0].anchorBalance = 500_000
+            l.accounts[0].anchorDate = LedgerFixture.date("2026-11-09")
             l.entries[0].amount = 100_000; l.entries = [l.entries[0], LedgerFixture.entry(l, amount: spend, date: "2026-11-17")]
             let bar = Finance.spendableBreakdown(l, now: LedgerFixture.date("2026-11-18")).waterBar!
             XCTAssertEqual(bar.fast, fast)
             XCTAssertEqual(bar.fill, Double(spend)/100_000, accuracy: 0.00001)
         }
     }
-    func testNoIncomeAndUnknownPlanHideTheWaterBar() {
+    func testWaterBarUsesOpeningBalanceEvenBeforeIncome() {
         var l = LedgerFixture.ledger(); l.entries.removeAll { $0.nature == .income }
-        XCTAssertNil(Finance.spendableBreakdown(l, now: now).waterBar)
-        l = LedgerFixture.ledger(); l.plans.removeAll { $0.inflow }
+        XCTAssertNotNil(Finance.spendableBreakdown(l, now: now).waterBar)
+        l.plans.removeAll { $0.inflow }
+        XCTAssertNotNil(Finance.spendableBreakdown(l, now: now).waterBar)
+        l.accounts[0].anchorBalance = 0; l.accounts[0].reconciled = false
         XCTAssertNil(Finance.spendableBreakdown(l, now: now).waterBar)
     }
     func testRefundsAndPaidBillsUseAllPeriodSpending() {

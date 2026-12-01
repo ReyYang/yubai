@@ -83,15 +83,15 @@ final class PaydayCycleBoundaryTests: XCTestCase {
         let closed = l; Savings.closeCycles(&l, now: d("2027-01-11")); XCTAssertEqual(l, closed)
         XCTAssertNil(Payday.due(in: l, now: d("2027-01-10 12:00")))
     }
-    func testLeftoverIsAskedOnceKeepOrSaveAndMigration() throws {
+    func testLegacyUnansweredLeftoverStillResolvesOnce() throws {
         for choice in [LeftoverChoice.keep, .save] {
             var l = LedgerFixture.ledger(); l.plans = []; l.entries = []; l.cycleAnchor = .calendarMonth
             l.savingHistory = [CycleSaving(cycleStart: d("2026-10-01"), cycleEnd: d("2026-10-31"), income: 801_000, target: 200_000, saved: 200_000, unspent: 21_200)]
             l.accounts[0].anchorBalance = 961_200
-            XCTAssertEqual(Finance.funds(l, now: now).available, 0)
+            XCTAssertEqual(Finance.funds(l, now: now).available, 261_200)
             let pending = try XCTUnwrap(Savings.pendingLeftover(in: l))
             try Savings.resolveLeftover(cycleStart: pending.cycleStart, choice: choice, in: &l)
-            XCTAssertEqual(Finance.funds(l, now: now).available, 0)
+            XCTAssertEqual(Finance.funds(l, now: now).available, choice == .save ? 240_000 : 261_200)
             XCTAssertEqual(l.savingHistory[0].leftover, choice == .save ? 21_200 : 0)
             XCTAssertNil(Savings.pendingLeftover(in: l))
             XCTAssertThrowsError(try Savings.resolveLeftover(cycleStart: pending.cycleStart, choice: choice, in: &l))
@@ -112,7 +112,7 @@ final class PaydayCycleBoundaryTests: XCTestCase {
         l.plans[0].skippedOccurrences = [d("2026-02-28")]
         XCTAssertNil(Finance.cycleInfo(in: l, now: d("2026-03-01")).lateSince)
         l.plans = []; l.cycleAnchor = nil
-        XCTAssertFalse(Finance.cycleInfo(in: l, now: now).known); XCTAssertEqual(Finance.spendableBreakdown(l, now: now).state, .spentFallback)
+        XCTAssertFalse(Finance.cycleInfo(in: l, now: now).known); XCTAssertTrue(Finance.spendableBreakdown(l, now: now).offersFormula)
         l.cycleAnchor = .calendarMonth; XCTAssertTrue(Finance.cycleInfo(in: l, now: now).known)
     }
 }
@@ -129,21 +129,5 @@ extension PaydayCycleBoundaryTests {
         l.savingHistory[0].cycleStart = l.savingHistory[0].cycleStart.addingTimeInterval(8 * 3600)
         l.savingHistory[0].cycleEnd = l.savingHistory[0].cycleEnd.addingTimeInterval(8 * 3600)
         let shifted = l; Savings.closeCycles(&l, now: d("2026-12-10")); XCTAssertEqual(l, shifted)
-    }
-}
-
-extension PaydayCycleBoundaryTests {
-    func testFullNewCycleStoryCarries212ThenSavingItReturnsBudgetTo2400() throws {
-        var l = LedgerFixture.ledger(); l.plans.removeAll { !$0.inflow }
-        let at = d("2026-12-10 12:00")
-        Savings.closeCycles(&l, now: at)
-        let record = try XCTUnwrap(Savings.carryNotice(in: l, now: at))
-        let before = Finance.funds(l, now: at).spendable.rawR
-        let row = try Savings.keepLeftover(cycleStart: record.cycleStart, in: &l, now: at)
-        XCTAssertEqual(Finance.funds(l, now: at).available, max(0, before + record.leftover))
-        XCTAssertNil(Savings.carryNotice(in: l, now: at))
-        try Savings.undoKeepLeftover(row.id, in: &l, now: at)
-        XCTAssertEqual(Finance.funds(l, now: at).available, max(0, before))
-        XCTAssertNil(Savings.carryNotice(in: l, now: at))
     }
 }

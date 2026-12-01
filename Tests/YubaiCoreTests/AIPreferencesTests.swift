@@ -260,7 +260,7 @@ final class AIPreferencesTests: XCTestCase {
     }
     func testAssistantDescriptionUsesInterfaceWordsAndMoneyValuesAreUnchanged() throws {
         let description = ReadOnlyTool.getFunds.description
-        for word in ["要攒", "存下的钱", "这个周期", "本期已到账"] { XCTAssertTrue(description.contains(word), word) }
+        for word in ["这个月要攒", "存着", "现金余额", "信用卡欠款", "还要付"] { XCTAssertTrue(description.contains(word), word) }
         for word in ["日均", "\u{5b58}\u{7740}\u{4e0d}\u{52a8}", "固定收付"] { XCTAssertFalse(description.contains(word)) }
         let ledger = FutureLedgerFixture.ledger(), funds = Finance.funds(ledger, now: now)
         let result = try ReadOnlyTool.getFunds.run(.object([:]), ToolContext(ledger: ledger, now: now))

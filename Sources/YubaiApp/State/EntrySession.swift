@@ -6,7 +6,8 @@ import YubaiCore
 /// 只由 AppStore（`update`、保存动效那几个方法）和记一笔 sheet 改。
 @MainActor @Observable final class EntrySession {
     var entrySheet: EntrySheetViewModel?
-    @ObservationIgnored var retainedEntryDraft: EntrySheetDraft?
+    /// The closed sheet's draft; reopening brings it back for `EntrySpec.draftLifetime`.
+    @ObservationIgnored var retainedEntryDraft: RetainedDraft<EntrySheetDraft>?
     /// The type and account of the last saved bill, opening the next new one. Remembered per ledger on this
     /// device (like 问余白's recent questions), so they survive a restart; never written into the ledger.
     @ObservationIgnored private(set) var lastEntryType = EntryType.expense

@@ -36,7 +36,7 @@ final class SettingsEntriesTests: XCTestCase {
             ["settingsLock", "settingsICloud", "settingsAppearance"],
             ["openBackup", "openImportHistory", "settingsExport", "openStorage"],
         ])
-        XCTAssertEqual(sections.flatMap(\.rows).map(\.title), ["周期起始日", "先攒", "底线存款", "固定收支", "分类", "账户", "快速记账",
+        XCTAssertEqual(sections.flatMap(\.rows).map(\.title), ["周期起始日", "先攒", "想一直留着", "固定收支", "分类", "账户", "快速记账",
                                                              "余白的 AI", "余白记得的", "心愿与回顾", "面容 ID 解锁", "iCloud 同步", "外观",
                                                              "备份与恢复", "导入账单", "导出账单", "存储空间"])
         XCTAssertEqual(sections.flatMap(\.rows).map(\.icon), [.cycle, .saveFirst, .floor, .subscription, .categories, .account, .quickCapture,

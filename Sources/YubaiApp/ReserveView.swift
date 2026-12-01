@@ -35,7 +35,7 @@ struct ReserveLineRow: View {
         case .leftover: return "剩下的"
         case .cover: return "补超支"
         case .adjust: return "调整"
-        case .income, .purchase: return "存下的钱"
+        case .income, .purchase: return "存着"
         case .transfer(_, let direction): return direction == .take ? "拿出来用" : "放回去"
         }
     }
