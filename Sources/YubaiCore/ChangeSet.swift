@@ -173,7 +173,9 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                 case .editPrinciple(let old, let new): return "将消费原则「\(old)」改为「\(new)」"
                 case .removePrinciple(let text): return "移除消费原则「\(text)」"
                 case .setFloorAmount(let amount):
-                    let total = max(amount ?? 0, ledger.fixedSavingsFromIncome(now: createdAt))
+                    var projected = ledger
+                    projected.setFixedSavingsTotal(amount ?? 0, now: createdAt)
+                    let total = projected.fixedSavingsTotal(now: createdAt)
                     return amount == nil && total == 0 ? "存着 0.00" : "存着 \(Money.text(total))"
                 }
             }

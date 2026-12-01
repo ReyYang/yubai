@@ -60,7 +60,7 @@ public struct JudgePurchaseTool: AssistantTool {
         var facts: [String: JSONValue] = ["title": .string(title), "amount": .money(amount), "hasProfile": .bool(hasProfile),
             "affordability": .object(["available": .money(funds.available), "available_after_purchase": .money(max(0, funds.spendable.rawR - amount)),
                 "overspend_after_purchase": .money(max(0, amount - funds.spendable.rawR)),
-                "bills_short_after_purchase": .money(max(0, amount - funds.spendable.rawR - funds.spendable.plannedSaving)),
+                "bills_short_after_purchase": .money(max(0, amount - funds.spendable.rawR - funds.spendable.remainingSaving)),
                 "fixed_savings": .money(funds.fixedSavingsTotal), "saving_target": .money(funds.savingTarget), "forecast": forecast,
                 "upcoming_payments": .array(funds.occurrences.filter { !$0.inflow }.map { .object([
                     "title": .string($0.title), "date": .string(Dates.text($0.date)), "amount": .money($0.amount)]) }), "warnings": .strings(funds.warnings)]),

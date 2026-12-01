@@ -139,9 +139,10 @@ final class SavingRuleLaterTests: XCTestCase {
         var ledger = Ledger()
         let calendar = Dates.calendar
         let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 12))!
+        ledger.accounts = [Account(name: "储蓄卡", at: Dates.parse("2026-10-01")!)]
         Savings.closeCycles(&ledger, now: now)
         XCTAssertEqual(ledger.savingHistory.count, 1)
-        XCTAssertFalse(ledger.savingHistory[0].tracked)
+        XCTAssertFalse(try XCTUnwrap(ledger.savingHistory.first).tracked)
         XCTAssertEqual(ledger.fixedSavings, 0)
         ledger.savingRule = .fixed(200_000)
         Savings.closeCycles(&ledger, now: now)

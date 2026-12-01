@@ -9,25 +9,11 @@ public struct CycleCover: Codable, Equatable, Sendable, Identifiable {
 }
 public struct ReserveAdjustment: Codable, Equatable, Sendable, Identifiable {
     public var id: UUID; public var date: Date; public var delta: Int64
+    /// Older adjustments were already included in the stored base.
+    var appliedToSavings: Bool?
     public init(id: UUID = UUID(), date: Date, delta: Int64) { self.id = id; self.date = date; self.delta = delta }
 }
 extension Ledger {
-    func reserveSpendingPostings(now: Date) -> [(date: Date, delta: Int64)] {
-        let active = entries.lazy.filter { $0.deletedAt == nil && $0.date <= now }
-        let purchases = active.filter { $0.nature == .expense && $0.fromReserve }
-        guard !purchases.isEmpty else { return [] }
-        var remaining = Dictionary(uniqueKeysWithValues: purchases.map { ($0.id, $0) })
-        var postings = Array(purchases.map { (date: $0.date, delta: -$0.amount) })
-        let refunds = active.filter { $0.nature == .refund }.sorted { $0.date < $1.date }
-        for refund in refunds {
-            guard let id = refund.relatedEntryID, var purchase = remaining[id] else { continue }
-            let amount = min(purchase.amount, refund.amount)
-            purchase.amount -= amount
-            remaining[id] = purchase
-            postings.append((max(purchase.date, refund.date), amount))
-        }
-        return postings
-    }
     func effectiveSavingTarget(_ rule: Int64, cycleStart: Date, now: Date) -> Int64 {
         let released = savingsTransfers.filter { $0.direction == .take && $0.date <= now && abs($0.cycleStart.timeIntervalSince(cycleStart)) <= 36 * 3600 }.reduce(Int64(0)) { $0 + $1.fromSetAside }
         return max(0, rule - released - cycleCovers.filter { $0.source == .saveLess && $0.date <= now && abs($0.cycleStart.timeIntervalSince(cycleStart)) <= 36 * 3600 }
@@ -111,7 +97,7 @@ public enum Reserve {
         for cycle in ledger.savingHistory where cycle.cycleEnd < now {
             let key = String(cycle.cycleStart.timeIntervalSince1970)
             let released = ledger.savingsTransfers.filter { $0.direction == .take && $0.date <= now && abs($0.cycleStart.timeIntervalSince(cycle.cycleStart)) <= 36 * 3600 }.reduce(Int64(0)) { $0 + $1.fromSetAside }
-            let monthly = cycle.saved + released - paidByCycle[cycle.cycleStart, default: 0]
+            let monthly = cycle.savedAtClose + released - paidByCycle[cycle.cycleStart, default: 0]
             if monthly != 0 {
                 lines.append(ReserveLine(id: "monthly:" + key, date: cycle.cycleStart, title: "", amount: monthly,
                                          kind: .monthly(cycleStart: cycle.cycleStart, pending: false)))
@@ -175,9 +161,12 @@ public enum Reserve {
     }
     public static func setTotal(_ total: Int64, in ledger: inout Ledger, now: Date) {
         let before = ledger.fixedSavingsTotal(now: now)
+        let adjustmentCount = ledger.reserveAdjustments.count
         ledger.setFixedSavingsTotal(total, now: now)
         let delta = ledger.fixedSavingsTotal(now: now) - before
-        if delta != 0 { ledger.reserveAdjustments.append(ReserveAdjustment(date: now, delta: delta)) }
+        if delta != 0, ledger.reserveAdjustments.count == adjustmentCount {
+            ledger.reserveAdjustments.append(ReserveAdjustment(date: now, delta: delta))
+        }
     }
     public static func suggestedMonthly(_ ledger: Ledger, now: Date) -> (average: Int64, suggestion: Int64)? {
         let cycles = Finance.completedCycles(ledger, now: now, limit: 3)

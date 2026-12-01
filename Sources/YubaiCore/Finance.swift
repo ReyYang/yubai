@@ -374,7 +374,7 @@ public enum Finance {
     }
     public static func assessPurchase(_ ledger: Ledger, amount: Int64, title purchaseTitle: String = "", category: String? = nil, subcategory: String? = nil, now: Date = Dates.now) -> PurchaseAssessment {
         let f = funds(ledger, now: now); let rawAfter = f.spendable.rawR - amount
-        let after = max(0, rawAfter), deficit = max(0, -rawAfter - f.spendable.plannedSaving)
+        let after = max(0, rawAfter), deficit = max(0, -rawAfter - f.spendable.remainingSaving)
         let incomplete = ledger.accounts.isEmpty || ledger.accounts.contains { !$0.reconciled } || !f.warnings.isEmpty
         let severity = deficit > 0 ? 2 : (rawAfter < 0 || incomplete || amount > f.available / 3 ? 1 : 0)
         let title = deficit > 0 ? "先别买" : rawAfter < 0 ? "等等再说" : (incomplete ? "买前先核对明细" : "已知安排内，可以承受")

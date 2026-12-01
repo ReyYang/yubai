@@ -4,7 +4,7 @@ public struct SpendableRow: Equatable, Identifiable, Sendable {
     public enum Kind: String, CaseIterable, Sendable { case balance, debt, savings, saving, bills }
     public var kind: Kind
     public var id: String { kind.rawValue }
-    /// Signed contribution to 还能花. The saving row is always the planned amount.
+    /// Signed contribution to 还能花. The saving row shows the plan still to be funded.
     public var amount: Int64
     public var originalAmount: Int64
     public var occurrences: [Occurrence] = []
@@ -45,6 +45,8 @@ public struct SpendableBreakdown: Equatable, Sendable {
     public var rawR: Int64
     public var income: Int64
     public var plannedSaving: Int64
+    var depositsApplied: Int64 = 0
+    public var remainingSaving: Int64 { max(0, plannedSaving - depositsApplied) }
     public var billsRest: Int64
     public var spent: Int64
     public var headlineAmount: Int64
@@ -57,11 +59,10 @@ public struct SpendableBreakdown: Equatable, Sendable {
         return false
     }
     public var spendableDisplayAmount: Int64 { showsSpendableDeficit ? deficit : available }
-    /// 超支: how far 还能花 is below zero. 先攒 stays at plannedSaving.
+    /// 超支: how far 还能花 is below zero.
     public var deficit: Int64 { max(0, -rawR) }
-    /// Money really left for this period's 先攒. Savings totals and 「已攒」 use this;
-    /// only the formula's 先攒 row shows the plan.
-    public var savingCovered: Int64 { max(0, min(plannedSaving, plannedSaving + rawR)) }
+    /// How much of the unfulfilled plan the current cash can cover.
+    public var savingCovered: Int64 { min(remainingSaving, max(0, remainingSaving + rawR)) }
     public var offersFormula: Bool { state != .spentFallback }
     public var headlineTitle: String {
         switch state { case .deficit: "超支"; case .spentFallback: "这个月花了"; default: "还能花" }
@@ -71,7 +72,7 @@ public struct SpendableBreakdown: Equatable, Sendable {
     public var interval: DateInterval { DateInterval(start: cycleStart, end: Dates.addDays(1, to: cycleEnd)) }
     public var billCount: Int { rows.first { $0.kind == .bills }?.occurrences.count ?? 0 }
     public var billsPaid: Int { bills.filter { $0.state == .paid }.count }
-    public var saving: Int64 { plannedSaving }
+    public var saving: Int64 { remainingSaving }
     public var savingRuleTarget: Int64 { plannedSaving }
     static let empty = Self(cycleStart: .distantPast, cycleEnd: .distantPast, rows: [], state: .spentFallback,
                             rawR: 0, income: 0, plannedSaving: 0, billsRest: 0, spent: 0, headlineAmount: 0)
@@ -92,36 +93,46 @@ extension Finance {
         let original = entry.relatedEntryID.flatMap { entriesByID[$0] } ?? entry
         let source = entry.nature == .refund ? original : entry
         guard !source.fromReserve else { return nil }
-        if entry.nature == .refund,
-           EntryRecovery.goesToReserve(entry, original: source, cycleStart: cycle(in: ledger, now: entry.date).start) {
+        if entry.nature == .refund, EntryRecovery.goesToReserve(entry) {
             return nil
         }
         return EntryRecovery.spendableAmount(entry, original: original, in: ledger)
     }
 
-    static func makeSpendableBreakdown(_ ledger: Ledger, now: Date, cycle: CycleInfo, commitments: [Occurrence],
-                                       cashAccounts: [Account], cash: Int64, debt: Int64, savings: Int64) -> SpendableBreakdown {
-        let entries = ledger.entries.filter { $0.deletedAt == nil && $0.date >= cycle.start && $0.date <= now }
+    static func savingIncome(in ledger: Ledger, cycle: CycleInfo, now: Date, cashAccountIDs: Set<UUID>) -> Int64 {
         let today = Dates.day(now)
         let cycleStartDay = Dates.day(cycle.start)
         let cycleEndDay = Dates.day(cycle.end)
-        let incomeEntries = ledger.entries.filter { entry in
+        return ledger.entries.reduce(Int64(0)) { total, entry in
             guard entry.deletedAt == nil, entry.date <= now, entry.kind != .adjustment,
-                  entry.nature == .income, !entry.intoFixedSavings else { return false }
+                  entry.nature == .income, !entry.intoFixedSavings, cashAccountIDs.contains(entry.accountID) else { return total }
             if let deferred = entry.countsFromCycleStart {
                 let effective = Dates.day(deferred)
-                return effective >= cycleStartDay && effective <= cycleEndDay && effective <= today
+                guard effective >= cycleStartDay, effective <= cycleEndDay, effective <= today else { return total }
+            } else if entry.date < cycle.start {
+                return total
             }
-            return entry.date >= cycle.start
+            return total + entry.amount
         }
+    }
+
+    static func makeSpendableBreakdown(_ ledger: Ledger, now: Date, cycle: CycleInfo, commitments: [Occurrence],
+                                       cashAccounts: [Account], cash: Int64, debt: Int64, savings: Int64) -> SpendableBreakdown {
+        let entries = ledger.entries.filter { $0.deletedAt == nil && $0.date >= cycle.start && $0.date <= now }
         let lookup = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
-        let income = incomeEntries.reduce(Int64(0)) { $0 + $1.amount }
+        let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
+        let income = savingIncome(in: ledger, cycle: cycle, now: now, cashAccountIDs: Set(cashAccounts.map(\.id)))
         let spent = entries.reduce(Int64(0)) { total, entry in
             total + (periodSpending(for: entry, in: ledger, entriesByID: lookup) ?? 0)
         }
         let planned = plannedSaving(in: ledger, income: income, cycleStart: cycle.start, now: now)
+        let periodEnd = Dates.addDays(1, to: cycle.end)
+        let deposited = ledger.savingsDeposits(accountsByID: accountsByID, now: now)
+            .filter { $0.date >= cycle.start && $0.date < periodEnd }.reduce(Int64(0)) { $0 + $1.amount }
+        let depositsApplied = min(planned, deposited)
+        let remaining = planned - depositsApplied
         let bills = commitments.reduce(Int64(0)) { $0 + $1.amount }
-        let raw = cash - debt - savings - planned - bills
+        let raw = cash - debt - max(0, savings) - remaining - bills
         let deficit = max(0, -raw)
         let known = ledger.lastReconciledAt != nil || cashAccounts.contains(where: \.hasOpeningBalance)
         let state: SpendableBreakdown.State = !known ? .spentFallback : deficit > 0 ? .deficit(amount: deficit, bill: commitments.first) : .normal
@@ -134,9 +145,9 @@ extension Finance {
         let fast = fill >= 1 || (freeTotal > 0 && spent > 0 && Decimal(spent) * Decimal(totalDays) * 20 > Decimal(freeTotal) * (Decimal(elapsedDays) * 20 + Decimal(totalDays) * 3))
         var rows = [SpendableRow(kind: .balance, amount: cash, originalAmount: cash, accountIDs: cashAccounts.map(\.id))]
         if debt != 0 { rows.append(SpendableRow(kind: .debt, amount: -debt, originalAmount: debt)) }
-        if savings != 0 { rows.append(SpendableRow(kind: .savings, amount: -savings, originalAmount: savings)) }
-        if planned != 0 {
-            rows.append(SpendableRow(kind: .saving, amount: -planned, originalAmount: planned,
+        if savings > 0 { rows.append(SpendableRow(kind: .savings, amount: -savings, originalAmount: savings)) }
+        if remaining > 0 {
+            rows.append(SpendableRow(kind: .saving, amount: -remaining, originalAmount: remaining,
                 transferIDs: ledger.savingsTransfers.filter { $0.date >= cycle.start && $0.date <= now && $0.fromSetAside > 0 }.map(\.id),
                 coverIDs: ledger.cycleCovers.filter { $0.source == .saveLess && $0.cycleStart == cycle.start && $0.date <= now }.map(\.id),
                 paybackIDs: Reserve.paybackAmounts(ledger, cycleStart: cycle.start, now: now).map(\.id),
@@ -144,7 +155,7 @@ extension Finance {
         }
         if bills != 0 { rows.append(SpendableRow(kind: .bills, amount: -bills, originalAmount: bills, occurrences: commitments)) }
         return SpendableBreakdown(cycleStart: cycle.start, cycleEnd: cycle.end, asOf: now, rows: rows, state: state, rawR: raw,
-            income: income, plannedSaving: planned, billsRest: bills, spent: spent,
+            income: income, plannedSaving: planned, depositsApplied: depositsApplied, billsRest: bills, spent: spent,
             headlineAmount: !known ? max(0, spent) : deficit > 0 ? deficit : max(0, raw),
             waterBar: known ? .init(fill: fill, tick: tick, fast: fast) : nil)
     }

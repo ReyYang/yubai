@@ -381,12 +381,8 @@ public enum EntrySaveMapper {
         let cycle = Finance.cycle(in: ledger, now: now)
         func inCycle(_ date: Date) -> Bool { Dates.day(date) >= Dates.day(cycle.start) && Dates.day(date) <= Dates.day(cycle.end) }
         let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
-        let saved = ledger.activeEntries.reduce(Int64(0)) { total, entry in
-            let date = ledger.investmentPostingDate(for: entry, accountsByID: accountsByID)
-                ?? ledger.fixedSavingsPosting(for: entry, accountsByID: accountsByID, now: .distantFuture)?.date
-            guard let date, inCycle(date) else { return total }
-            return total + entry.amount
-        }
+        let saved = ledger.savingsDeposits(accountsByID: accountsByID, now: .distantFuture)
+            .filter { inCycle($0.date) }.reduce(Int64(0)) { $0 + $1.amount }
         return saved + (inCycle(draftDate) ? max(0, draftAmount) : 0)
     }
 

@@ -53,9 +53,9 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(result.spent, Finance.spendableBreakdown(ledger, now: now).spent)
         XCTAssertEqual(result.spent, 20_000)
         XCTAssertEqual(result.previousSpent, 12_000)
-        XCTAssertEqual(result.saved, 25_000)
+        XCTAssertEqual(result.saved, 20_000)
         XCTAssertEqual(result.previousSaved, 15_000)
-        XCTAssertEqual(result.savedDelta, 10_000)
+        XCTAssertEqual(result.savedDelta, 5_000)
     }
 
     private func history(_ amounts: [String: Int64], account: Account, months: [String] = ["2026-08", "2026-09", "2026-10"]) -> [Entry] {

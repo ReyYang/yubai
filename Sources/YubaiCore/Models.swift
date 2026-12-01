@@ -1281,6 +1281,7 @@ public struct Ledger: Codable, Equatable, Sendable {
               Set(savingHistory.map(\.cycleStart)).count == savingHistory.count,
               savingHistory.allSatisfy({ dateValid($0.cycleStart) && dateValid($0.cycleEnd) && $0.cycleStart <= $0.cycleEnd &&
                   (0...Money.limit).contains($0.income) && (0...Money.limit).contains($0.target) && (0...$0.target).contains($0.saved) &&
+                  (0...$0.saved).contains($0.depositsApplied ?? 0) &&
                   (0...Money.limit).contains($0.leftover) && ($0.unspent.map { (0...Money.limit).contains($0) } ?? true) })
         else { throw YubaiError.invalid("攒钱的金额或周期无效。") }
         guard paydayConfirmSince.map(dateValid) ?? true,
@@ -1288,7 +1289,10 @@ public struct Ledger: Codable, Equatable, Sendable {
               Set(cycleCovers.map(\.id)).count == cycleCovers.count,
               cycleCovers.allSatisfy({ dateValid($0.cycleStart) && dateValid($0.date) && (1...Money.limit).contains($0.amount) }),
               Set(reserveAdjustments.map(\.id)).count == reserveAdjustments.count,
-              reserveAdjustments.allSatisfy({ dateValid($0.date) && (-Money.limit...Money.limit).contains($0.delta) })
+              reserveAdjustments.allSatisfy({
+                  let limit = $0.appliedToSavings == true ? Money.limit + Int64.max / 4 : Money.limit
+                  return dateValid($0.date) && (-limit...limit).contains($0.delta)
+              })
         else { throw YubaiError.invalid("攒钱的金额或周期无效。") }
         try Reserve.validatePaybacks(in: self)
         try Reserve.validateFlexibleSavings(in: self)
