@@ -32,6 +32,8 @@ import YubaiCore
 
     // MARK: Messages
     var error: String?
+    /// 出错的第二类：不丢数据也不要授权的失败，底部琥珀提示条。一次一条，新的替换旧的。
+    var warning: WarningBar?
     var errorHosts: [UUID] = []
     var toastRevision = 0
     var toast: String? { didSet { if toast != nil { toastRevision &+= 1 }; toastDeadline = nil } }
@@ -43,7 +45,10 @@ import YubaiCore
     var oftenMenu = HomeFixture.current?.isOften == true
     /// The bill whose long-press menu is open.
     var billMenu: BillMenuRequest?
-    var billCardID: UUID?
+    /// Opening bumps `billCardOpening`, even for the card already showing, so a card tapped again while it
+    /// fades opens afresh and the fading one's late close cannot dismiss it.
+    var billCardID: UUID? { didSet { if billCardID != nil { billCardOpening &+= 1 } } }
+    private(set) var billCardOpening = 0
     /// The last home deletion’s 撤销 bar. Clears at its deadline or when the app enters the background.
     var billUndo: BillUndoNotice?
     @ObservationIgnored var billUndoExpiry: Task<Void, Never>?
@@ -62,5 +67,27 @@ import YubaiCore
         if pagingLocked { pagingLocked = false }
         #endif
         navigationRevision &+= 1
+    }
+}
+
+/// A failure that loses nothing and needs no permission: the reason, and where to fix it when there is one place.
+struct WarningBar: Equatable, Identifiable {
+    enum Action: Equatable {
+        case storage
+        var title: String {
+            switch self { case .storage: "看存储空间" }
+        }
+    }
+    var id = UUID()
+    let message: String
+    var action: Action? = nil
+
+    /// The third kind keeps the system dialog: the ledger cannot be read, or iOS has to grant something.
+    static func needsDialog(_ message: String, ledgerUnreadable: Bool) -> Bool {
+        ledgerUnreadable || ["权限", "授权", "相机", "相册", "通知没开"].contains { message.contains($0) }
+    }
+    /// The bar shows the reason only: a trailing 。 reads as a sentence.
+    static func reason(_ message: String) -> String {
+        message.hasSuffix("。") ? String(message.dropLast()) : message
     }
 }

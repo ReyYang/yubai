@@ -45,7 +45,7 @@ public enum SettingsAction: Hashable, Sendable {
 
     public enum Sheet: Hashable, Sendable, CaseIterable { case cycle, saving, appearance, export }
     public enum Route: Hashable, Sendable, CaseIterable {
-        case recurring, categories, accounts, quickCapture, aiSettings, memories, wishesHub, notices
+        case recurring, categories, accounts, quickCapture, aiSettings, memories, wishesHub
         case backup, importHistory, storage
     }
 }

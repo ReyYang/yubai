@@ -41,7 +41,10 @@ struct BillFloatingCardOverlay: View {
             .padding(DS.Space.s16)
             .scaleEffect(shown || reduced ? 1 : DSMotion.Role.floatCard.initialScale)
             .opacity(shown ? 1 : 0)
-        }.accessibilityAddTraits(.isModal).accessibilityAction(.escape) { close() }
+        }
+        // Fading out, it no longer takes touches: the next tap reaches the page (产品审计 4).
+        .allowsHitTesting(!closing)
+        .accessibilityAddTraits(.isModal).accessibilityAction(.escape) { close() }
             .onAppear {
                 withAnimation(DSMotion.animation(.floatCard, reduceMotion: reduced, property: .opacity)) { shown = true }
             }

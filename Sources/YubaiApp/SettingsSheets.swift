@@ -14,6 +14,7 @@ enum SettingsSheet: Hashable, Identifiable {
     case captureCard(String), captureMerchant(String), captureAddCard
     case accountAdd(AccountType?, onboarding: Bool)
     case accountName(UUID), accountType(UUID), accountLimit(UUID), accountDay(UUID, statement: Bool)
+    case onboardBalance(UUID)
     var id: Self { self }
 }
 
@@ -79,6 +80,7 @@ struct SettingsSheetHost: View {
         switch sheet {
         case .cycle: CycleDaySheet()
         case .saving: SavingAmountSheet()
+        case .onboardBalance(let id): OnboardBalanceSheet(accountID: id)
         case .appearance: AppearanceSheet()
         case .export: ExportSheet()
         case .apiKey(let enabling): APIKeySheet(enabling: enabling)
@@ -100,13 +102,51 @@ struct SettingsSheetHost: View {
         case .captureMerchant(let key): CaptureMerchantSheet(key: key)
         case .captureAddCard: CaptureCardSheet(card: nil)
         case let .accountAdd(type, onboarding): AccountAddSheet(type: type ?? .debit, onboarding: onboarding)
-        case .accountName(let id): TextEntrySheet(title: "名称", placeholder: "名称", initial: store.ledger.accounts.first { $0.id == id }?.name ?? "", identifier: "accountName") { name, ledger in
+        case .accountName(let id): TextEntrySheet(title: "名称", placeholder: "名称", initial: store.ledger.accounts.first { $0.id == id }?.name ?? "", identifier: "accountName",
+                                                  check: { name, ledger in AccountFormCheck.nameProblem(name, excluding: id, in: ledger)?.message }) { name, ledger in
             try Accounts.update(id, .init(name: name), in: &ledger, now: Dates.now)
         }
         case .accountType(let id): AccountTypeSheet(accountID: id)
         case .accountLimit(let id): CreditLimitSheet(accountID: id)
         case let .accountDay(id, statement): AccountDaySheet(accountID: id, statement: statement)
         }
+    }
+}
+
+// MARK: 出错 · 指到某一行
+
+/// A form row that would stop the save: a 1.5 warn border, the reason 8 below it, one shake and a warning tap.
+/// Reduce Motion keeps the border and drops the shake (EntryShake). `trigger` changes each time the row is marked.
+struct FieldProblemRow: ViewModifier {
+    let message: String?
+    let radius: CGFloat
+    let trigger: Int
+
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.s8) {
+            content
+                .overlay {
+                    if message != nil {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(DS.Color.warn, lineWidth: DS.Stroke.focus).allowsHitTesting(false)
+                    }
+                }
+                .modifier(EntryShake(trigger: trigger))
+            if let message {
+                HStack(spacing: DS.Space.s4) {
+                    DSIconView(icon: .warning, size: SettingsSpec.problemIcon, color: DS.Color.warnInk)
+                    Text(message).dsText(DS.Font.tSub).foregroundStyle(DS.Color.warnInk)
+                }
+                .padding(.leading, DS.Space.s12)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+extension View {
+    func fieldProblem(_ message: String?, radius: CGFloat = DS.Radius.s, trigger: Int) -> some View {
+        modifier(FieldProblemRow(message: message, radius: radius, trigger: trigger))
     }
 }
 
@@ -117,6 +157,7 @@ struct SettingsSheetFrame<Content: View>: View {
     let title: String
     var identifier = "settingsSheet"
     var after: SettingsSheet? = nil
+    var action: SheetHeaderAction? = nil
     @ViewBuilder var content: (_ close: @escaping () -> Void) -> Content
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var dsReduceMotion
@@ -126,7 +167,11 @@ struct SettingsSheetFrame<Content: View>: View {
     private var reduced: Bool { !animationsEnabled || dsReduceMotion }
 
     var body: some View {
-        OverviewSheet(title: title, motion: motion, close: finish) {
+        OverviewSheet(title: title, motion: motion, close: finish, action: action.map { action in
+            SheetHeaderAction(title: action.title, identifier: action.identifier) {
+                action.run(); motion.close(reduced: reduced, sealed: true, onClose: finish)
+            }
+        }) {
             content { motion.close(reduced: reduced, sealed: true, onClose: finish) }
         }
         .accessibilityIdentifier(identifier)
@@ -403,15 +448,32 @@ struct ExportSheet: View {
         let name = "余白账目-" + Dates.text(store.ledger.financialNow) + ".csv"
         exporting = true
         Task {
-            let url = await Task.detached(priority: .userInitiated) { () -> URL? in
+            let written = await Task.detached(priority: .userInitiated) { () -> Result<URL, Error> in
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-                do { try LedgerBackup.entriesCSV(ledger, in: interval).write(to: url, options: .atomic); return url } catch { return nil }
+                do { try LedgerBackup.entriesCSV(ledger, in: interval).write(to: url, options: .atomic); return .success(url) } catch { return .failure(error) }
             }.value
             exporting = false
-            guard let url else { store.navigation.error = "没能写出文件，存储空间可能不够。"; return }
+            let url: URL
+            switch written {
+            case .success(let file): url = file
+            case .failure(let error):
+                // Out of space has one place to fix it; anything else says its own reason.
+                store.navigation.warning = ExportFailure.isOutOfSpace(error)
+                    ? WarningBar(message: "没导出，存储空间不够", action: .storage)
+                    : WarningBar(message: WarningBar.reason(error.localizedDescription))
+                return
+            }
             SystemShare.present(url)
             close()
         }
+    }
+}
+
+enum ExportFailure {
+    static func isOutOfSpace(_ error: Error) -> Bool {
+        let error = error as NSError
+        return (error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError)
+            || (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOSPC))
     }
 }
 
@@ -437,26 +499,42 @@ struct TextEntrySheet: View {
     let placeholder: String
     let initial: String
     let identifier: String
+    /// A reason the text cannot be saved, shown on the row (同名账户…); nil when the form has no such check.
+    var check: ((String, Ledger) -> String?)? = nil
     let save: (String, inout Ledger) throws -> Void
     @Environment(AppStore.self) private var store
     @State private var text = ""
     @State private var loaded = false
+    @State private var problem: String?
+    @State private var pulse = 0
+    @AccessibilityFocusState private var fieldFocused: Bool
 
     var body: some View {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         SettingsSheetFrame(title: title, identifier: identifier + "Sheet") { close in
             VStack(spacing: DS.Space.s16) {
                 DSInlineTextField(title: placeholder, text: $text, onSubmit: { commit(close) }).accessibilityIdentifier(identifier)
-                DSButton("完成", enabled: !clean.isEmpty && clean != initial) { commit(close) }.accessibilityIdentifier(identifier + "Done")
+                    .accessibilityFocused($fieldFocused)
+                    .fieldProblem(problem, trigger: pulse)
+                DSButton("完成", enabled: problem == nil && !clean.isEmpty && clean != initial) { commit(close) }.accessibilityIdentifier(identifier + "Done")
+                    .opacity(problem == nil ? 1 : SettingsSpec.problemDimmed)
             }
             .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4).padding(.bottom, DS.Space.s20)
         }
         .onAppear { if !loaded { loaded = true; text = initial } }
+        .onChange(of: text) { _, _ in problem = nil }
     }
 
     private func commit(_ close: @escaping () -> Void) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, clean != initial else { return }
+        if let reason = check?(clean, store.ledger.current) {
+            problem = reason; pulse &+= 1; fieldFocused = true
+            #if os(iOS)
+            AccessibilityNotification.Announcement(placeholder + "，" + reason).post()
+            #endif
+            return
+        }
         if store.update(title, entryMotion: false, showToast: false, { try save(clean, &$0) }) { close() }
     }
 }
@@ -798,6 +876,9 @@ struct AccountAddSheet: View {
     @State private var replace = false
     @State private var loaded = false
     @FocusState private var nameFocused: Bool
+    @State private var problem: AccountFormCheck.Problem?
+    @State private var pulse = 0
+    @AccessibilityFocusState private var problemFocus: AccountFormCheck.Field?
 
     init(type: AccountType, onboarding: Bool) {
         self.onboarding = onboarding
@@ -818,12 +899,14 @@ struct AccountAddSheet: View {
                     DSInlineTextField(title: "名称", text: $name, autoFocus: false, embedded: true)
                         .focused($nameFocused)
                         .accessibilityIdentifier("accountName")
+                        .accessibilityFocused($problemFocus, equals: .name)
                         .padding(.horizontal, SettingsSpec.cardInset).frame(minHeight: SettingsSpec.nameField)
                         .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
                         .overlay {
                             RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
                                 .strokeBorder(nameFocused ? DS.Color.accent : DS.Color.separator, lineWidth: nameFocused ? DS.Stroke.focus : DS.Stroke.hairline)
                         }
+                        .fieldProblem(problem?.field == .name ? problem?.message : nil, trigger: problem?.field == .name ? pulse : 0)
                         .padding(.top, SettingsSpec.chipsTop)
                     VStack(alignment: .leading, spacing: OverviewSpec.headingGap) {
                         Text(type.balanceLabel).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
@@ -840,9 +923,13 @@ struct AccountAddSheet: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { nameFocused = false }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityFocused($problemFocus, equals: .balance)
+                    .fieldProblem(problem?.field == .balance ? problem?.message : nil, trigger: problem?.field == .balance ? pulse : 0)
                     .padding(.top, SettingsSpec.balanceTop)
                 }.padding(.top, DS.Space.s4)
-                DSButton("添加", enabled: !clean.isEmpty) { save(close) }.accessibilityIdentifier("saveAccount")
+                DSButton("添加", enabled: problem == nil && !clean.isEmpty) { save(close) }.accessibilityIdentifier("saveAccount")
+                    .opacity(problem == nil ? 1 : SettingsSpec.problemDimmed)
                     .padding(.top, OverviewSpec.valuationApplyTop)
             }.padding(.horizontal, DS.Space.s20).padding(.bottom, OverviewSpec.valuationApplyTop)
             if !nameFocused {
@@ -859,6 +946,13 @@ struct AccountAddSheet: View {
             }
             if let fixture = store.settingsFixture?.accountAdd { name = fixture.name; keypad = EntryKeypad(amount: fixture.amount); replace = true }
         }
+        // Changing the marked row clears it at once; leaving the name row checks it.
+        .onChange(of: name) { _, _ in if problem?.field == .name { problem = nil } }
+        .onChange(of: keypad) { _, _ in if problem?.field == .balance { problem = nil } }
+        .onChange(of: nameFocused) { _, focused in
+            guard !focused, problem == nil, let found = nameProblem(name) else { return }
+            mark(found)
+        }
     }
 
     private func press(_ key: String) {
@@ -866,9 +960,24 @@ struct AccountAddSheet: View {
         keypad.press(key)
     }
 
+    /// 首次打开 checks against the other cards (picked or not; this card's own when editing it), the rest against the ledger.
+    private func nameProblem(_ name: String) -> AccountFormCheck.Problem? {
+        onboarding ? AccountFormCheck.nameProblem(name, among: store.navigation.onboarding.names(except: store.navigation.onboarding.editing))
+                   : AccountFormCheck.nameProblem(name, in: store.ledger.current)
+    }
+
+    /// Marks the topmost problem row: border, reason, one shake, VoiceOver lands on it.
+    private func mark(_ found: AccountFormCheck.Problem) {
+        problem = found; pulse &+= 1; problemFocus = found.field
+        #if os(iOS)
+        AccessibilityNotification.Announcement((found.field == .name ? "名称，" : type.balanceLabel + "，") + found.message).post()
+        #endif
+    }
+
     private func save(_ close: @escaping () -> Void) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines), amount = keypad.amount ?? 0
         guard !clean.isEmpty else { return }
+        if let found = nameProblem(clean) ?? AccountFormCheck.balanceProblem(amount) { mark(found); return }
         if onboarding {
             store.navigation.onboarding.upsert(OnboardingAccount(type: type, name: clean, amount: amount, selected: true))
             close(); return

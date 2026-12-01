@@ -1,6 +1,9 @@
 import SwiftUI
 
 public struct Toast: View {
+    /// `.warning` is the amber bar for a failure that lost nothing: warn colors, a plain text action,
+    /// at most two lines, six seconds.
+    public enum Tone: Sendable { case neutral, warning }
     @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var phase
@@ -20,8 +23,10 @@ public struct Toast: View {
     public var undoIdentifier = "undoLastChange"
     /// A bar with its own end time (the 4-second delete bar); entering the background still dismisses it at once.
     public var deadline: Date? = nil
+    public var tone: Tone = .neutral
+    private var warning: Bool { tone == .warning }
     private var truncated: Bool { !textSize.isAccessibilitySize && availableWidth > 0 && intrinsicWidth > availableWidth + 0.5 }
-    private var hasChevron: Bool { !textSize.isAccessibilitySize && (truncated || expanded) }
+    private var hasChevron: Bool { !warning && !textSize.isAccessibilitySize && (truncated || expanded) }
     private var scrollsMessage: Bool { expanded || textSize.isAccessibilitySize }
     private var timerKey: String { text + "-\(expanded)-\(visible)-\(phase)-\(voiceOver)" }
     public var body: some View {
@@ -33,7 +38,7 @@ public struct Toast: View {
                 if let deadline, deadline <= Date(), !voiceOver { onDismiss?(); return }
                 withAnimation(DSMotion.animation(.popIn, reduceMotion: reduceMotion)) { visible = true }
                 #if os(iOS)
-                AccessibilityNotification.Announcement(text + (onUndo == nil ? "" : "，可撤销")).post()
+                AccessibilityNotification.Announcement(text + (onUndo == nil || warning ? "" : "，可撤销")).post()
                 #endif
             }
             .task(id: timerKey) {
@@ -49,7 +54,7 @@ public struct Toast: View {
                 else {
                     // The clock starts once the bar has been seen: not while the app is only coming back.
                     guard phase == .active else { return }
-                    end = Date().addingTimeInterval(onUndo == nil ? Self.plainLifetime : Self.undoLifetime)
+                    end = Date().addingTimeInterval(onUndo == nil && !warning ? Self.plainLifetime : Self.undoLifetime)
                     endsAt = (text, end)
                 }
                 let wait = end.timeIntervalSinceNow
@@ -95,7 +100,13 @@ public struct Toast: View {
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("toastBody")
-            if let onUndo {
+            if let onUndo, warning {
+                Button(action: onUndo) {
+                    Text(undoTitle).dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.warnStrong)
+                        .fixedSize().padding(.horizontal, DS.Space.s8).frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                }.fixedSize().dsPressStyle()
+                    .accessibilityIdentifier(undoIdentifier)
+            } else if let onUndo {
                 Button(action: onUndo) {
                     Text(undoTitle).yubaiFont(YubaiFont.row, weight: .semibold).foregroundStyle(YubaiColor.brandInk)
                         .fixedSize().padding(.horizontal, YubaiSpace.space16).frame(minHeight: YubaiSize.tapMin)
@@ -114,8 +125,8 @@ public struct Toast: View {
                     .hidden().accessibilityHidden(true).allowsHitTesting(false)
                     .frame(width: 0, height: 0).clipped()
             }
-            .frame(minHeight: YubaiSize.buttonHeight).background(YubaiColor.raised, in: RoundedRectangle(cornerRadius: YubaiRadius.row, style: .continuous)).yubaiShadow(YubaiShadow.card)
-            .padding(.horizontal, YubaiSpace.insetPage).padding(.bottom, YubaiSpace.gapGroup)
+            .frame(minHeight: YubaiSize.buttonHeight)
+            .modifier(ToastSurface(warning: warning))
             .transition(DSMotion.toastTransition(reduceMotion: reduceMotion))
             .simultaneousGesture(DragGesture(minimumDistance: YubaiSpace.gapGroup).onEnded { value in
                 if value.translation.height > YubaiSpace.gapSection { dismiss() }
@@ -123,10 +134,10 @@ public struct Toast: View {
     }
     private var message: some View {
         Button(action: toggle) {
-            Text(text).yubaiFont(YubaiFont.body).foregroundStyle(YubaiColor.label)
+            messageText
                 // Only a measured long message may collapse. Short receipts must
                 // retain every glyph, including during the first layout pass.
-                .lineLimit(expanded || textSize.isAccessibilitySize || !truncated ? nil : 1).truncationMode(.tail)
+                .lineLimit(warning ? 2 : expanded || textSize.isAccessibilitySize || !truncated ? nil : 1).truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true).yubaiTextLineBox(YubaiFont.body)
                 .frame(maxWidth: .infinity, minHeight: YubaiSize.tapMin, alignment: .leading)
                 .yubaiHitTarget(alignment: .leading)
@@ -136,14 +147,19 @@ public struct Toast: View {
         }.buttonStyle(.plain)
             .accessibilityLabel(text).accessibilityIdentifier(messageIdentifier)
     }
+    @ViewBuilder private var messageText: some View {
+        if warning { Text(text).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.warnStrong) }
+        else { Text(text).yubaiFont(YubaiFont.body).foregroundStyle(YubaiColor.label) }
+    }
     private func toggle() {
-        if expanded || !truncated { dismiss() }
+        if warning || expanded || !truncated { dismiss() }
         else { withAnimation(DSMotion.animation(.accordion, reduceMotion: reduceMotion)) { expanded = true } }
     }
     private func dismiss() {
         withAnimation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion)) { visible = false; onDismiss?() }
     }
-    public init(text: String, undoTitle: String = "撤销", onUndo: (() -> Void)? = nil, onDismiss: (() -> Void)? = nil, messageIdentifier: String = "toastMessage", undoIdentifier: String = "undoLastChange", deadline: Date? = nil) {
+    public init(text: String, undoTitle: String = "撤销", onUndo: (() -> Void)? = nil, onDismiss: (() -> Void)? = nil, messageIdentifier: String = "toastMessage", undoIdentifier: String = "undoLastChange", deadline: Date? = nil, tone: Tone = .neutral) {
+        self.tone = tone
         self.text = text
         self.undoTitle = undoTitle
         self.onUndo = onUndo
@@ -151,5 +167,23 @@ public struct Toast: View {
         self.messageIdentifier = messageIdentifier
         self.undoIdentifier = undoIdentifier
         self.deadline = deadline
+    }
+}
+
+/// The bar's surface. The amber bar uses design-system tokens (产品问题 · 批次 B3: 圆角 20、float 阴影、左右 16);
+/// the neutral bar keeps its current look until it is redrawn.
+private struct ToastSurface: ViewModifier {
+    let warning: Bool
+    func body(content: Content) -> some View {
+        if warning {
+            content
+                .background(DS.Color.warnSoft, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+                .dsShadow(DS.Shadow.float)
+                .padding(.horizontal, DS.Space.s16).padding(.bottom, DS.Space.s12)
+        } else {
+            content
+                .background(YubaiColor.raised, in: RoundedRectangle(cornerRadius: YubaiRadius.row, style: .continuous)).yubaiShadow(YubaiShadow.card)
+                .padding(.horizontal, YubaiSpace.insetPage).padding(.bottom, YubaiSpace.gapGroup)
+        }
     }
 }

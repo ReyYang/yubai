@@ -8,6 +8,8 @@ import YubaiCore
     var period: OverviewPeriodSelection = .current
     var customRange: ClosedRange<Date>?
     var reviewPeriodSheet: OverviewPeriodSelection?
+    /// Bumped on each open, so a closing picker's late callback never dismisses the one opened after it.
+    var reviewPeriodOpening = 0
     var accountValuationTarget: AccountValuationTarget?
     var accountValuationInitial: Int64?
 

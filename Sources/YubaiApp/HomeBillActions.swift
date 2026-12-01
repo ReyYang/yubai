@@ -51,6 +51,7 @@ extension AppStore {
     func dismissToastsOnBackground() {
         selection.end()
         navigation.toast = nil
+        navigation.warning = nil
         navigation.billUndo = nil
         navigation.billUndoExpiry?.cancel()
         navigation.billUndoExpiry = nil

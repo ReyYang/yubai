@@ -1,6 +1,6 @@
 import XCTest
 
-/// 设置 · 心愿与回顾 routes to its three pages; 导入记录 → 导入账单 opens import.
+/// 设置 · 心愿与回顾 routes to its three pages; 导入账单 opens import.
 final class SettingsHubTests: YubaiUITestCase {
     private let app = XCUIApplication()
 

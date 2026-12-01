@@ -43,6 +43,11 @@ struct OnboardingAccount: Identifiable, Equatable {
         editing = nil
     }
 
+    /// Every other card's name, picked or not: picking one later must not collide (产品问题 · 批次 B3).
+    func names(except id: UUID?) -> [String] {
+        accounts.filter { $0.id != id }.map(\.name)
+    }
+
     var liquidCash: Int64 {
         accounts.filter { $0.selected && $0.type.kind != .credit && $0.type.kind != .investment }.reduce(0) { $0 + ($1.amount ?? 0) }
     }
@@ -265,10 +270,15 @@ private struct OnboardSaving: View {
 private struct OnboardAccounts: View {
     let draft: OnboardingDraft
     @Environment(AppStore.self) private var store
+    @Environment(\.dsReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var dynamicType
 
     var body: some View {
+        // At accessibility sizes the tiles stack one per row: scroll, and keep the last clear of 开始用余白.
+        ScrollView {
         VStack(spacing: .zero) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: SettingsSpec.accountGap), count: SettingsSpec.onboardColumns),
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: SettingsSpec.accountGap),
+                                     count: dynamicType.isAccessibilitySize ? SettingsSpec.onboardColumnsLarge : SettingsSpec.onboardColumns),
                       spacing: SettingsSpec.accountGap) {
                 ForEach(draft.accounts) { account in tile(account) }
                 Button {
@@ -301,17 +311,22 @@ private struct OnboardAccounts: View {
             .padding(.top, DS.Space.s20)
         }
         .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s20)
+        .padding(.bottom, SettingsSpec.onboardScrollClearance)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
     }
 
+    /// First tap selects; the next opens the balance: a new one through 添加账户, a filled one to change it.
     private func tile(_ account: OnboardingAccount) -> some View {
         Button {
             if !account.selected, let index = draft.accounts.firstIndex(where: { $0.id == account.id }) {
-                draft.accounts[index].selected = true
+                withAnimation(DSMotion.animation(.control, reduceMotion: reduced)) { draft.accounts[index].selected = true }
             } else if account.amount == nil {
                 draft.editing = account.id
                 store.navigation.settingsSheet = .accountAdd(account.type, onboarding: true)
-            } else if let index = draft.accounts.firstIndex(where: { $0.id == account.id }) {
-                draft.accounts[index].selected = false
+            } else {
+                store.navigation.settingsSheet = .onboardBalance(account.id)
             }
         } label: {
             VStack(alignment: .leading, spacing: .zero) {
@@ -342,7 +357,121 @@ private struct OnboardAccounts: View {
             .contentShape(Rectangle())
         }
         .dsPressStyle()
-        .accessibilityAddTraits(account.selected ? .isSelected : [])
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(account.name)
+        .accessibilityValue(account.amount.map { (account.type == .credit ? "欠款 " : "余额 ") + Self.spoken($0) + " 元" } ?? "")
+        .accessibilityHint(account.amount == nil ? "" : "轻点两下修改")
+        .accessibilityAddTraits(account.selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("onboardAccount_" + account.name)
+    }
+}
+
+private extension OnboardAccounts {
+    /// VoiceOver reads 12000 元, not 12,000.00.
+    static func spoken(_ cents: Int64) -> String {
+        cents % 100 == 0 ? "\(cents / 100)" : (Decimal(cents) / 100).formatted(.number.grouping(.never))
+    }
+}
+
+/// 首次打开 · 改余额: a filled account's name and balance. 保存 keeps it; 不选了 drops the account
+/// and its balance; the scrim or a pull down leaves it as it was.
+struct OnboardBalanceSheet: View {
+    let accountID: UUID
+    @Environment(AppStore.self) private var store
+    @State private var name = ""
+    @State private var keypad = EntryKeypad()
+    @State private var replace = true
+    @State private var loaded = false
+    @FocusState private var nameFocused: Bool
+    @State private var problem: String?
+    @State private var pulse = 0
+    @AccessibilityFocusState private var nameA11yFocus: Bool
+
+    var body: some View {
+        let draft = store.navigation.onboarding
+        let account = draft.accounts.first { $0.id == accountID }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let amount = keypad.amount ?? 0
+        SettingsSheetFrame(title: account?.name ?? "", identifier: "onboardBalanceSheet",
+                           action: SheetHeaderAction(title: "不选了", identifier: "onboardDeselect") { deselect() }) { close in
+            VStack(spacing: .zero) {
+                VStack(spacing: SettingsSpec.balanceTop) {
+                    DSInlineTextField(title: "名称", text: $name, autoFocus: false, embedded: true)
+                        .focused($nameFocused)
+                        .accessibilityIdentifier("onboardBalanceName")
+                        .accessibilityFocused($nameA11yFocus)
+                        .padding(.horizontal, SettingsSpec.cardInset).frame(minHeight: SettingsSpec.balanceNameRow)
+                        .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+                                .strokeBorder(nameFocused ? DS.Color.accent : DS.Color.separator, lineWidth: nameFocused ? DS.Stroke.focus : DS.Stroke.hairline)
+                        }
+                        .fieldProblem(problem, trigger: pulse)
+                    HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
+                        Text((account?.type ?? .debit).balanceLabel).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
+                        Spacer(minLength: DS.Space.s8)
+                        Text(SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(amount) : keypad.groupedText))
+                            .dsText(SettingsSpec.balanceNumber).foregroundStyle(DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                            .padding(.horizontal, DS.Space.s4)
+                            // Selected on open: the first digit replaces it, as in a text field.
+                            .background(replace && !nameFocused ? DS.Color.accentSoft : .clear, in: .rect(cornerRadius: DS.Radius.xs, style: .continuous))
+                            .accessibilityIdentifier("onboardBalanceAmount")
+                    }
+                    .padding(.horizontal, SettingsSpec.cardInset)
+                    .frame(maxWidth: .infinity, minHeight: SettingsSpec.balanceBox)
+                    .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+                            .strokeBorder(nameFocused ? DS.Color.separator : DS.Color.accent, lineWidth: nameFocused ? DS.Stroke.hairline : DS.Stroke.focus)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { nameFocused = false }
+                    .accessibilityElement(children: .combine)
+                }.padding(.top, DS.Space.s4)
+                DSButton("保存", enabled: problem == nil && !clean.isEmpty) { save(close) }.accessibilityIdentifier("onboardBalanceSave")
+                    .opacity(problem == nil ? 1 : SettingsSpec.problemDimmed)
+                    .padding(.top, OverviewSpec.valuationApplyTop)
+            }.padding(.horizontal, DS.Space.s20).padding(.bottom, OverviewSpec.valuationApplyTop)
+            if !nameFocused {
+                DSKeypad(onKey: press, variant: .digits)
+                    // At accessibility sizes the keys grow: the tray grows with them, as 记一笔's keypad does.
+                    .frame(minHeight: OverviewSpec.valuationTrayHeight, alignment: .top)
+                    .background(DS.Color.tray)
+            }
+        }
+        .onChange(of: name) { _, _ in problem = nil }
+        .onAppear {
+            guard !loaded, let account else { return }
+            loaded = true
+            name = account.name; keypad = EntryKeypad(amount: account.amount ?? 0); replace = true
+        }
+    }
+
+    private func press(_ key: String) {
+        if replace { keypad.reset(); replace = false }
+        keypad.press(key)
+    }
+
+    private func save(_ close: @escaping () -> Void) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let index = store.navigation.onboarding.accounts.firstIndex(where: { $0.id == accountID }) else { return }
+        // Any other card may be picked and created with this one: a name it uses cannot be saved (B3 行内标注).
+        if let found = AccountFormCheck.nameProblem(clean, among: store.navigation.onboarding.names(except: accountID)) {
+            problem = found.message; pulse &+= 1; nameA11yFocus = true
+            #if os(iOS)
+            AccessibilityNotification.Announcement("名称，" + found.message).post()
+            #endif
+            return
+        }
+        store.navigation.onboarding.accounts[index].name = clean
+        store.navigation.onboarding.accounts[index].amount = keypad.amount ?? 0
+        close()
+    }
+
+    private func deselect() {
+        guard let index = store.navigation.onboarding.accounts.firstIndex(where: { $0.id == accountID }) else { return }
+        // 规格（产品审计画布 B2）：不选了即清掉余额，再选时重新填。
+        store.navigation.onboarding.accounts[index].selected = false
+        store.navigation.onboarding.accounts[index].amount = nil
     }
 }

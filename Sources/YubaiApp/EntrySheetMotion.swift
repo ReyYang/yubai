@@ -166,6 +166,9 @@ struct EntryScrimView: View {
                 .animation(reduceMotion && !motion.dragging ? DSMotion.animation(.entrySheet, reduceMotion: reduceMotion, property: .opacity) : nil, value: progress)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: close)
+                // Once the sheet starts closing the scrim is on its way out: the next tap goes to the page
+                // underneath (产品审计 4).
+                .allowsHitTesting(!motion.closing)
                 .accessibilityHidden(true)
         }
     }
@@ -191,6 +194,8 @@ struct EntrySheetPositionModifier: ViewModifier {
                     if y < 0 { fill.frame(height: -y).allowsHitTesting(false) }
                 }
                 .opacity(motion.opacity)
+                // A closing sheet is leaving: touches go to what it uncovers, not to the sheet (产品审计 4).
+                .allowsHitTesting(!motion.closing)
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) {
             motion.updateHeight($0, reduced: reduced)
