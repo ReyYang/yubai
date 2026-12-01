@@ -62,6 +62,18 @@ import YubaiDesignSystem
     // Cache writes during rendering are unobserved; the revisions notify readers when their inputs change.
     @ObservationIgnored var cachedFunds: (value: Funds, at: Date, expires: Date, zone: TimeZone)?
     @ObservationIgnored var cachedEntries: [Entry]?
+    struct CategoryLookupKey: Hashable {
+        let name: String
+        let income: Bool
+    }
+
+    @ObservationIgnored var cachedFilteredHomeBillList: (
+        at: Date, zone: TimeZone, filter: HomeBillFilter?, fixture: HomeFixture?, value: HomeBillList
+    )?
+    @ObservationIgnored var cachedOverviewReviews: (
+        at: Date, zone: TimeZone, values: [OverviewPeriodSelection: OverviewReviewSnapshot]
+    )?
+    @ObservationIgnored var cachedCategoriesByKey: [CategoryLookupKey: YubaiCore.Category]?
     @ObservationIgnored var cachedEntriesByID: [UUID: Entry]?
     @ObservationIgnored var cachedAccountEntries: [UUID: [Entry]] = [:]
     @ObservationIgnored var cachedBalances: [UUID: (at: Date, value: Int64)] = [:]
@@ -75,6 +87,11 @@ import YubaiDesignSystem
     @ObservationIgnored var cachedMerchantRules: (revision: UInt64, value: [QuickMerchantRule])?
     @ObservationIgnored var cachedButlerVisibility: (revision: Int, day: Date, batches: Set<UUID>, value: SavingCardVisibility.Snapshot)?
     @ObservationIgnored var cachedUnsortedGroups = UnsortedGroupsCache()
+    let homeBudgetsSlot = TimedSlot<HomeBudgets>()
+    let homeDailySpendingSlot = TimedSlot<DailySpending>()
+    let pendingRecoverySlot = TimedSlot<Set<UUID>>()
+    let homeBillListSlot = TimedSlot<HomeBillList>()
+    let overviewAssetsSlot = TimedSlot<OverviewAssetsSnapshot>()
     let homeTasksSlot = TimedSlot<[HomeTask]>()
     let butlerSavedSlot = TimedSlot<Int64>()
     let homeHeroSlot = TimedSlot<HomeHero>()
@@ -141,6 +158,7 @@ import YubaiDesignSystem
     }
 
     func invalidateDerived() {
+        cachedCategoriesByKey = nil
         // Here rather than in `ledger`'s didSet: fixtures set the ledger in init, where didSet does not run.
         CategoryIcons.configure(ledger.categories)
         let previousEntries = derivedSource.entries
@@ -186,6 +204,13 @@ import YubaiDesignSystem
         preparedDerived = nil; preparedPending = nil; preparedSalary = nil
     }
     func refreshTimeDerived() {
+        homeBudgetsSlot.clear()
+        homeDailySpendingSlot.clear()
+        pendingRecoverySlot.clear()
+        homeBillListSlot.clear()
+        overviewAssetsSlot.clear()
+        cachedFilteredHomeBillList = nil
+        cachedOverviewReviews = nil
         let oldFunds = cachedFunds?.value
         let oldProgress = cachedRestrainProgress, oldSalary = cachedSalary
         let oldVisibility = cachedButlerVisibility?.value

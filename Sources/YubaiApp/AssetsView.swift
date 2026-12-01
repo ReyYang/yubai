@@ -7,7 +7,7 @@ struct AssetsView: View {
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("assetsBody")
-        let data = OverviewAnalytics.assets(in: store.ledger.current, now: store.ledger.financialNow)
+        let data = store.ledger.overviewAssets
         let hidden = store.ledger.preferences.hideAmounts
         VStack(alignment: .leading, spacing: DS.Space.s20) {
             cash(data, hidden: hidden)

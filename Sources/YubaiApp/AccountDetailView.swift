@@ -100,7 +100,7 @@ struct AccountDetailView: View {
                 OverviewBillRow(entry: entry, amount: HomeDisplay.signed(entry.delta(for: accountID), hidden: hidden),
                                 date: OverviewDisplay.day(entry.postingDate(for: accountID), now: now),
                                 tint: entry.nature == .income ? DS.Color.accentInk : DS.Color.ink,
-                                separator: index > 0) { store.navigation.billCardID = entry.id }
+                                separator: index > 0) { store.openBill(entry.id) }
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("overviewRecentEntries")
     }

@@ -74,7 +74,7 @@ struct HomeView: View {
         HomePage(ledger: store.ledger.current, now: store.ledger.financialNow, request: request, fixture: HomeFixture.current, scrollRequest: store.navigation.rootScrollRequest[.ledger, default: 0],
                  openBudget: { store.navigation.tabRouteRequest = .formula },
                  openSettings: { store.navigation.tabRouteRequest = .settings },
-                 openBill: { store.navigation.billCardID = $0 },
+                 openBill: { store.openBill($0) },
                  openAsk: { store.openAsk($0, send: true) },
                  openMenu: { store.navigation.billMenu = $0 },
                  deleteBill: { store.deleteBill($0) },
@@ -82,7 +82,14 @@ struct HomeView: View {
                  recordSalary: { store.requestCaptureSheet(.prefilledEntry(.init(category: nil, amount: nil, purpose: "工资", nature: .income))) },
                  cover: { amount in
                      _ = store.update("补上") { try Reserve.transfer(.take, amount: amount, in: &$0, now: store.ledger.financialNow) }
-                 })
+                 },
+                 spendablePeriod: { store.ledger.funds.spendable },
+                 budgetsValue: { store.ledger.homeBudgets },
+                 dailySpendingValue: { store.ledger.homeDailySpending },
+                 awaitingRecoveryIDs: { store.ledger.billsAwaitingRecovery },
+                 billGroups: { store.ledger.homeBillList(filter: $0, fixture: $1) },
+                 entriesLookup: { store.ledger.entriesByID },
+                 categoriesLookup: { store.ledger.categoriesByKey })
         .modifier(HomeMenuScrollLock())
         .overlay(alignment: .bottom) { HomeRunningOverlay() }
     }
@@ -103,6 +110,13 @@ private struct HomePage: View {
     let menuAction: (Entry, BillMenuAction) -> Void
     let recordSalary: () -> Void
     let cover: (Int64) -> Void
+    var spendablePeriod: (() -> SpendableBreakdown)? = nil
+    var budgetsValue: (() -> HomeBudgets)? = nil
+    var dailySpendingValue: (() -> DailySpending)? = nil
+    var awaitingRecoveryIDs: (() -> Set<UUID>)? = nil
+    var billGroups: ((HomeBillFilter?, HomeFixture?) -> HomeBillList)? = nil
+    var entriesLookup: (() -> [UUID: Entry])? = nil
+    var categoriesLookup: (() -> [LedgerState.CategoryLookupKey: YubaiCore.Category])? = nil
     @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.yubaiRootNavigationHeight) private var navigationHeight
     @Environment(\.yubaiToastClearance) private var toastClearance
@@ -111,7 +125,6 @@ private struct HomePage: View {
     @State private var query = HomeFixture.current?.isSearch == true ? "打车" : ""
     @State private var preset: LedgerPreset?
     @State private var frames = BillRowFrames()
-    @State private var groupsCache = HomeBillGroupsCache()
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -159,20 +172,24 @@ private struct HomePage: View {
             }
             .onChange(of: request, initial: true) { _, request in
                 guard let request else { return }
+                // Every preset is a filtered list, so it always comes with the search bar and its 取消;
+                // without it the hero stayed hidden with no way back (only a second tap on 首页).
                 preset = request
-                if !request.search.isEmpty || request.categories != nil {
-                    query = request.search
-                    searching = true
-                }
+                query = request.search
+                searching = true
             }
     }
 
     private var hide: Bool { ledger.preferences.hideAmounts }
-    private var period: SpendableBreakdown { Finance.spendableBreakdown(ledger, now: now) }
+    private var period: SpendableBreakdown { spendablePeriod?() ?? Finance.spendableBreakdown(ledger, now: now) }
     private var hero: some View {
         let period = period
         let chartLedger = fixture?.chartLedger(from: ledger) ?? ledger
-        let series = DailySpending(in: chartLedger, period: period)
+        let series = if fixture != nil {
+            DailySpending(in: chartLedger, period: period)
+        } else {
+            dailySpendingValue?() ?? DailySpending(in: chartLedger, period: period)
+        }
         let bars = HomeDisplay.bars(series, fixture: fixture != nil)
         let over = period.showsSpendableDeficit
         // 超支 / 这个月花了 (no opening balance) / 还能花: the title and its amount come as one pair.
@@ -189,7 +206,7 @@ private struct HomePage: View {
         let tight = fixture?.isTight == true
             || (fixture == nil && HomePace.isTight(available: period.available, fast: period.waterBar?.fast == true, daysUntilSpent: projected, daysLeft: days))
         let tint = over || tight ? DS.Color.warnInk : !period.offersFormula ? DS.Color.ink3 : DS.Color.ink
-        let budgets = HomeBudgets(in: ledger, now: now).home.map { HomeDisplay.dsBudget($0, hidden: hide) }
+        let budgets = (budgetsValue?() ?? HomeBudgets(in: ledger, now: now)).home.map { HomeDisplay.dsBudget($0, hidden: hide) }
         return VStack(spacing: .zero) {
             DSHero(amount: HomeDisplay.money(amount, hidden: hide, currency: true),
                    // Spec-Issues 7: overspent shows 每天 0.00, not an empty slot.
@@ -213,11 +230,14 @@ private struct HomePage: View {
     }
 
     /// Bills grouped by day: one `Section` a day, the day line as its header, every row a single view.
-    /// The grouping is cached per ledger version, preset and moment, never sorted again in a body pass.
+    /// The grouping is cached in `LedgerState` across body passes and tab switches.
     @ViewBuilder private var billDays: some View {
-        let accounts = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
+        let accounts = accountsByID
+        let entriesByID = resolvedEntriesByID
+        let categoriesByKey = resolvedCategoriesByKey
         let recoveryIDs = pendingIDs
-        let groups = groupsCache.groups(ledger: ledger, now: now, preset: preset, fixture: fixture)
+        let groups = billGroups?(preset?.billFilter, fixture)
+            ?? HomeBillList(ledger: ledger, now: now, filter: preset?.billFilter, include: { fixture?.shows($0) ?? true })
         if preset != nil {
             DSDayHeader(title: "\(groups.count.formatted()) 笔", total: HomeDisplay.signed(groups.net, hidden: hide))
                 .accessibilityIdentifier("entriesSearchTotal")
@@ -232,7 +252,8 @@ private struct HomePage: View {
                     .accessibilityAddTraits(.isHeader)
                     .homeRow()
                 ForEach(Array(day.entries.enumerated()), id: \.element.id) { index, entry in
-                    billRow(entry, account: accounts[entry.accountID], pending: recoveryIDs.contains(entry.id), separator: index > 0)
+                    billRow(entry, account: accounts[entry.accountID], pending: recoveryIDs.contains(entry.id), separator: index > 0,
+                            entriesByID: entriesByID, categoriesByKey: categoriesByKey)
                         .dsRowEnter(index: min(day.offset + index, DailySpending.columnCount))
                         .homeRow()
                 }
@@ -240,16 +261,32 @@ private struct HomePage: View {
         }
     }
 
-    private var pendingIDs: Set<UUID> { ledger.billsAwaitingRecovery(now: now) }
+    private var pendingIDs: Set<UUID> { awaitingRecoveryIDs?() ?? ledger.billsAwaitingRecovery(now: now) }
 
-    private func billRow(_ entry: Entry, account: Account?, pending: Bool, separator: Bool) -> some View {
-        let category = ledger.normalizedCategory(for: entry).category
+    private var accountsByID: [UUID: Account] {
+        Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
+    }
+
+    private var resolvedEntriesByID: [UUID: Entry] {
+        entriesLookup?() ?? Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
+    }
+
+    private var resolvedCategoriesByKey: [LedgerState.CategoryLookupKey: YubaiCore.Category] {
+        categoriesLookup?() ?? Dictionary(ledger.categories.map {
+            (LedgerState.CategoryLookupKey(name: $0.name, income: $0.income), $0)
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func billRow(_ entry: Entry, account: Account?, pending: Bool, separator: Bool,
+                         entriesByID: [UUID: Entry],
+                         categoriesByKey: [LedgerState.CategoryLookupKey: YubaiCore.Category]) -> some View {
+        let category = ledger.normalizedCategory(for: entry, entriesByID: entriesByID).category
         let tag: DSInlineTag? = pending ? .init(title: entry.pendingRecovery == .split ? "待 AA" : "待报销")
             : (entry.intoFixedSavings || entry.nature == .investBuy) ? .init(title: "存入", tone: .positive) : nil
         let secondLine = searching
             ? [Dates.monthDay(entry.date), account?.name].compactMap { $0 }.joined(separator: " · ")
             : account?.kind == .credit ? account?.name : nil
-        let icon = HomeDisplay.icon(entry, category: ledger.categories.first { $0.name == category && $0.income == entry.nature.categoryIncome },
+        let icon = HomeDisplay.icon(entry, category: categoriesByKey[.init(name: category, income: entry.nature.categoryIncome)],
                                     name: category)
         let amount = HomeDisplay.billAmount(entry, hidden: hide)
         let amountColor = entry.nature.inflow || entry.intoFixedSavings ? DS.Color.accentInk : DS.Color.ink
@@ -298,11 +335,13 @@ private struct HomePage: View {
 
     @ViewBuilder private var searchResults: some View {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if needle.isEmpty, preset?.categories != nil {
+        if needle.isEmpty, preset != nil {
             billDays
         } else if !needle.isEmpty {
             let results = ledger.searchBills(needle, now: now, scope: preset?.billFilter)
-            let accounts = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
+            let accounts = accountsByID
+            let entriesByID = resolvedEntriesByID
+            let categoriesByKey = resolvedCategoriesByKey
             let pending = pendingIDs
             Button {
                 focused = false
@@ -320,7 +359,8 @@ private struct HomePage: View {
             DSDayHeader(title: "\(results.count.formatted()) 笔", total: HomeDisplay.signed(HomeBillList.net(results), hidden: hide))
                 .accessibilityIdentifier("entriesSearchTotal")
             ForEach(Array(results.enumerated()), id: \.element.id) { index, entry in
-                billRow(entry, account: accounts[entry.accountID], pending: pending.contains(entry.id), separator: index > 0)
+                billRow(entry, account: accounts[entry.accountID], pending: pending.contains(entry.id), separator: index > 0,
+                        entriesByID: entriesByID, categoriesByKey: categoriesByKey)
             }
         }
     }
@@ -340,23 +380,6 @@ private struct HomePage: View {
             query = ""
             preset = nil
         }
-    }
-}
-
-/// Keeps the last grouping; a body pass with the same ledger version, moment and preset reuses it.
-final class HomeBillGroupsCache {
-    private var key: (ledger: UUID, updated: Date, entries: Int, now: Date, preset: LedgerPreset?, fixture: HomeFixture?)?
-    private var value: HomeBillList?
-
-    func groups(ledger: Ledger, now: Date, preset: LedgerPreset?, fixture: HomeFixture?) -> HomeBillList {
-        if let key, let value, key.ledger == ledger.id, key.updated == ledger.updatedAt, key.entries == ledger.entries.count,
-           key.now == now, key.preset == preset, key.fixture == fixture {
-            return value
-        }
-        let fresh = HomeBillList(ledger: ledger, now: now, filter: preset?.billFilter, include: { fixture?.shows($0) ?? true })
-        key = (ledger.id, ledger.updatedAt, ledger.entries.count, now, preset, fixture)
-        value = fresh
-        return fresh
     }
 }
 

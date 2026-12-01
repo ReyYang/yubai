@@ -182,7 +182,8 @@ private struct BillCardContent: View {
             $0.id == entry.partID || $0.categories.contains(ledger.normalizedCategory(for: entry).category)
         }) {
             return BillImpact(label: budget.name + (budget.over > 0 ? "超" : "还剩"),
-                              value: money(budget.over > 0 ? budget.over : budget.remaining), tail: "/ " + money(budget.amount))
+                              value: money(budget.over > 0 ? budget.over : budget.remaining), tail: "/ " + money(budget.amount),
+                              warning: budget.fraction >= DSInteraction.warningFraction)
         }
         let available = Finance.spendableBreakdown(ledger, now: now).available
         return BillImpact(label: "还能花", value: money(available))
@@ -193,6 +194,7 @@ private struct BillImpact {
     let label: String
     var value = ""
     var tail = ""
+    var warning = false
 }
 
 private struct BillMenuCard: View {
@@ -218,7 +220,7 @@ private struct BillMenuCard: View {
                        showsMenu: menu, onMore: { menu.toggle() }, onDone: close, onEdit: edit,
                        onRecategorize: recategorize, onDuplicate: duplicate, onDelete: delete,
                        amountColor: income ? DS.Color.accentInk : DS.Color.ink, effectValue: impact.value,
-                       effectTail: impact.tail, route: route, recovery: recovery,
+                       effectTail: impact.tail, effectWarning: impact.warning, route: route, recovery: recovery,
                        recategorizationEnabled: canRecategorize)
             .onAppear { menu = menuInitiallyOpen }
             .accessibilityElement(children: .contain)

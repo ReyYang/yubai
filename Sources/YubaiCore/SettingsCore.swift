@@ -96,8 +96,14 @@ public enum CycleStart {
 public enum SettingsSummary {
     /// Active outflow plans that repeat (subscriptions), soonest due first.
     public static func subscriptions(in ledger: Ledger, now: Date) -> [(plan: Plan, due: Date)] {
+        fixedPlans(in: ledger, now: now).filter { !$0.plan.inflow }
+    }
+
+    /// 固定收支's list: every repeating payment and every repeating income (工资 too), next due first.
+    /// Income here is real income only, the same set the month calendar marks.
+    public static func fixedPlans(in ledger: Ledger, now: Date) -> [(plan: Plan, due: Date)] {
         let today = Dates.day(now)
-        return ledger.plans.filter { $0.active && $0.stoppedAt == nil && !$0.inflow && $0.frequency != .once }
+        return ledger.plans.filter { $0.active && $0.stoppedAt == nil && $0.frequency != .once && (!$0.inflow || $0.nature == .income) }
             .compactMap { plan in plan.nextScheduledDate(after: Dates.addDays(-1, to: today)).map { (plan, Dates.day($0)) } }
             .sorted { $0.due == $1.due ? $0.plan.title < $1.plan.title : $0.due < $1.due }
     }

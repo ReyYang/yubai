@@ -153,6 +153,62 @@ extension LedgerState {
     // Every slot is keyed on the funds cache's timestamp, so a value is recomputed once per ledger
     // change or per day, never while a view body is evaluated twice. Checkpoint
     // preparation also primes the worked exercise off-main.
+    var homeBudgets: HomeBudgets {
+        derived(homeBudgetsSlot) { HomeBudgets(in: $0, now: $1) }
+    }
+
+    var homeDailySpending: DailySpending {
+        derived(homeDailySpendingSlot) { DailySpending(in: $0, period: Finance.spendableBreakdown($0, now: $1)) }
+    }
+
+    var billsAwaitingRecovery: Set<UUID> {
+        derived(pendingRecoverySlot) { $0.billsAwaitingRecovery(now: $1) }
+    }
+
+    func homeBillList(filter: HomeBillFilter?, fixture: HomeFixture?) -> HomeBillList {
+        if filter == nil, fixture == nil {
+            return derived(homeBillListSlot) { HomeBillList(ledger: $0, now: $1, filter: nil) }
+        }
+        let at = financialNow
+        let zone = TimeZone.current
+        if let cached = cachedFilteredHomeBillList,
+           cached.at == at, cached.zone == zone, cached.filter == filter, cached.fixture == fixture {
+            return cached.value
+        }
+        let value = HomeBillList(ledger: derivedSource, now: at, filter: filter) { fixture?.shows($0) ?? true }
+        cachedFilteredHomeBillList = (at, zone, filter, fixture, value)
+        return value
+    }
+
+    var categoriesByKey: [CategoryLookupKey: YubaiCore.Category] {
+        _ = ledgerRevision
+        if let cachedCategoriesByKey { return cachedCategoriesByKey }
+        let values = Dictionary(derivedSource.categories.map { category in
+            (CategoryLookupKey(name: category.name, income: category.income), category)
+        }, uniquingKeysWith: { first, _ in first })
+        cachedCategoriesByKey = values
+        return values
+    }
+
+    var overviewAssets: OverviewAssetsSnapshot {
+        derived(overviewAssetsSlot) { OverviewAnalytics.assets(in: $0, now: $1) }
+    }
+
+    func overviewReview(selection: OverviewPeriodSelection) -> OverviewReviewSnapshot {
+        let at = financialNow
+        let zone = TimeZone.current
+        if cachedOverviewReviews?.at != at || cachedOverviewReviews?.zone != zone {
+            cachedOverviewReviews = (at, zone, [:])
+        }
+        if let cached = cachedOverviewReviews?.values[selection] { return cached }
+        let value = OverviewAnalytics.review(in: derivedSource, selection: selection, now: at)
+        if cachedOverviewReviews?.values.count == 8, let key = cachedOverviewReviews?.values.keys.first {
+            cachedOverviewReviews?.values.removeValue(forKey: key)
+        }
+        cachedOverviewReviews?.values[selection] = value
+        return value
+    }
+
     func derived<Value>(_ slot: TimedSlot<Value>, _ compute: (Ledger, Date) -> Value) -> Value {
         _ = timeRevision
         _ = fundsValue()

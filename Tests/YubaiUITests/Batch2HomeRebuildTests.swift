@@ -53,6 +53,17 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         XCTAssertTrue(waitForDisappearance(field))
     }
 
+    /// A 还能花 row opens its bills on 首页 with 取消, and 取消 brings the hero back.
+    func testFormulaDrillDownReturnsToHero() {
+        launch("-YubaiHomeFixture", "normal")
+        wait("fundsFormula", type: .button).tap()
+        wait("formulaRow_spent", type: .button).tap()
+        XCTAssertTrue(wait("entriesSearchTotal").label.contains("笔"))
+        XCTAssertFalse(app.buttons["fundsFormula"].exists)
+        wait("entriesSearchCancel", type: .button).tap()
+        XCTAssertTrue(wait("fundsFormula", type: .button).exists)
+    }
+
     func testBudgetEditKeypadAndHomeOrder() {
         launch("-YubaiBudgetFixture", "view")
         XCTAssertTrue(wait("formulaResult").label.contains("6,268.40"))

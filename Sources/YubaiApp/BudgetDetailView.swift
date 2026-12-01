@@ -19,7 +19,7 @@ struct BudgetDetailView: View {
     var body: some View {
         ZStack {
             BudgetPage(period: Finance.spendableBreakdown(store.ledger.current, now: store.ledger.financialNow),
-                   budgets: HomeBudgets(in: store.ledger.current, now: store.ledger.financialNow),
+                   budgets: store.ledger.homeBudgets,
                    leftover: store.ledger.current.savingHistory.last(where: { $0.cycleEnd < store.ledger.financialNow })?.leftover ?? 0,
                    hidden: store.ledger.preferences.hideAmounts, editing: editing, back: { dismiss() },
                    toggleEdit: {
@@ -40,7 +40,7 @@ struct BudgetDetailView: View {
                 guard !loaded else { return }
                 loaded = true
                 if let category = initialCategory {
-                    let current = HomeBudgets(in: store.ledger.current, now: store.ledger.financialNow).ordered
+                    let current = store.ledger.homeBudgets.ordered
                         .first { $0.categories.contains(category) }
                     target = current.map(BudgetAmountTarget.init) ?? BudgetAmountTarget(category: category)
                 }
