@@ -26,7 +26,7 @@ struct CategoriesView: View {
     }
     var body: some View {
         VStack(spacing: YubaiSpace.space12) {
-            Segmented(choices: [(false, "支出"), (true, "收入")], selection: $income,
+            DSSegmented(choices: [(false, "支出"), (true, "收入")], selection: $income, width: nil,
                           identifier: { $0 ? "categoriesDirection_income" : "categoriesDirection_expense" })
                 .padding(.horizontal, YubaiSpace.insetPage).padding(.top, YubaiSpace.space8)
                 .accessibilityElement(children: .contain).accessibilityIdentifier("categoriesDirection")

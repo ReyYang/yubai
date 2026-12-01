@@ -8,4 +8,6 @@ public enum DSLayout {
     static let heroBudgets = 3
     public static let weekdays = 7
     public static let dayGridRows = 4
+    /// Segmented labels longer than this stack at accessibility text sizes.
+    static let segmentedStackLabel = 3
 }

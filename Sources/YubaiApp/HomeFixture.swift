@@ -7,7 +7,7 @@ enum HomeFixture: Equatable {
     case budget(Budget)
     case bill(Bill, menu: Bool)
 
-    enum Home: String { case normal, tight, over, nopay, empty, search, running, often, worst }
+    enum Home: String { case normal, tight, over, nopay, empty, search, running, often, worst, noBills = "no-bills" }
     enum Budget: String { case view, edit }
     enum Bill: String { case none, partial, expense, reimburse, income, transfer, deposit, large }
 
@@ -196,6 +196,7 @@ enum HomeFixture: Equatable {
             }
             return (ledger, entry.id)
         case .home(let mode):
+            if mode == .noBills { return (ledger, nil) }
             let usual = [42_000, 51_800, 48_010, 86_500, 47_600, 29_800, 54_000, 61_200, 45_500, 102_460, 38_800, 46_300, 24_310, 6_280]
             var daily = usual
             switch mode {

@@ -17,17 +17,17 @@ public enum DS {
         /// 分段控件的选中格；就地展开里当前选中的那一项。
         public static let selected: SwiftUI.Color = DS.adaptive(0xFFFFFF, 0x4A4436, lightAlpha: 1, darkAlpha: 1)
         /// 列表行之间的细线，从文字开始画，不穿过图标。
-        public static let separator: SwiftUI.Color = DS.adaptive(0xE0D8C9, 0x3A3428, lightAlpha: 1, darkAlpha: 1)
+        public static let separator: SwiftUI.Color = DS.adaptive(0xE0D8C9, 0x3A3428, lightAlpha: 1, darkAlpha: 1, contrast: (0x8A8272, 0x817A6B))
         /// 主文字和脊柱数字（金额、还剩、几天后）。
         public static let ink: SwiftUI.Color = DS.adaptive(0x382F1F, 0xE6DECB, lightAlpha: 1, darkAlpha: 1)
         /// 列表里的名字等次要正文。
         public static let ink2: SwiftUI.Color = DS.adaptive(0x5A5040, 0xC2B8A3, lightAlpha: 1, darkAlpha: 1)
         /// 小字：日期、单位、总额、说明行。最小 11pt。
-        public static let ink3: SwiftUI.Color = DS.adaptive(0x6A604F, 0xA89D88, lightAlpha: 1, darkAlpha: 1)
+        public static let ink3: SwiftUI.Color = DS.adaptive(0x6A604F, 0xA89D88, lightAlpha: 1, darkAlpha: 1, contrast: (0x534939, 0xC6BDA9))
         /// 列表行里的线性图标（ink-3 再淡一档，代替网页的 opacity .75）。
-        public static let iconQuiet: SwiftUI.Color = DS.adaptive(0x6A604F, 0xA89D88, lightAlpha: 191 / 255.0, darkAlpha: 191 / 255.0)
+        public static let iconQuiet: SwiftUI.Color = DS.adaptive(0x6A604F, 0xA89D88, lightAlpha: 191 / 255.0, darkAlpha: 191 / 255.0, contrast: (0x534939, 0xC6BDA9))
         /// 箭头、拖动把手、最弱的图标。
-        public static let chevron: SwiftUI.Color = DS.adaptive(0xB9AC93, 0x6B604D, lightAlpha: 1, darkAlpha: 1)
+        public static let chevron: SwiftUI.Color = DS.adaptive(0xB9AC93, 0x6B604D, lightAlpha: 1, darkAlpha: 1, contrast: (0x8E836D, 0x827865))
         /// 下一步：记一笔胶囊、键盘上的记下。一屏只有一个。
         public static let accent: SwiftUI.Color = DS.adaptive(0x557F53, 0x86A884, lightAlpha: 1, darkAlpha: 1)
         /// accent 上的字和图标。
@@ -322,16 +322,6 @@ public enum DS {
         public static let near = Shadow(color: DS.adaptive(0x4A4030, 0x000000, lightAlpha: 0.12, darkAlpha: 0.3), radius: 1, x: 0, y: 1)
         /// 键盘按键底边。
         public static let key = Shadow(color: DS.adaptive(0x4A4030, 0x000000, lightAlpha: 0.12, darkAlpha: 0.3), radius: 0, x: 0, y: 1)
-    }
-
-    public enum Material {
-        public struct Descriptor {
-            public let swift: String
-            public let fallbackName: String
-            public var fallback: SwiftUI.Material { .regular }
-        }
-        /// 旧浮层的系统材质；底栏和问余白条已改为自绘，不再用它。
-        public static let bar = Descriptor(swift: "glassEffect", fallbackName: "regularMaterial")
     }
 
     public enum Icon: String, CaseIterable, Identifiable, Sendable {
@@ -636,17 +626,21 @@ public enum DS {
         }
     }
 
-    private static func adaptive(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> SwiftUI.Color {
+    /// `contrast` replaces light / dark when the system Increase Contrast setting is on.
+    private static func adaptive(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1, contrast: (light: UInt32, dark: UInt32)? = nil) -> SwiftUI.Color {
         #if os(iOS)
         return SwiftUI.Color(uiColor: UIColor(dynamicProvider: { traits in
             let isDark = traits.userInterfaceStyle == .dark
-            let hex = isDark ? dark : light
+            let high = traits.accessibilityContrast == .high ? contrast : nil
+            let hex = isDark ? (high?.dark ?? dark) : (high?.light ?? light)
             return UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: isDark ? darkAlpha : lightAlpha)
         }))
         #elseif os(macOS)
         return SwiftUI.Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let hex = isDark ? dark : light
+            let match = appearance.bestMatch(from: [.darkAqua, .aqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua])
+            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
+            let high = match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua ? contrast : nil
+            let hex = isDark ? (high?.dark ?? dark) : (high?.light ?? light)
             return NSColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: isDark ? darkAlpha : lightAlpha)
         }))
         #endif
