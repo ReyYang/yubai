@@ -110,7 +110,8 @@ import YubaiDesignSystem
             }
             do {
                 setLedger(try await read.value)
-                ledger.locked = ledger.current.preferences.lockEnabled
+                ledger.locked = lockActive
+                if ledger.current.preferences.lockEnabled && !ledger.locked { navigation.toast = Self.noPasscodeNotice }
                 #if DEBUG && targetEnvironment(simulator)
                 if UITestSupport.script == "v46-busy" {
                     organizer.organizingPendingImports = true

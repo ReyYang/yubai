@@ -74,7 +74,7 @@ struct SettingsView: View {
     /// A switch's position, read from the store each time; flipping the lock asks to authenticate first.
     private func binding(_ toggle: SettingsToggle) -> Binding<Bool> {
         switch toggle {
-        case .lock: Binding(get: { store.ledger.preferences.lockEnabled }, set: setLock)
+        case .lock: Binding(get: { store.lockActive }, set: setLock)
         case .iCloud: Binding(get: { store.sync.ledgerLocation == .iCloud }, set: { on in
             Task { await store.switchLedgerLocation(to: on ? .iCloud : .local) }
         })
