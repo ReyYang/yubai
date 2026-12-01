@@ -290,6 +290,7 @@ struct RootView: View {
         .sensoryFeedback(.warning, trigger: store.entry.floorWarningTrigger)
         #endif
         .onChange(of: phase) { _, newValue in
+            if newValue == .background { store.dismissToastsOnBackground() }
             guard !store.ledger.loadingLedger, !store.isDesignFixture else { return }
             if newValue == .background { store.flushBeforeSuspension() }
             if newValue == .active {

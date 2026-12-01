@@ -10,6 +10,8 @@ public struct Toast: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var visible = false
     @State private var expanded = false
+    /// When this bar ends, fixed the first time it shows in the foreground. Keeps its remaining time across .inactive; entering .background dismisses it at once.
+    @State private var endsAt: (text: String, date: Date)?
     @State private var naturalHeight: CGFloat = 0
     @State private var intrinsicWidth: CGFloat = 0
     @State private var availableWidth: CGFloat = 0
@@ -19,7 +21,7 @@ public struct Toast: View {
     public var onDismiss: (() -> Void)? = nil
     public var messageIdentifier = "toastMessage"
     public var undoIdentifier = "undoLastChange"
-    /// A bar with its own end time (the 4-second delete bar) keeps it across background and hiding.
+    /// A bar with its own end time (the 4-second delete bar); entering the background still dismisses it at once.
     public var deadline: Date? = nil
     public var tone: Tone = .neutral
     private var warning: Bool { tone == .warning }
@@ -31,6 +33,8 @@ public struct Toast: View {
         ZStack { if visible { surface } }
             .task(id: text) {
                 expanded = false
+                endsAt = nil
+                if phase == .background { onDismiss?(); return }
                 if let deadline, deadline <= Date(), !voiceOver { onDismiss?(); return }
                 withAnimation(DSMotion.animation(.popIn, reduceMotion: reduceMotion)) { visible = true }
                 #if os(iOS)
@@ -40,16 +44,38 @@ public struct Toast: View {
             .task(id: timerKey) {
                 // A bar with its own deadline ends there even when expanded; with VoiceOver on it waits
                 // for the next action instead (deviates from the canvas' 4 seconds on purpose).
-                guard visible, deadline != nil || !expanded, phase == .active, deadline == nil || !voiceOver else { return }
+                guard visible, deadline != nil || !expanded, phase != .background, deadline == nil || !voiceOver else { return }
                 #if DEBUG && targetEnvironment(simulator)
                 if onUndo != nil && DSUITestHooks.keepsUndoReceipt { return }
                 #endif
-                let wait = deadline.map { max(0, $0.timeIntervalSinceNow) } ?? (onUndo == nil && !warning ? 4 : 6)
-                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                let end: Date
+                if let deadline { end = deadline }
+                else if let endsAt, endsAt.text == text { end = endsAt.date }
+                else {
+                    // The clock starts once the bar has been seen: not while the app is only coming back.
+                    guard phase == .active else { return }
+                    end = Date().addingTimeInterval(onUndo == nil && !warning ? Self.plainLifetime : Self.undoLifetime)
+                    endsAt = (text, end)
+                }
+                let wait = end.timeIntervalSinceNow
+                if wait > 0 { do { try await Task.sleep(for: .seconds(wait)) } catch { return } }
                 guard !Task.isCancelled, deadline != nil || !expanded else { return }
                 dismiss()
             }
+            .onChange(of: phase) { _, newPhase in
+                guard newPhase == .background else { return }
+                endsAt = nil
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    visible = false
+                    onDismiss?()
+                }
+            }
     }
+    /// Seconds a bar stays: a plain receipt, and one with 撤销.
+    public static let plainLifetime: TimeInterval = 4
+    public static let undoLifetime: TimeInterval = 6
     private var surface: some View {
         let layout = textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .trailing, spacing: YubaiSpace.space8))

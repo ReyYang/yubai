@@ -44,7 +44,7 @@ import YubaiCore
     /// The bill whose long-press menu is open.
     var billMenu: BillMenuRequest?
     var billCardID: UUID?
-    /// The last home deletion's 撤销 bar. Survives the lock screen; ends at its own deadline.
+    /// The last home deletion’s 撤销 bar. Clears at its deadline or when the app enters the background.
     var billUndo: BillUndoNotice?
     @ObservationIgnored var billUndoExpiry: Task<Void, Never>?
     var unsortedUndo: UnsortedUndoNotice?

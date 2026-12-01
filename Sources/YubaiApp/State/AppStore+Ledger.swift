@@ -197,6 +197,15 @@ extension AppStore {
         entry.entrySheet = EntrySheetViewModel(store: self, prefill: prefill)
     }
 
+    /// Tapping a bill edits it. A bill still waiting to be paid back opens its card instead,
+    /// because 收到 lives there and nowhere else.
+    func openBill(_ id: UUID) {
+        let current = ledger.current
+        guard let entry = current.activeEntries.first(where: { $0.id == id }) else { return }
+        if current.billsAwaitingRecovery(now: ledger.financialNow).contains(id) { navigation.billCardID = id }
+        else { openBillEditor(entry) }
+    }
+
     func openBillEditor(_ entry: Entry, categoryOnly: Bool = false) {
         navigation.sheet = nil
         navigation.sheetSource = nil
