@@ -84,6 +84,26 @@ final class AskYubaiTests: XCTestCase {
             XCTAssertEqual(affordability["available_after_purchase"], .money(max(0, 7000 - (fixed ?? 0))))
         }
     }
+    func testSavingsToolsDistinguishAppliedDepositsFromTheRemainingPlan() throws {
+        let now = AssistantFixtures.context().now
+        let account = Account(name: "合成账户", balance: 40_000, at: Dates.addDays(-1, to: now))
+        var ledger = Ledger()
+        ledger.cycleAnchor = .calendarMonth
+        ledger.accounts = [account]
+        ledger.fixedSavings = 6_000
+        ledger.savingRule = .fixed(10_000)
+        ledger.entries = [Entry(date: now, amount: 3_000, nature: .income, accountID: account.id,
+                                title: "补贴", intoFixedSavings: true)]
+        let context = ToolContext(ledger: ledger, now: now)
+        let funds = try ReadOnlyTool.getFunds.run(.object([:]), context)
+        let judgment = try JudgePurchaseTool().judge(.object(["title": .string("咖啡"), "amount": .string("20")]), context)
+        let affordability = try XCTUnwrap(judgment.facts["affordability"])
+        for facts in [funds, affordability] {
+            XCTAssertEqual(facts["cycle_saved"], .money(3_000))
+            XCTAssertEqual(facts["remaining_saving"], .money(7_000))
+            XCTAssertEqual(facts["fixed_savings"], .money(9_000))
+        }
+    }
     func testSentenceDraftAmountIsLocalAndMustBeConfirmed() async throws {
         let base = AssistantFixtures.context()
         XCTAssertEqual(EntryAmountParser.candidates(in: "午饭 32 微信"), [3200])

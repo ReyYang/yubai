@@ -16,7 +16,6 @@ extension OverviewSpec {
     static let drillRowHeight: CGFloat = 48 // canvas ReviewDrill.dc.html: subcategory rows and budget link
     static let drillBillsTop: CGFloat = 18 // canvas ReviewDrill.dc.html: bills section
     static let budgetInset: CGFloat = 14 // canvas ReviewDrill.dc.html: budget link horizontal inset
-    static let assetsBarTop: CGFloat = 14 // canvas Assets.dc.html: gap above liquid cash split
     static let accountRowHeight: CGFloat = 56 // canvas Assets.dc.html: account rows
     static let investRowHeight: CGFloat = 52 // canvas Assets.dc.html: investment rows
     static let investButtonInset: CGFloat = 14 // canvas Assets.dc.html: secondary capsule padding

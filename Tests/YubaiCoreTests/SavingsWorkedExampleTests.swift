@@ -4,6 +4,11 @@ import XCTest
 final class SavingsWorkedExampleTests: XCTestCase {
     private func d(_ value: String) -> Date { Dates.parse(value)! }
     private var now: Date { d("2026-11-20 12:00") }
+    private func legacyWithdrawal() -> SavingsTransfer {
+        SavingsTransfer(id: UUID(), date: now, cycleStart: d("2026-11-10"),
+                        direction: .take, amount: 450_000, fromSetAside: 150_000)
+    }
+
     private func ledger() -> Ledger {
         var value = Ledger()
         value.accounts = [Account(name: "工资卡", balance: 300_000, at: d("2026-11-09"))]
@@ -37,9 +42,35 @@ final class SavingsWorkedExampleTests: XCTestCase {
         XCTAssertEqual(f.available, 0); XCTAssertEqual(f.deficit, 13_600); XCTAssertEqual(f.headlineTitle, "超支")
         XCTAssertEqual(f.rows.first { $0.kind == .saving }?.amount, -200_000); assertIdentity(value)
     }
-    func testBalanceSourceResolvesTheCashAccount() {
-        let value = ledger(), formula = Finance.spendableBreakdown(value, now: now)
-        XCTAssertEqual(formula.rows.first?.accountIDs, [value.accounts[0].id]); XCTAssertEqual(formula.income, 801_000)
+    func testBalanceSourceIncludesArchivedCashAccounts() throws {
+        var value = ledger()
+        let before = Finance.funds(value, now: now)
+        var archived = Account(name: "旧储蓄卡", balance: 20_000, at: now)
+        archived.archived = true
+        value.accounts += [archived, Account(name: "信用卡", kind: .credit, balance: -5_000, at: now)]
+
+        let after = Finance.funds(value, now: now)
+        let balance = try XCTUnwrap(after.spendable.rows.first { $0.kind == .balance })
+        XCTAssertEqual(after.cash, before.cash + 20_000)
+        XCTAssertEqual(balance.amount, after.cash)
+        XCTAssertEqual(balance.accountIDs, [value.accounts[0].id, archived.id])
+    }
+    func testDeferredIncomeDrillFollowsTheCycleThatCountsIt() {
+        var value = ledger()
+        var deferred = Entry(date: d("2026-11-08"), amount: 100_000, nature: .income,
+                             accountID: value.accounts[0].id, title: "补贴")
+        deferred.countsFromCycleStart = d("2026-11-10")
+        value.entries.append(deferred)
+
+        let earlier = Finance.spendableBreakdown(value, now: d("2026-11-09 12:00"))
+        XCTAssertEqual(earlier.income, 0)
+        XCTAssertTrue(earlier.incomeEntryIDs.isEmpty)
+        let later = Finance.spendableBreakdown(value, now: now)
+        XCTAssertEqual(later.income, 901_000)
+        XCTAssertEqual(later.incomeEntryIDs, [value.entries[0].id, deferred.id])
+        let drill = HomeBillList(ledger: value, now: now, filter: HomeBillFilter(entryIDs: later.incomeEntryIDs))
+        XCTAssertEqual(drill.days.flatMap(\.entries).map(\.id), [value.entries[0].id, deferred.id])
+        XCTAssertEqual(drill.net, later.income)
     }
     private func preparedExercise(_ ledger: Ledger, at now: Date) -> SpendableBreakdown { Finance.spendableBreakdown(ledger, now: now) }
     func testPreparedExerciseRefreshesAfterSalaryEditAndSavingsTransfer() throws {
@@ -88,7 +119,7 @@ final class SavingsWorkedExampleTests: XCTestCase {
     func testTakingUpdatesSavingsSpendableCardAndRecordsWithoutCashPosting() throws {
         var value = ledger(); let cash = Finance.funds(value, now: now).cash, count = value.entries.count
         let preview = Reserve.transferPreview(value, direction: .take, amount: 50_000, now: now)
-        XCTAssertTrue(preview.valid); XCTAssertEqual(preview.savedBefore, 500_000); XCTAssertEqual(preview.savedAfter, 450_000)
+        XCTAssertTrue(preview.valid); XCTAssertEqual(preview.savedBefore, 300_000); XCTAssertEqual(preview.savedAfter, 250_000)
         let row = try Reserve.transfer(.take, amount: 50_000, in: &value, now: now)
         XCTAssertEqual(value.entries.count, count); XCTAssertEqual(Finance.funds(value, now: now).cash, cash)
         XCTAssertEqual(Finance.funds(value, now: now).available, 236_400)
@@ -108,7 +139,7 @@ final class SavingsWorkedExampleTests: XCTestCase {
     }
     func testLimitsRejectInvalidTransfersAtomically() throws {
         for direction in [SavingsTransfer.Direction.take, .putBack] {
-            let maximum: Int64 = direction == .take ? 500_000 : 186_400
+            let maximum: Int64 = direction == .take ? 300_000 : 186_400
             for amount in [0, -1, maximum + 1, Money.limit + 1, Int64.min, Int64.max] {
                 var value = ledger(); let before = value
                 XCTAssertFalse(Reserve.transferPreview(value, direction: direction, amount: amount, now: now).valid)
@@ -116,7 +147,8 @@ final class SavingsWorkedExampleTests: XCTestCase {
                 XCTAssertEqual(value, before)
             }
             var value = ledger(); try Reserve.transfer(direction, amount: maximum, in: &value, now: now)
-            XCTAssertEqual(direction == .take ? Reserve.overview(value, now: now).total : Finance.funds(value, now: now).available, 0)
+            let funds = Finance.funds(value, now: now)
+            XCTAssertEqual(direction == .take ? funds.fixedSavingsTotal : funds.available, 0)
         }
     }
     func testNoDepositIsAllowedWhileOverspentButTakingCanRestoreSpendable() throws {
@@ -125,17 +157,33 @@ final class SavingsWorkedExampleTests: XCTestCase {
         try Reserve.transfer(.take, amount: 50_000, in: &value, now: now)
         XCTAssertEqual(Finance.funds(value, now: now).available, 36_400); assertIdentity(value)
     }
-    func testTakingCanReleasePendingSavingsAndNeverMakesSavedTotalNegative() throws {
+    func testTakingIsCappedAtDisplayedSavingsAndLeavesThePlanIntact() throws {
         var value = ledger()
-        let row = try Reserve.transfer(.take, amount: 450_000, in: &value, now: now)
-        XCTAssertEqual(row.fromSetAside, 150_000)
-        XCTAssertEqual(value.fixedSavingsTotal(now: now), 0)
-        XCTAssertEqual(Finance.funds(value, now: now).savingTarget, 50_000)
-        XCTAssertEqual(Reserve.overview(value, now: now).total, 50_000)
-        XCTAssertEqual(Finance.funds(value, now: now).available, 636_400); assertIdentity(value)
+        value.fixedSavings = 10_000
+        value.savingRule = .fixed(20_000)
+        let before = value
+        let funds = Finance.funds(value, now: now)
+        XCTAssertEqual(funds.fixedSavingsTotal, 10_000)
+        XCTAssertEqual(funds.savingTarget, 20_000)
+        XCTAssertFalse(Reserve.transferPreview(value, direction: .take, amount: 15_000, now: now).valid)
+        XCTAssertThrowsError(try Reserve.transfer(.take, amount: 15_000, in: &value, now: now)) { error in
+            XCTAssertEqual(error as? YubaiError, .invalid("存着的钱不够。"))
+        }
+        XCTAssertEqual(value, before)
+
+        let row = try Reserve.transfer(.take, amount: 10_000, in: &value, now: now)
+        let after = Finance.funds(value, now: now)
+        XCTAssertEqual(row.fromSetAside, 0)
+        XCTAssertEqual(after.fixedSavingsTotal, 0)
+        XCTAssertEqual(after.spendable.plannedSaving, funds.spendable.plannedSaving)
+        XCTAssertEqual(after.spendable.remainingSaving, funds.spendable.remainingSaving)
+        XCTAssertEqual(after.available, funds.available + 10_000)
+        assertIdentity(value)
     }
-    func testClosingCycleDoesNotDeductTakenPendingMoneyAgain() throws {
-        var value = ledger(); try Reserve.transfer(.take, amount: 450_000, in: &value, now: now)
+    func testClosingCycleDoesNotDeductLegacyReleasedSavingsAgain() throws {
+        var value = ledger()
+        value.savingsTransfers.append(legacyWithdrawal())
+        value = try LedgerCodec.decode(LedgerCodec.encode(value))
         Savings.closeCycles(&value, now: d("2026-12-10 12:00"))
         XCTAssertEqual(value.savingHistory.last?.saved, 50_000)
         // The 3,310.00 bill is still unpaid when this period closes.
@@ -152,17 +200,18 @@ final class SavingsWorkedExampleTests: XCTestCase {
             XCTAssertTrue(value.savingsTransfers.isEmpty)
         }
     }
-    func testFloorIsOptionalEditableAndDoesNotRestrictTaking() throws {
-        var value = ledger(); let before = Finance.funds(value, now: now)
-        try Reserve.setFloor(300_000, in: &value, now: now)
-        XCTAssertEqual(value.profile.floorAmount, 300_000); XCTAssertEqual(Finance.funds(value, now: now), before)
-        try Reserve.transfer(.take, amount: 450_000, in: &value, now: now)
-        XCTAssertEqual(Reserve.overview(value, now: now).total, 50_000)
-        try Reserve.setFloor(nil, in: &value, now: now); XCTAssertNil(value.profile.floorAmount)
-        try Reserve.setFloor(0, in: &value, now: now); XCTAssertNil(value.profile.floorAmount)
+    func testStoredLegacyFloorDoesNotRestrictSavingsWithdrawal() throws {
+        var value = ledger()
+        value.profile.floorAmount = 300_000
+        value = try LedgerCodec.decode(LedgerCodec.encode(value))
+        XCTAssertEqual(value.profile.floorAmount, 300_000)
+        try Reserve.transfer(.take, amount: 300_000, in: &value, now: now)
+        XCTAssertEqual(Finance.funds(value, now: now).fixedSavingsTotal, 0)
     }
-    func testFloorOnNewLedgerNeverBecomesASecondSavingsBalanceOnDecode() throws {
-        var value = Ledger(); try Reserve.setFloor(300_000, in: &value, now: now)
+    func testStoredLegacyFloorDoesNotOverrideExplicitZeroSavings() throws {
+        var value = Ledger()
+        value.fixedSavings = 0
+        value.profile.floorAmount = 300_000
         let decoded = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(value))
         XCTAssertEqual(decoded.fixedSavings, 0); XCTAssertEqual(decoded.profile.floorAmount, 300_000)
         XCTAssertEqual(decoded.fixedSavingsTotal(now: now), 0)
@@ -278,16 +327,17 @@ final class SavingsWorkedExampleTests: XCTestCase {
         try Reserve.answerTopup(offer, amount: 0, in: &value, now: payday)
         value.savingsTopupDecisions.append(value.savingsTopupDecisions[0]); XCTAssertThrowsError(try value.validate())
     }
-    func testTakingPendingSavingsDoesNotDoubleCountMonthlyRecords() throws {
+    func testLegacyWithdrawalDoesNotDoubleCountMonthlyRecords() {
         var value = ledger()
         let before = SavingInsights.monthlyIncrease(value, now: now)
-        try Reserve.transfer(.take, amount: 450_000, in: &value, now: now)
+        value.savingsTransfers.append(legacyWithdrawal())
         XCTAssertEqual(SavingInsights.monthlyIncrease(value, now: now), before - 450_000)
         let lines = Reserve.overview(value, now: now).lines
         XCTAssertEqual(lines.filter { if case .monthly = $0.kind { return true }; return false }.reduce(0) { $0 + $1.amount }, 200_000)
     }
-    func testClosedCycleRecordsKeepReleasedTargetAndWithdrawalExactlyOnce() throws {
-        var value = ledger(); try Reserve.transfer(.take, amount: 450_000, in: &value, now: now)
+    func testClosedCycleRecordsKeepLegacyReleasedTargetAndWithdrawalExactlyOnce() {
+        var value = ledger()
+        value.savingsTransfers.append(legacyWithdrawal())
         let end = d("2026-12-10 12:00")
         Savings.closeCycles(&value, now: end)
         let oldLines = Reserve.overview(value, now: end).lines.filter { $0.date < d("2026-12-10") }
@@ -299,14 +349,6 @@ final class SavingsWorkedExampleTests: XCTestCase {
         let payday = d("2026-12-10"), offer = try XCTUnwrap(Reserve.topupOffer(value, now: payday))
         try Reserve.answerTopup(offer, amount: 0, in: &value, now: payday)
         XCTAssertTrue(Reserve.paybackOffers(value, now: payday).isEmpty)
-    }
-
-    func testClearedLegacyFloorDoesNotReturnAfterReload() throws {
-        var value = ledger(); value.preferences.emergencyReserve = 300_000; value.profile.floorAmount = 300_000
-        try Reserve.setFloor(nil, in: &value, now: now)
-        let decoded = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(value))
-        XCTAssertNil(decoded.profile.floorAmount); XCTAssertEqual(decoded.preferences.emergencyReserve, 0)
-        XCTAssertEqual(decoded.fixedSavingsTotal(now: now), 300_000)
     }
 
 }

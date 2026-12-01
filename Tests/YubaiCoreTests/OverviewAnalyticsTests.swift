@@ -22,12 +22,32 @@ final class OverviewAnalyticsTests: XCTestCase {
         return entry
     }
 
-    func testSpendableSpendingAndSavingCompareTheSameElapsedDays() {
+    func testNewLedgerShowsNoSavingsOrComparisonWithOnlyAPlanAndRegularIncome() throws {
+        var ledger = Ledger()
+        try Onboarding.finish(day: 10, takeHome: 1_500_000, saving: 500_000, accounts: [
+            .init(name: "储蓄卡", kind: .bank, balance: 1_250_000),
+        ], in: &ledger, now: Dates.addDays(-1, to: now))
+        let draft = EntryDraft(date: now, amount: 50_000, amountConfirmed: true, nature: .income,
+                               accountID: ledger.accounts[0].id, title: "兼职劳务", category: "兼职劳务")
+        try ChangeSet(source: "手动", reason: "记一笔", items: [.addEntry(draft)]).apply(to: &ledger)
+
+        let spendable = Finance.spendableBreakdown(ledger, now: now)
+        XCTAssertEqual(spendable.income, 50_000)
+        XCTAssertEqual(spendable.savingCovered, 500_000)
+        XCTAssertEqual(spendable.remainingSaving, 500_000)
+        let result = OverviewAnalytics.review(in: ledger, selection: .current, now: now)
+        XCTAssertEqual(result.saved, 0)
+        XCTAssertNil(result.previousSaved)
+        XCTAssertNil(result.savedDelta)
+    }
+
+    func testReviewComparesElapsedSpendingAndUsesActualCycleSavings() {
         var (ledger, account) = sample()
         ledger.savingRule = .fixed(20_000)
         let income = Entry(date: date("2026-11-01"), amount: 200_000, nature: .income, accountID: account.id, title: "工资", category: "工资奖金")
         var deposit = income
         deposit.id = UUID()
+        deposit.date = date("2026-11-02")
         deposit.amount = 3_000
         deposit.intoFixedSavings = true
         var reserve = expense(8_000, "购物", account: account)
@@ -40,22 +60,39 @@ final class OverviewAnalyticsTests: XCTestCase {
         var reserveRefund = refund
         reserveRefund.id = UUID()
         reserveRefund.recoveryIntoReserve = true
+        var reservePurchaseRefund = refund
+        reservePurchaseRefund.id = UUID()
+        reservePurchaseRefund.relatedEntryID = reserve.id
         let investment = Account(name: "基金", kind: .investment, at: date("2026-09-30"))
         ledger.accounts.append(investment)
         var purchase = Entry(date: date("2026-11-13"), amount: 2_000, nature: .investBuy, accountID: account.id, title: "基金")
         purchase.otherAccountID = investment.id
-        ledger.entries = [income, deposit, reserve, deleted, original, refund, reserveRefund, purchase,
+        ledger.entries = [income, deposit, reserve, deleted, original, refund, reserveRefund, reservePurchaseRefund, purchase,
                           expense(12_000, "购物", account: account, at: "2026-10-23 11:59:00"),
                           expense(9_000, "购物", account: account, at: "2026-10-23 12:01:00")]
-        ledger.savingHistory = [CycleSaving(cycleStart: date("2026-10-01"), cycleEnd: date("2026-10-31"),
-                                           income: 80_000, target: 15_000, saved: 15_000)]
+        var previous = CycleSaving(cycleStart: date("2026-10-01"), cycleEnd: date("2026-10-31 08:00:00"),
+                                   income: 80_000, target: 18_000, saved: 15_000)
+        previous.depositsApplied = 4_000
+        ledger.savingHistory = [previous]
         let result = OverviewAnalytics.review(in: ledger, selection: .current, now: now)
-        XCTAssertEqual(result.spent, Finance.spendableBreakdown(ledger, now: now).spent)
+        let spendable = Finance.spendableBreakdown(ledger, now: now)
+        XCTAssertEqual(result.spent, spendable.spent)
+        XCTAssertEqual(spendable.spentEntryIDs, [original.id, refund.id])
         XCTAssertEqual(result.spent, 20_000)
         XCTAssertEqual(result.previousSpent, 12_000)
-        XCTAssertEqual(result.saved, 20_000)
+        XCTAssertEqual(result.saved, 5_000)
         XCTAssertEqual(result.previousSaved, 15_000)
-        XCTAssertEqual(result.savedDelta, 5_000)
+        XCTAssertEqual(result.savedDelta, -10_000)
+        XCTAssertEqual(OverviewAnalytics.review(in: ledger, selection: .previous, now: now).saved, 15_000)
+    }
+
+    func testSavingsComparisonIncludesARecordedZeroOnTheFirstDay() {
+        var (ledger, _) = sample()
+        ledger.savingHistory = [CycleSaving(cycleStart: date("2026-10-01"), cycleEnd: date("2026-10-31"),
+                                           income: 80_000, target: 10_000, saved: 0)]
+        let result = OverviewAnalytics.review(in: ledger, selection: .current, now: date("2026-11-01"))
+        XCTAssertEqual(result.previousSaved, 0)
+        XCTAssertEqual(result.savedDelta, 0)
     }
 
     private func history(_ amounts: [String: Int64], account: Account, months: [String] = ["2026-08", "2026-09", "2026-10"]) -> [Entry] {
@@ -301,38 +338,55 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(assets.investments.first?.updatedAt, now)
     }
 
-    func testLegacyFloorIsAPartitionOfDecodedSavings() throws {
-        var (ledger, _) = sample()
-        ledger.profile.floorAmount = 500_000
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(ledger)) as? [String: Any])
-        json.removeValue(forKey: "fixedSavings")
-        let legacy = try JSONDecoder().decode(Ledger.self, from: JSONSerialization.data(withJSONObject: json))
-        let assets = OverviewAnalytics.assets(in: legacy, now: now)
-        XCTAssertEqual(assets.liquidCash, 500_000)
-        XCTAssertEqual(assets.floorAmount, 500_000)
-        XCTAssertEqual(assets.reserveAmount, 0)
-
-        ledger.fixedSavings = 125_000
-        XCTAssertEqual(OverviewAnalytics.assets(in: ledger, now: now).floorAmount, 125_000)
-    }
-
-    func testClosedSavingsFallbackAndMixedPartialHistory() {
+    func testReviewSavingsUsesOnlyRecordedCyclesForHistoricalRanges() {
         var (ledger, bank) = sample()
         ledger.savingRule = .fixed(20_000)
         ledger.entries = ["2026-09-12", "2026-10-12", "2026-11-12"].map {
             Entry(date: date($0), amount: 100_000, nature: .income, accountID: bank.id, title: "工资", category: "工资奖金")
         }
         let withoutHistory = OverviewAnalytics.review(in: ledger, selection: .previous, now: now)
-        XCTAssertEqual(withoutHistory.saved, 20_000)
+        XCTAssertEqual(withoutHistory.saved, 0)
+        XCTAssertNil(withoutHistory.savedDelta)
 
         ledger.savingHistory = [
             CycleSaving(cycleStart: date("2026-09-01"), cycleEnd: date("2026-09-30"),
                         income: 100_000, target: 12_000, saved: 12_000),
         ]
-        let partial = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-09-15"), end: date("2026-11-15")), now: now)
-        XCTAssertEqual(partial.saved, 52_000, "Each overlapping cycle contributes its set-aside once")
+        ledger.entries.append(Entry(date: date("2026-11-12"), amount: 7_000, nature: .income, accountID: bank.id,
+                                    title: "补贴", intoFixedSavings: true))
+        let selection = OverviewPeriodSelection.custom(start: date("2026-09-15"), end: date("2026-11-15"))
+        let partial = OverviewAnalytics.review(in: ledger, selection: selection, now: now)
+        XCTAssertEqual(partial.saved, 19_000, "Each overlapping cycle contributes its actual savings once")
+        XCTAssertNil(partial.savedDelta)
+        ledger.savingHistory.append(CycleSaving(cycleStart: date("2026-08-01"), cycleEnd: date("2026-08-31"),
+                                                income: 80_000, target: 10_000, saved: 5_000))
+        XCTAssertEqual(OverviewAnalytics.review(in: ledger, selection: selection, now: now).savedDelta, 14_000)
         let activeOnly = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-11-15"), end: date("2026-11-17")), now: now)
-        XCTAssertEqual(activeOnly.saved, 20_000)
+        XCTAssertEqual(activeOnly.saved, 7_000)
+        XCTAssertNil(activeOnly.savedDelta)
+    }
+
+    func testCustomSavingsIncludesOverlappingCycleClosedBeforeAnchorChange() {
+        var (ledger, bank) = sample()
+        ledger.cycleAnchor = .payday
+        ledger.preferences.cycleStartDay = 10
+        ledger.savingRule = .fixed(20_000)
+        ledger.entries = [Entry(date: date("2026-11-05"), amount: 7_000, nature: .income, accountID: bank.id,
+                                title: "补贴", intoFixedSavings: true)]
+        Savings.closeCycles(&ledger, now: now)
+        XCTAssertEqual(ledger.savingHistory.last?.cycleStart, date("2026-10-10"))
+        XCTAssertEqual(ledger.savingHistory.last?.cycleEnd, date("2026-11-09"))
+        XCTAssertEqual(ledger.savingHistory.last?.saved, 20_000)
+
+        ledger.cycleAnchor = .calendarMonth
+        ledger.entries.append(Entry(date: date("2026-11-15"), amount: 3_000, nature: .income, accountID: bank.id,
+                                    title: "补贴", intoFixedSavings: true))
+        XCTAssertEqual(Finance.cycle(in: ledger, now: now).start, date("2026-11-01"))
+        let october = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-10-01"), end: date("2026-10-31")), now: now)
+        XCTAssertEqual(october.saved, 20_000)
+        let november = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-11-01"), end: date("2026-11-30")), now: now)
+        XCTAssertEqual(november.saved, 23_000)
+        XCTAssertNil(november.previousSaved)
     }
 
     func testPreviousUsesRecordedCycleAfterAnchorChange() {
@@ -362,7 +416,11 @@ final class OverviewAnalyticsTests: XCTestCase {
                           expense(1_000, "购物", account: bank, at: "2026-11-23 12:00:01")]
         let result = OverviewAnalytics.review(in: ledger, selection: .current, now: now)
         XCTAssertEqual(result.spent, 3_000)
-        XCTAssertEqual(result.saved, 7_000)
+        XCTAssertEqual(result.saved, 0)
+        ledger.savingRule = .fixed(5_000)
+        let withPlan = OverviewAnalytics.review(in: ledger, selection: .current, now: now)
+        XCTAssertEqual(withPlan.saved, 5_000)
+        XCTAssertNil(withPlan.savedDelta)
         let drill = OverviewAnalytics.categoryDrill(in: ledger, title: "购物", categories: ["购物"], isOther: false, selection: .current, now: now)
         XCTAssertTrue(drill.entries.allSatisfy { $0.date < drill.window.interval.end })
         XCTAssertEqual(drill.totalCount, 1)

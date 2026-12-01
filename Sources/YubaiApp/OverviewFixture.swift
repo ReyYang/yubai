@@ -149,7 +149,6 @@ enum OverviewFixture {
         let credit = Account(name: "招行信用卡", kind: .credit, balance: -321_680, at: Self.date("2026-11-20"))
         let fund = Account(name: "基金", kind: .investment, balance: 4_123_600, at: Self.date("2026-11-01"))
         ledger.accounts = [bank, alipay, wechat, credit, fund]
-        ledger.profile.floorAmount = 5_000_000
         ledger.fixedSavings = 5_842_000
         ledger.lastReconciledAt = bank.anchorDate
 

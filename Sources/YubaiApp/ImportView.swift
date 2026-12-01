@@ -397,11 +397,11 @@ struct ImportView: View {
     }
     private func unknownCategories(_ p: ImportPreview) -> [String] {
         var seen = Set<String>()
-        return p.rows.filter { !Classification.isPending($0.sourceCategory) && CategoryMapping.match($0.sourceCategory, in: store.ledger.current, income: $0.entry?.nature.categoryIncome ?? false) == nil && seen.insert($0.sourceCategory).inserted }.map(\.sourceCategory)
+        return p.rows.filter { CategoryMapping.needsChoice($0.sourceCategory, in: store.ledger.current, income: $0.entry?.nature.categoryIncome ?? false, mappings: [:]) && seen.insert($0.sourceCategory).inserted }.map(\.sourceCategory)
     }
     private func directCategoryCount(_ p: ImportPreview) -> Int {
         Set(p.rows.filter { row in
-            row.sourceCategory != Classification.pendingCategory && (categoryMappings[row.sourceCategory] != nil || CategoryMapping.match(row.sourceCategory, in: store.ledger.current, income: row.entry?.nature.categoryIncome ?? false) != nil)
+            !Classification.isPending(row.sourceCategory) && (categoryMappings[row.sourceCategory] != nil || CategoryMapping.known(row.sourceCategory, in: store.ledger.current, income: row.entry?.nature.categoryIncome ?? false) != nil)
         }.map(\.sourceCategory)).count
     }
     private func needsDecision(_ row: ImportRow) -> Bool {
@@ -409,7 +409,7 @@ struct ImportView: View {
         if row.status == .duplicate || row.status == .skipped { return false }
         if row.status == .possibleDuplicate && rowSelections[row.line] == nil { return true }
         if screenshot && rowEdits[row.line] == nil && row.entry?.note.contains("待核对") == true { return true }
-        return !row.sourceCategory.isEmpty && row.sourceCategory != Classification.pendingCategory && CategoryMapping.match(row.sourceCategory, in: store.ledger.current, income: row.entry?.nature.categoryIncome ?? false) == nil && categoryMappings[row.sourceCategory] == nil
+        return CategoryMapping.needsChoice(row.sourceCategory, in: store.ledger.current, income: row.entry?.nature.categoryIncome ?? false, mappings: categoryMappings)
     }
     @ViewBuilder private func decisionCard(_ p: ImportPreview) -> some View {
         let unknown = unknownCategories(p)

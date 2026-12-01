@@ -92,7 +92,7 @@ final class DailyLivingTests: XCTestCase {
         XCTAssertEqual(chosen.points.first!.conservative - chosen.points.last!.conservative, 3000 * 90)
         ledger.fixedSavings = nil
         let unset = Finance.funds(ledger, now: now)
-        XCTAssertEqual(unset.emergency, 0); XCTAssertNil(unset.floorRoom); XCTAssertEqual(unset.available, estimated.available + 12345)
+        XCTAssertEqual(unset.emergency, 0); XCTAssertEqual(unset.available, estimated.available + 12345)
         XCTAssertEqual(unset.points.map(\.conservative), estimated.points.map(\.conservative))
         XCTAssertEqual(unset.points.map(\.expected), estimated.points.map(\.expected))
     }
