@@ -59,7 +59,9 @@ struct EntrySheetOverlay: View {
                         // Applied outside the sheet's body, so only the controls see it; the drag below stays live.
                         .disabled(dragOwned == true)
                         // Spec-Gestures: alongside the keys and the scroll. The sheet decides by direction first.
-                        .simultaneousGesture(sheetDrag, including: model.drawer == nil ? .all : .subviews)
+                        // Always `.all`: switching the mask when a list closes rebuilds the gesture and swallows
+                        // the next tap. `sheetDrag` already declines while a list is open.
+                        .simultaneousGesture(sheetDrag, including: .all)
                         .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose))
                         .accessibilityHidden(model.categoryPanel || model.drawer?.isPopover == true)
                 }
