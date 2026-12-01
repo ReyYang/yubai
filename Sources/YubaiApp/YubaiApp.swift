@@ -42,7 +42,8 @@ enum TabRoute: Hashable {
     case anomaly(category: String, selection: OverviewPeriodSelection)
     case triage([UUID])
     case entryDetail(UUID)
-    case assets, accountDetail(UUID), overviewBills(Set<String>, DateInterval, Set<UUID>)
+    case assets, accountDetail(UUID)
+    case filteredBills(categories: Set<String> = [], interval: DateInterval? = nil, entryIDs: Set<UUID>)
     case cycleBills
     case recurring, categorySettings, aiSettings, notices, accountEdit(UUID), wishesHub
 }
@@ -72,7 +73,6 @@ enum AppSheet: Identifiable {
     case imports, accounts, backup, history, syncVersions, addEntry, addPlan
     case editEntry(UUID), editPlan(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
     case ask(String)
-    case savingsFloor
     case frequentEntries
     var id: String { String(describing: self) }
     var motionSource: String? {
@@ -292,7 +292,6 @@ struct RootView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: store.entry.entryDeleteTrigger)
         .sensoryFeedback(.impact(weight: .light), trigger: store.entry.undoTrigger)
         .sensoryFeedback(.impact(weight: .light), trigger: store.entry.fixedFlowSettleTrigger)
-        .sensoryFeedback(.warning, trigger: store.entry.floorWarningTrigger)
         #endif
         .onChange(of: phase) { _, newValue in
             if newValue == .background { store.dismissToastsOnBackground() }
@@ -482,9 +481,9 @@ struct RootView: View {
             if store.ledger.current.activeEntries.contains(where: { $0.id == id }) { store.navigation.billCardID = id }
             else { store.navigation.error = "找不到账单。" }
         }
-        else if case let .overviewBills(categories, interval, entryIDs) = route {
+        else if case let .filteredBills(categories, interval, entryIDs) = route {
             tabPaths[.ledger] = []
-            store.navigation.ledgerPreset = LedgerPreset(mode: .detail, interval: interval, categories: categories, entryIDs: entryIDs)
+            store.navigation.ledgerPreset = LedgerPreset(mode: .detail, interval: interval, categories: categories.isEmpty ? nil : categories, entryIDs: entryIDs)
             store.navigation.destination = .ledger
         }
         else if route == .assets {
@@ -514,7 +513,7 @@ struct RootView: View {
         case .reserve: ReserveView()
         case .weekly(let id): weeklyDestination(id)
         case .settingsAccounts: SettingsAccountsPage()
-        case .assets, .overviewBills: EmptyView()
+        case .assets, .filteredBills: EmptyView()
         case .accountDetail(let id): AccountDetailView(accountID: id)
         case let .whereCategory(title, categories, isOther, selection): ReviewDrillView(title: title, categories: categories, isOther: isOther, selection: selection)
         case let .anomaly(category, selection): ReviewDrillView(title: category, categories: [category], isOther: false, selection: selection, anomaly: true)
@@ -569,7 +568,6 @@ struct RootView: View {
         case .backup: BackupView()
         case .history: RecoveryVersionsView()
         case .syncVersions: SyncVersionsView()
-        case .savingsFloor: SavingsFloorSheet(initial: store.ledger.current.profile.floorAmount)
         case .frequentEntries: FrequentEntriesView().manualSheetHeader("编辑常用", cancelTitle: "关闭", showsAction: false)
         }
     }

@@ -16,6 +16,8 @@ public enum HomeSpec {
     public static let tabHeight: CGFloat = 62 // canvas Home.dc.html: bottom bar
     public static let segmentedWidth: CGFloat = 200 // canvas Review.dc.html: overview segmented control
     public static let numberMinimumScale: CGFloat = 0.65 // canvas Home.dc.html: worst-case numbers stay visible
+    public static let heroMaxScale: CGFloat = 1.35 // canvas Spend-Spec.dc.html: 大数字最多放大 1.35 倍
+    public static let heroMinimumScale: CGFloat = 0.8 // canvas Spend-Spec.dc.html: 大数字最小缩到 0.8
     public static let formulaTop: CGFloat = 14 // canvas Budget.dc.html: formula card
     public static let budgetRow: CGFloat = 62 // canvas Budget.dc.html: calm and draggable rows
     static let billCenterInset: CGFloat = 24 // canvas Bill.dc.html: name and effect inset

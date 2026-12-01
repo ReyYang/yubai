@@ -85,6 +85,7 @@ public enum WeeklyLetter {
         }
         let evidence = ledger.activeEntries.filter { $0.date >= start && $0.date < end && ($0.nature == .expense || $0.nature == .refund) }.map(\.id)
         var facts = LetterFacts(weekEnding: lastDay, series: series, spending: review.spending, availableChange: change, comparison: comparison, evidence: Array(evidence.prefix(1000)))
+        // The letter's 省下 tracks avoided purchases and charges.
         let saved = Savings.summary(ledger: ledger, from: start, to: end, now: close).total
         let total = Savings.total(ledger: ledger, now: close)
         facts.weeklySavings = saved > 0 ? saved : nil; facts.totalSavings = total > 0 ? total : nil
