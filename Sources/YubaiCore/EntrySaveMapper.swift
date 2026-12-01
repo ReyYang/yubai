@@ -391,6 +391,12 @@ public enum EntrySaveMapper {
     }
 
     public static func edit(_ id: UUID, input: EntrySaveInput, in ledger: inout Ledger, now: Date) throws {
+        try ManualBookkeeping.edit(editedEntry(id, input: input, in: ledger, now: now), in: &ledger, now: now)
+    }
+
+    /// The saved bill `id` as `input` would leave it, without touching the ledger: what 编辑账单 previews
+    /// (记完余额) and what `edit` saves.
+    public static func editedEntry(_ id: UUID, input: EntrySaveInput, in ledger: Ledger, now: Date) throws -> Entry {
         guard let original = ledger.entries.first(where: { $0.id == id && $0.deletedAt == nil }) else {
             throw YubaiError.invalid("找不到账单。")
         }
@@ -449,7 +455,7 @@ public enum EntrySaveMapper {
             edited.rentID = nil
             edited.rentPeriod = nil
         }
-        try ManualBookkeeping.edit(edited, in: &ledger, now: now)
+        return edited
     }
 
     public static func makeChange(_ input: EntrySaveInput, in ledger: Ledger, now: Date = Dates.now) throws -> ChangeSet {

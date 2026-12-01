@@ -151,6 +151,9 @@ struct EntryCategoryState: Equatable {
     var effect: EntryEffect?
     /// 算作存入: what this cycle will have saved once this transfer lands.
     var depositedThisCycle: Int64?
+    /// 编辑账单 · 记完余额: each account's balance right after this bill as the draft stands. Only the
+    /// balance line reads it; a new bill never has one.
+    var balanceAfter: [BalanceAfterEntry.Line] = []
     var categoryPulse = 0
     var failure: String?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
@@ -218,6 +221,10 @@ struct EntryCategoryState: Equatable {
         fixtureBaseline = self.draft
         normalizeAccounts()
         effect = input(category: selectedCategory).flatMap { EntrySaveMapper.effect(for: $0, in: fixtureLedger, now: now) }
+        if let editingID, let input = input(category: selectedCategory),
+           let edited = try? EntrySaveMapper.editedEntry(editingID, input: input, in: fixtureLedger, now: now) {
+            balanceAfter = BalanceAfterEntry.lines(for: edited, in: fixtureLedger)
+        }
     }
 
     var ledger: Ledger { store?.ledger.current ?? fixtureLedger }
@@ -542,6 +549,7 @@ struct EntryCategoryState: Equatable {
         let amount = money
         if !deposit { depositedThisCycle = nil }
         if currentInput?.exception == nil, currentInput?.repeatMonthly != true { effect = nil }
+        let editingID = editingID
         previewTask = Task { [weak self] in
             do { try await Task.sleep(for: EntrySpec.inputDebounce) }
             catch { return }
@@ -549,14 +557,19 @@ struct EntryCategoryState: Equatable {
                 let deposited = deposit
                     ? EntrySaveMapper.depositedThisCycle(in: ledger, now: now, adding: amount, on: date)
                     : nil
-                return (currentInput.flatMap { EntrySaveMapper.effect(for: $0, in: ledger, now: now) }, deposited)
+                // An amount mid-typing (empty, trailing operator) keeps the last balance instead of blinking out.
+                let balance = editingID.flatMap { id in
+                    currentInput.flatMap { try? EntrySaveMapper.editedEntry(id, input: $0, in: ledger, now: now) }
+                }.map { BalanceAfterEntry.lines(for: $0, in: ledger) }
+                return (currentInput.flatMap { EntrySaveMapper.effect(for: $0, in: ledger, now: now) }, deposited, balance)
             }
-            let (preview, deposited) = await withTaskCancellationHandler {
+            let (preview, deposited, balance) = await withTaskCancellationHandler {
                 await computation.value
             } onCancel: { computation.cancel() }
-            guard !Task.isCancelled else { return }
-            self?.effect = preview
-            self?.depositedThisCycle = deposited
+            guard !Task.isCancelled, let self else { return }
+            self.effect = preview
+            self.depositedThisCycle = deposited
+            if let balance, balance != self.balanceAfter { self.balanceAfter = balance }
         }
     }
 
