@@ -104,6 +104,7 @@ struct EntrySheetOverlay: View {
             dragOwned = nil
             motion.settleIfDragging(reduced: reduced)
         }
+        .onChange(of: motion.closing) { _, closing in model.leaving = closing }
         .onChange(of: model.drawer == .calendar) { wasOpen, isOpen in
             if wasOpen && !isOpen { calendarFocus = .timePill }
         }

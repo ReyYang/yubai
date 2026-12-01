@@ -333,7 +333,7 @@ struct RootView: View {
         .overlay {
             if !store.ledger.locked, let id = store.navigation.billCardID,
                let entry = store.ledger.current.entries.first(where: { $0.id == id }) {
-                BillFloatingCardOverlay(entry: entry, onClose: { store.navigation.billCardID = nil }).id(id)
+                BillFloatingCardOverlay(entry: entry, onClose: { if store.navigation.billCardID == id { store.navigation.billCardID = nil } }).id(id)
             }
         }
         .overlay {
@@ -350,10 +350,12 @@ struct RootView: View {
         .overlay {
             if !store.ledger.locked {
                 if let selection = store.overview.reviewPeriodSheet {
+                    let opening = store.overview.reviewPeriodOpening
                     ReviewPeriodSheetOverlay(ledger: store.ledger.current, now: store.ledger.financialNow,
                                              selection: selection, rememberedRange: store.overview.customRange,
                                              settled: store.overviewFixture == .period, apply: store.overview.applyPeriod,
-                                             close: { store.overview.reviewPeriodSheet = nil })
+                                             close: { if store.overview.reviewPeriodOpening == opening { store.overview.reviewPeriodSheet = nil } })
+                        .id(opening)
                 } else if let target = store.overview.accountValuationTarget,
                           let account = store.accountBeingValued {
                     AccountValuationSheetOverlay(target: target, account: account, book: store.ledger.balance(account),
