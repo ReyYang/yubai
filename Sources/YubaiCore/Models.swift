@@ -640,6 +640,9 @@ public struct Preferences: Codable, Equatable, Sendable {
         case paydayWeekendShift, cycleStartDay, assistantTone, weeklyReviewTime
         case weeklyAutoBackup, aiImportClassificationDisabled, aiAnswersDisabled, aiWeeklyReviewDisabled, aiReceiptRecognitionDisabled
         case horizonDays, emergencyReserve, dailyLiving, lockEnabled
+        /// Write-only: builds before the hide-amounts removal require this key to open a ledger
+        /// (iCloud sync with a device not yet updated). Always false; never read.
+        case legacyHideAmounts = "hideAmounts"
         case appearance, purchaseValues, colorTheme, cloudAIEnabled, onboardingComplete, profileColdStartDone, weeklyLetterPush, quickCapture, lastBackupAt, categoryOrder
     }
     // Decode the former master switch without including it in newly encoded ledgers.
@@ -684,7 +687,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(horizonDays, forKey: .horizonDays); try c.encode(emergencyReserve, forKey: .emergencyReserve)
-        try c.encode(dailyLiving, forKey: .dailyLiving)
+        try c.encode(dailyLiving, forKey: .dailyLiving); try c.encode(false, forKey: .legacyHideAmounts)
         try c.encode(lockEnabled, forKey: .lockEnabled); try c.encode(appearance, forKey: .appearance)
         try c.encode(purchaseValues, forKey: .purchaseValues); try c.encode(colorTheme, forKey: .colorTheme)
         try c.encode(cloudAIEnabled, forKey: .cloudAIEnabled); try c.encode(weeklyLetterPush, forKey: .weeklyLetterPush)

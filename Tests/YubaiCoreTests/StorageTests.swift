@@ -45,7 +45,7 @@ final class StorageTests: XCTestCase {
             XCTAssertEqual(try JSONDecoder().decode(Preferences.self, from: data), preferences)
         }
     }
-    func testLegacyHideAmountsKeyIsIgnoredOnDecodeAndNotReencoded() throws {
+    func testLegacyHideAmountsKeyIsIgnoredOnDecodeAndWrittenFalseForOlderBuilds() throws {
         var ledger = sample()
         ledger.preferences.appearance = "dark"
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: LedgerCodec.encode(ledger)) as? [String: Any])
@@ -55,7 +55,8 @@ final class StorageTests: XCTestCase {
         let restored = try LedgerCodec.decode(JSONSerialization.data(withJSONObject: json))
         XCTAssertEqual(restored, ledger)
         let reencoded = try XCTUnwrap(JSONSerialization.jsonObject(with: LedgerCodec.encode(restored)) as? [String: Any])
-        XCTAssertNil((reencoded["preferences"] as? [String: Any])?["hideAmounts"])
+        // Older builds require the key to open the ledger: it is written back, always false.
+        XCTAssertEqual((reencoded["preferences"] as? [String: Any])?["hideAmounts"] as? Bool, false)
     }
     func testLegacyAIPreferencesDecodeAndMigrateWithoutReencodingOldKeys() throws {
         let original = sample()
