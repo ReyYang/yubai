@@ -181,16 +181,15 @@ public enum CategoryMapping {
         return best?.0
     }
 
-    /// A bill may file a row under a name from the other direction: an income
-    /// row under 「其他支出」, a refund under 「其他收入」. Yubai's own export writes
-    /// such rows, so an exact main name there is a known category, not a new one.
+    /// A bill may file a row under the other direction's catch-all: an income row under 「其他支出」,
+    /// a refund under 「其他收入」. Yubai's own export writes such rows. Categories keep a direction,
+    /// so the row goes to this direction's catch-all instead of asking the person.
     public static func known(_ label: String, in ledger: Ledger, income: Bool) -> CategoryAssignment? {
         if let own = match(label, in: ledger, income: income) { return own }
         let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !Classification.isPending(label) else { return nil }
-        let parts = CategoryAssignment(path: label)
-        guard let main = ledger.selectableCategories.first(where: { $0.income != income && $0.name == parts.category }) else { return nil }
-        return .init(category: main.name, subcategory: parts.subcategory.flatMap { main.subcategories.contains($0) ? $0 : nil })
+        guard ledger.selectableCategories.contains(where: { $0.income != income && $0.isCatchAll && $0.name == label }),
+              let own = ledger.selectableCategories.first(where: { $0.income == income && $0.isCatchAll }) else { return nil }
+        return .init(category: own.name)
     }
 
     /// Whether an imported row still waits for the person to say where its

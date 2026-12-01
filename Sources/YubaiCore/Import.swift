@@ -191,7 +191,7 @@ public enum BillImporter {
         let idCol = index(["交易单号", "交易号", "交易流水号", "流水号", "交易参考号", "凭证号", "交易序号", "订单号", "交易订单号", "id"]) ?? index(["商户单号"])
         let noteCol = mapping?.note ?? (mapping == nil ? index(["备注", "memo", "notes", "note"]) : nil)
         let categoryCol = mapping?.category ?? index(["分类", "交易分类", "消费分类", "账单分类", "收支分类", "一级分类", "类别", "分类名称", "category"])
-        let subcategoryCol = mapping?.subcategory ?? index(["二级分类", "子分类", "子类别", "subcategory"])
+        let subcategoryCol = mapping?.subcategory ?? index(["二级分类", "子分类", "子类别", "小项", "subcategory"])
         let fromAccountCol = index(["转出账户", "转出帐户", "支出账户", "from account"])
         let toAccountCol = index(["转入账户", "转入帐户", "收入账户", "to account"])
         let currencyCol = index(["币种", "货币", "currency"])
@@ -287,7 +287,8 @@ public enum BillImporter {
                     let matches = ledger.accounts.filter { !$0.archived && clean($0.name) == name }
                     return matches.count == 1 ? matches[0].id : nil
                 }
-                let fromName = field(fromAccountCol), toName = field(toAccountCol)
+                // Yubai's own export names the paying account 「账户」 and only adds 「转入账户」.
+                let fromName = field(fromAccountCol ?? (toAccountCol != nil ? paymentCol : nil)), toName = field(toAccountCol)
                 let fromAccount = transferAccount(fromName), toAccount = transferAccount(toName)
                 let mappedAccount = isTransfer ? (fromAccount ?? accountID) : (accountMappings[method] ?? accountID)
                 let needsMapping = isTransfer ? (fromAccount == nil || toAccount == nil) : (requireAccountMapping && !method.isEmpty && accountMappings[method] == nil)
