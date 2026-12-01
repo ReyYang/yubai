@@ -20,7 +20,7 @@ struct RecoveriesView: View {
                     Text(OverviewDisplay.money(pending.total)).dsText(DS.Font.nHero)
                         .foregroundStyle(DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                         .contentTransition(reduced ? .identity : .numericText())
-                        .accessibilityLabelOverviewDisplay.money(pending.total))
+                        .accessibilityLabel(OverviewDisplay.money(pending.total))
                         .accessibilityIdentifier("recoveriesTotal")
                     Text("\(pending.items.count.formatted()) 笔").dsText(DS.Font.tSub).monospacedDigit()
                         .foregroundStyle(DS.Color.ink3).padding(.top, DS.Space.s4)
@@ -86,7 +86,7 @@ struct RecoveriesView: View {
                 }
                 .dsPressStyle()
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(text.title + "，" + text.detail + "，" + Money.text(item.outstanding, currency: false) + " 元"))
+                .accessibilityLabel(text.title + "，" + text.detail + "，" + Money.text(item.outstanding, currency: false) + " 元")
                 .accessibilityIdentifier("recovery_" + text.title)
                 .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
             }
