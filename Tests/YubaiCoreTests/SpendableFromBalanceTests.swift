@@ -1,0 +1,584 @@
+import XCTest
+@testable import YubaiCore
+
+final class SpendableFromBalanceTests: XCTestCase {
+    private let now = Dates.parse("2026-11-20 12:00")!
+    private let opening = Dates.parse("2026-11-01")!
+    private let nextMonth = Dates.parse("2026-12-01 12:00")!
+
+    private func ledger(cash: Int64 = 6_560_000, saved: Int64 = 6_000_000) -> Ledger {
+        var ledger = Ledger()
+        ledger.accounts = [Account(name: "银行卡", balance: cash, at: opening)]
+        ledger.cycleAnchor = .calendarMonth
+        ledger.fixedSavings = saved
+        return ledger
+    }
+
+    private func spendable(_ ledger: Ledger) -> SpendableBreakdown {
+        Finance.spendableBreakdown(ledger, now: now)
+    }
+
+    func testOwnerBalanceAndOrderedFormula() {
+        var ledger = ledger()
+        ledger.savingRule = .fixed(500_000)
+        let bill = Plan(title: "网费", amount: 6_622, dueDate: Dates.parse("2026-11-25")!)
+        ledger.plans = [bill]
+        let value = spendable(ledger)
+        XCTAssertEqual(value.rawR, 53_378)
+        XCTAssertEqual(value.state, .normal)
+        XCTAssertEqual(value.rows.map(\.kind), [.balance, .savings, .saving, .bills])
+        XCTAssertEqual(value.rows.map(\.amount), [6_560_000, -6_000_000, -500_000, -6_622])
+        XCTAssertEqual(value.rows.map(\.title), ["现金余额", "存着", "这个月要攒", "还要付"])
+        XCTAssertEqual(value.rows[0].accountIDs, ledger.accounts.map(\.id))
+        XCTAssertEqual(value.rows[2].setting, ledger.savingRule)
+        XCTAssertEqual(value.rows[3].occurrences.map(\.planID), [bill.id])
+    }
+
+    func testWindfallAndUnclassifiedInflowsCountWhenPosted() {
+        var ledger = ledger()
+        ledger.savingRule = .fixed(500_000)
+        let before = spendable(ledger).rawR
+        let bank = ledger.accounts[0].id
+        ledger.entries.append(Entry(date: now, amount: 300_000, nature: .income, accountID: bank, title: "奖金"))
+        XCTAssertEqual(spendable(ledger).rawR, before + 300_000)
+        ledger.entries.append(Entry(date: now, amount: 12_345, nature: .unknownIn, accountID: bank, title: "转入"))
+        XCTAssertEqual(spendable(ledger).rawR, before + 312_345)
+        XCTAssertEqual(spendable(ledger).income, 300_000)
+    }
+
+    func testOverspentPreviousPeriodStillShowsShortfallAfterClose() {
+        var ledger = ledger(cash: 6_280_000)
+        ledger.savingRule = .fixed(280_000)
+        ledger.entries.append(Entry(date: now, amount: 280_000, accountID: ledger.accounts[0].id, title: "超支"))
+        XCTAssertEqual(spendable(ledger).rawR, -280_000)
+
+        Savings.closeCycles(&ledger, now: nextMonth)
+
+        let after = Finance.spendableBreakdown(ledger, now: nextMonth)
+        XCTAssertEqual(ledger.savingHistory.last?.saved, 0)
+        XCTAssertEqual(after.rawR, -280_000)
+        XCTAssertEqual(after.state, .deficit(amount: 280_000, bill: nil))
+        XCTAssertEqual(after.spent, 0)
+        XCTAssertTrue(after.showsSpendableDeficit)
+    }
+
+    func testTakingFromSavingsIncreasesSpendableWithoutMovingCash() throws {
+        var ledger = ledger()
+        let before = Finance.funds(ledger, now: now)
+        try Reserve.transfer(.take, amount: 50_000, in: &ledger, now: now)
+        let after = Finance.funds(ledger, now: now)
+        XCTAssertEqual(after.cash, before.cash)
+        XCTAssertEqual(after.fixedSavingsTotal, before.fixedSavingsTotal - 50_000)
+        XCTAssertEqual(after.spendable.rawR, before.spendable.rawR + 50_000)
+    }
+
+    func testCreditExpenseAndRepaymentAreDeductedOnce() throws {
+        var ledger = ledger()
+        let bank = ledger.accounts[0], credit = Account(name: "信用卡", kind: .credit, at: opening)
+        ledger.accounts.append(credit)
+        let before = spendable(ledger).rawR
+        ledger.entries.append(Entry(date: now, amount: 120_000, accountID: credit.id, title: "消费"))
+        let charged = spendable(ledger)
+        XCTAssertEqual(charged.rawR, before - 120_000)
+        XCTAssertEqual(charged.rows.map(\.kind), [.balance, .debt, .savings])
+        XCTAssertEqual(charged.rows[1].amount, -120_000)
+        let change = try EntrySaveMapper.makeChange(EntrySaveInput(type: .transfer, amountCents: 120_000,
+            accountID: bank.id, destinationAccountID: credit.id, date: now), in: ledger, now: now)
+        try change.apply(to: &ledger)
+        XCTAssertEqual(spendable(ledger).rawR, charged.rawR)
+        XCTAssertEqual(spendable(ledger).rows.map(\.kind), [.balance, .savings])
+    }
+
+    func testCloseMovesOnlyTheFundedTargetAndKeepsLeftoverSpendable() {
+        var ledger = ledger(cash: 4_060_000)
+        ledger.savingRule = .share(20)
+        ledger.entries.append(Entry(date: now, amount: 2_500_000, nature: .income, accountID: ledger.accounts[0].id, title: "工资"))
+        XCTAssertEqual(spendable(ledger).plannedSaving, 500_000)
+        XCTAssertEqual(spendable(ledger).rawR, 60_000)
+
+        Savings.closeCycles(&ledger, now: nextMonth)
+
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 6_500_000)
+        XCTAssertEqual(ledger.savingHistory.last?.saved, 500_000)
+        XCTAssertEqual(ledger.savingHistory.last?.leftover, 0)
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: nextMonth).rawR, 60_000)
+        XCTAssertTrue(ledger.carryReleases.isEmpty)
+        let once = ledger
+        Savings.closeCycles(&ledger, now: nextMonth)
+        XCTAssertEqual(ledger, once)
+    }
+
+    func testInvestmentTransfersReduceCashSavingsAndReturnDoesNotIncreaseIt() throws {
+        for type in [EntryType.deposit, .transfer] {
+            var ledger = ledger()
+            let bank = ledger.accounts[0], invest = Account(name: "基金", kind: .investment, at: opening)
+            ledger.accounts.append(invest)
+            let before = spendable(ledger).rawR
+            let change = try EntrySaveMapper.makeChange(EntrySaveInput(type: type, amountCents: 1_000_000,
+                accountID: bank.id, destinationAccountID: invest.id, date: now), in: ledger, now: now)
+            try change.apply(to: &ledger)
+
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 5_000_000)
+            XCTAssertEqual(spendable(ledger).rawR, before)
+            let back = try EntrySaveMapper.makeChange(EntrySaveInput(type: .transfer, amountCents: 200_000,
+                accountID: invest.id, destinationAccountID: bank.id, date: now), in: ledger, now: now)
+            try back.apply(to: &ledger)
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 5_000_000)
+            XCTAssertEqual(spendable(ledger).rawR, before + 200_000)
+
+            // Returning invested cash leaves the savings pot unchanged even with the old earmark.
+            ledger.entries[ledger.entries.count - 1].intoFixedSavings = true
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 5_000_000)
+        }
+    }
+
+    func testInvestmentFloorDoesNotConsumeLaterSavings() throws {
+        var ledger = ledger(cash: 150_000, saved: 50_000)
+        let bank = ledger.accounts[0], invest = Account(name: "基金", kind: .investment, at: opening)
+        ledger.accounts.append(invest)
+        let change = try EntrySaveMapper.makeChange(EntrySaveInput(type: .deposit, amountCents: 100_000,
+            accountID: bank.id, destinationAccountID: invest.id, date: now), in: ledger, now: now)
+        try change.apply(to: &ledger)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 0)
+        XCTAssertEqual(spendable(ledger).rawR, 50_000)
+        ledger.setFixedSavingsTotal(0, now: now)
+        XCTAssertEqual(ledger.fixedSavings, 50_000)
+        let afterClose = Dates.parse("2027-01-01 12:00")!
+        Savings.closeCycles(&ledger, now: nextMonth)
+        ledger.savingRule = .fixed(20_000)
+        Savings.closeCycles(&ledger, now: afterClose)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: afterClose), 20_000)
+        ledger.entries.append(Entry(date: afterClose, amount: 10_000, nature: .income, accountID: bank.id,
+                                    title: "存入", intoFixedSavings: true))
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: afterClose), 30_000)
+        try Reconciliation.apply(&ledger, actual: [bank.id: 60_000], now: afterClose)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: afterClose), 30_000)
+    }
+
+    func testReserveExpenseDecreasesCashAndSavingsEqually() throws {
+        var ledger = ledger()
+        let before = Finance.funds(ledger, now: now)
+        let change = try EntrySaveMapper.makeChange(EntrySaveInput(type: .expense, amountCents: 50_000,
+            accountID: ledger.accounts[0].id, date: now, exception: .reserve), in: ledger, now: now)
+        try change.apply(to: &ledger)
+        let after = Finance.funds(ledger, now: now)
+        XCTAssertEqual(after.cash, before.cash - 50_000)
+        XCTAssertEqual(after.fixedSavingsTotal, before.fixedSavingsTotal - 50_000)
+        XCTAssertEqual(after.spendable.rawR, before.spendable.rawR)
+    }
+
+    func testBackdatedReservePurchaseNeedsSavingsAtItsPosting() throws {
+        var ledger = ledger(cash: 100_000, saved: 0)
+        let bank = ledger.accounts[0].id
+        ledger.entries.append(Entry(date: now, amount: 10_000, nature: .income, accountID: bank,
+                                    title: "存入", intoFixedSavings: true))
+        let date = Dates.parse("2026-11-10 12:00")!
+        let purchase = try EntrySaveMapper.makeChange(EntrySaveInput(type: .expense, amountCents: 8_000,
+            accountID: bank, date: date, exception: .reserve), in: ledger, now: now)
+        let before = ledger
+
+        XCTAssertThrowsError(try ManualBookkeeping.available(after: purchase, in: ledger, now: now))
+        XCTAssertThrowsError(try purchase.apply(to: &ledger)) { error in
+            XCTAssertEqual(error as? YubaiError, .invalid("存着的钱不够。"))
+        }
+        XCTAssertTrue(ledger == before)
+
+        ledger = before
+        ledger.entries.append(Entry(date: Dates.addDays(-1, to: date), amount: 8_000, nature: .income,
+                                    accountID: bank, title: "存入", intoFixedSavings: true))
+        XCTAssertEqual(try ManualBookkeeping.available(after: purchase, in: ledger, now: now), 100_000)
+        try purchase.apply(to: &ledger)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 10_000)
+        XCTAssertEqual(spendable(ledger).rawR, 100_000)
+    }
+
+    func testCoverFromReserveRestoresSpendableWithoutMovingCash() throws {
+        var ledger = ledger(cash: 5_950_000)
+        let before = Finance.funds(ledger, now: now)
+        try Overspend.cover(&ledger, source: .fromReserve, amount: 50_000, now: now)
+        let after = Finance.funds(ledger, now: now)
+        XCTAssertEqual(after.cash, before.cash)
+        XCTAssertEqual(after.fixedSavingsTotal, before.fixedSavingsTotal - 50_000)
+        XCTAssertEqual(after.spendable.rawR, 0)
+    }
+
+    func testEarmarkedIncomeIncreasesCashAndSavingsEqually() {
+        var ledger = ledger()
+        ledger.savingRule = .share(20)
+        let before = Finance.funds(ledger, now: now)
+        ledger.entries.append(Entry(date: now, amount: 300_000, nature: .income, accountID: ledger.accounts[0].id,
+                                    title: "奖金", intoFixedSavings: true))
+        let after = Finance.funds(ledger, now: now)
+        XCTAssertEqual(after.cash, before.cash + 300_000)
+        XCTAssertEqual(after.fixedSavingsTotal, before.fixedSavingsTotal + 300_000)
+        XCTAssertEqual(after.spendable.rawR, before.spendable.rawR)
+        XCTAssertEqual(after.spendable.plannedSaving, 0)
+    }
+
+    func testLegacyCarryReleaseStillReducesSavingsAndOldGapIsIgnored() throws {
+        var ledger = ledger()
+        let priorStart = Dates.parse("2026-10-01")!
+        let priorEnd = Dates.parse("2026-10-31")!
+        ledger.savingHistory = [CycleSaving(cycleStart: priorStart, cycleEnd: priorEnd, income: 500_000,
+            target: 300_000, saved: 300_000, leftover: 50_000, autoSaved: true)]
+        ledger.carryReleases = [CarryRelease(id: UUID(), sourceCycleStart: priorStart, cycleStart: opening,
+                                            date: now, amount: 50_000)]
+        let oldGap = PeriodReconciliation(cycleStart: opening, date: now, floor: 20_000, entryIDs: [])
+        ledger.periodReconciliations = [oldGap]
+
+        var restored = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+        XCTAssertEqual(restored.carryReleases, ledger.carryReleases)
+        XCTAssertEqual(restored.periodReconciliations, [oldGap])
+        XCTAssertEqual(restored.fixedSavingsTotal(now: now), 5_950_000)
+        XCTAssertEqual(spendable(restored).rawR, 610_000)
+
+        try Reconciliation.apply(&restored, actual: [restored.accounts[0].id: 6_550_000], now: now)
+        XCTAssertEqual(restored.periodReconciliations, [oldGap])
+        XCTAssertEqual(spendable(restored).rawR, 600_000)
+    }
+
+    func testMissingOpeningBalanceFallsBackUntilReconciled() throws {
+        var ledger = ledger(cash: 0, saved: 0)
+        ledger.accounts[0].anchorDate = Date(timeIntervalSince1970: -2_208_988_800)
+        ledger.entries.append(Entry(date: now, amount: 20_000, accountID: ledger.accounts[0].id, title: "支出"))
+        XCTAssertEqual(spendable(ledger).state, .spentFallback)
+        XCTAssertEqual(spendable(ledger).headlineAmount, 20_000)
+        XCTAssertFalse(spendable(ledger).offersFormula)
+
+        try Reconciliation.apply(&ledger, actual: [ledger.accounts[0].id: 0], now: now)
+        XCTAssertEqual(spendable(ledger).state, .normal)
+        XCTAssertEqual(spendable(ledger).rows.map(\.amount), [0])
+    }
+    func testCashDepositFulfillsThePlanAndIsNotMergedAgainOnClose() throws {
+        var ledger = ledger(cash: 1_000_000, saved: 0)
+        let savings = Account(name: "储蓄卡", at: opening)
+        ledger.accounts.append(savings)
+        ledger.savingRule = .fixed(200_000)
+        try deposit(200_000, into: savings, in: &ledger)
+
+        XCTAssertEqual(spendable(ledger).rawR, 800_000)
+        XCTAssertEqual(spendable(ledger).remainingSaving, 0)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 200_000)
+        Savings.closeCycles(&ledger, now: nextMonth)
+
+        let reloaded = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+        XCTAssertEqual(reloaded.savingHistory.last?.saved, 200_000)
+        XCTAssertEqual(reloaded.fixedSavingsTotal(now: nextMonth), 200_000)
+        XCTAssertEqual(Finance.closedFormula(reloaded, cycleStart: opening).remaining, 800_000)
+        XCTAssertEqual(OverviewAnalytics.review(in: reloaded, selection: .previous, now: nextMonth).saved, 200_000)
+    }
+
+    func testInvestmentDepositsUseTheRemainingPlanBeforeDrawingFromSavings() throws {
+        for (amount, startingSavings, endingSavings) in [
+            (200_000 as Int64, 0 as Int64, 0 as Int64),
+            (300_000, 500_000, 400_000)
+        ] {
+            var ledger = ledger(cash: 1_000_000, saved: startingSavings)
+            let investment = Account(name: "余额宝", kind: .investment, at: opening)
+            ledger.accounts.append(investment)
+            ledger.savingRule = .fixed(200_000)
+            let before = spendable(ledger).rawR
+            try deposit(amount, into: investment, in: &ledger)
+
+            XCTAssertEqual(spendable(ledger).rawR, before)
+            XCTAssertEqual(spendable(ledger).remainingSaving, 0)
+            XCTAssertNil(spendable(ledger).rows.first { $0.kind == .saving })
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: now), endingSavings)
+            Savings.closeCycles(&ledger, now: nextMonth)
+
+            XCTAssertEqual(ledger.savingHistory.last?.saved, 200_000)
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), endingSavings)
+            XCTAssertEqual(Finance.spendableBreakdown(ledger, now: nextMonth).rawR, before - 200_000)
+        }
+    }
+
+    func testPartialDepositLeavesOnlyCashCoveredRemainderForClose() throws {
+        var ledger = ledger(cash: 700_000, saved: 500_000)
+        let account = Account(name: "余额宝", kind: .investment, at: opening)
+        ledger.accounts.append(account)
+        ledger.savingRule = .fixed(300_000)
+        try deposit(100_000, into: account, in: &ledger)
+        ledger.entries.append(Entry(date: now, amount: 50_000, accountID: ledger.accounts[0].id, title: "支出"))
+
+        let value = spendable(ledger)
+        XCTAssertEqual(value.rawR, -150_000)
+        XCTAssertEqual(value.rows.first { $0.kind == .saving }?.amount, -200_000)
+        XCTAssertEqual(value.savingCovered, 50_000)
+        Savings.closeCycles(&ledger, now: nextMonth)
+
+        XCTAssertEqual(ledger.savingHistory.last?.saved, 150_000)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 550_000)
+    }
+
+    func testReconciliationPreservesDepositCreditAndClosesOnlyTheRemainder() throws {
+        for kind in [AccountKind.bank, .investment] {
+            var ledger = ledger(cash: 100_000, saved: 30_000)
+            let destination = Account(name: "存入账户", kind: kind, at: opening)
+            ledger.accounts.append(destination)
+            ledger.savingRule = .fixed(20_000)
+            try deposit(10_000, into: destination, in: &ledger)
+            let reconcileAt = Dates.addDays(1, to: now)
+            let actual = Dictionary(uniqueKeysWithValues: Reconciliation.rows(in: ledger, now: reconcileAt).map { ($0.id, $0.book) })
+            let before = Finance.funds(ledger, now: reconcileAt)
+
+            XCTAssertEqual(before.spendable.remainingSaving, 10_000)
+            XCTAssertEqual(before.spendable.rawR, 50_000)
+            XCTAssertEqual(Reconciliation.preview(ledger, actual: actual, now: reconcileAt).spendableAfter, before.spendable)
+            try Reconciliation.apply(&ledger, actual: actual, now: reconcileAt)
+            let after = Finance.funds(ledger, now: reconcileAt)
+            XCTAssertEqual(after.spendable, before.spendable)
+            XCTAssertEqual(after.fixedSavingsTotal, before.fixedSavingsTotal)
+
+            Savings.closeCycles(&ledger, now: nextMonth)
+            let record = try XCTUnwrap(ledger.savingHistory.last)
+            XCTAssertEqual(record.depositsApplied, 10_000)
+            XCTAssertEqual(record.savedAtClose, 10_000)
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), before.fixedSavingsTotal + 10_000)
+        }
+    }
+
+    func testOverlappingCycleDoesNotReuseAClosedCyclesDeposit() throws {
+        var ledger = ledger(cash: 100_000, saved: 30_000)
+        ledger.savingRule = .fixed(10_000)
+        let bank = ledger.accounts[0].id
+        ledger.entries.append(Entry(date: Dates.parse("2026-11-25 12:00")!, amount: 10_000,
+                                    nature: .investBuy, accountID: bank, title: "申购"))
+        Savings.closeCycles(&ledger, now: nextMonth)
+        XCTAssertEqual(ledger.savingHistory.last?.depositsApplied, 10_000)
+
+        try CycleStart.set(day: 20, weekendShift: false, in: &ledger, now: nextMonth)
+        let afterSwitch = Finance.spendableBreakdown(ledger, now: nextMonth)
+        XCTAssertEqual(afterSwitch.cycleStart, Dates.parse("2026-11-20"))
+        XCTAssertEqual(afterSwitch.remainingSaving, 10_000)
+        XCTAssertEqual(afterSwitch.rawR, 50_000)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 30_000)
+
+        ledger.entries.append(Entry(date: nextMonth, amount: 12_000, nature: .investBuy, accountID: bank, title: "申购"))
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: nextMonth).remainingSaving, 0)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 28_000)
+    }
+
+    func testEarlierCashDepositUsesPlanBeforeLaterInvestment() throws {
+        var ledger = ledger(cash: 1_000_000, saved: 500_000)
+        let savings = Account(name: "储蓄卡", at: opening)
+        let investment = Account(name: "余额宝", kind: .investment, at: opening)
+        ledger.accounts += [savings, investment]
+        ledger.savingRule = .fixed(200_000)
+        try deposit(150_000, into: savings, in: &ledger)
+        ledger.entries.append(Entry(date: now, amount: 100_000, nature: .investBuy, accountID: savings.id, title: "申购"))
+        XCTAssertEqual(spendable(ledger).remainingSaving, 0)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 600_000)
+        XCTAssertEqual(spendable(ledger).rawR, 300_000)
+    }
+
+    func testLatePaydayDepositsShareTheSamePlanAcrossTheScheduledBoundary() {
+        var ledger = LedgerFixture.ledger()
+        ledger.paydayConfirmSince = Dates.parse("2026-12-10")!
+        let late = Dates.parse("2026-12-12 12:00")!
+        let bank = ledger.accounts[0].id
+        ledger.entries += [
+            Entry(date: Dates.parse("2026-12-09 12:00")!, amount: 150_000, nature: .investBuy, accountID: bank, title: "申购"),
+            Entry(date: late, amount: 100_000, nature: .investBuy, accountID: bank, title: "申购")
+        ]
+
+        let value = Finance.spendableBreakdown(ledger, now: late)
+        XCTAssertEqual(value.cycleStart, Dates.parse("2026-11-10")!)
+        XCTAssertEqual(value.remainingSaving, 0)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: late), 450_000)
+    }
+
+    func testFirstUseDoesNotCloseThePreviousMonth() {
+        let firstUse = Dates.parse("2026-12-03 12:00")!
+        var ledger = ledger(cash: 1_000_000, saved: 0)
+        ledger.accounts[0].anchorDate = firstUse
+        ledger.savingRule = .fixed(200_000)
+
+        Savings.closeCycles(&ledger, now: firstUse)
+
+        XCTAssertTrue(ledger.savingHistory.isEmpty)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: firstUse), 0)
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: firstUse).rawR, 800_000)
+        ledger.entries.append(Entry(date: now, amount: 100, accountID: ledger.accounts[0].id, title: "旧账"))
+        Savings.closeCycles(&ledger, now: firstUse)
+        XCTAssertEqual(ledger.savingHistory.last?.saved, 200_000)
+    }
+
+    func testFirstUseCloseRequiresACashPostingBeforeTheBoundary() {
+        let firstUse = Dates.parse("2026-12-03 12:00")!
+        var ledger = ledger(cash: 100_000, saved: 0)
+        ledger.accounts[0].anchorDate = firstUse
+        ledger.savingRule = .fixed(20_000)
+        let investment = Account(name: "基金", kind: .investment, at: opening)
+        ledger.accounts.append(investment)
+        ledger.entries.append(Entry(date: now, amount: 5_000, nature: .income, accountID: investment.id, title: "分红"))
+
+        Savings.closeCycles(&ledger, now: firstUse)
+        XCTAssertTrue(ledger.savingHistory.isEmpty)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: firstUse), 0)
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: firstUse).rawR, 80_000)
+
+        var transfer = Entry(date: now, amount: 5_000, nature: .transfer, accountID: investment.id, title: "转账")
+        transfer.otherAccountID = ledger.accounts[0].id
+        transfer.otherDate = firstUse
+        ledger.entries.append(transfer)
+        Savings.closeCycles(&ledger, now: firstUse)
+        XCTAssertTrue(ledger.savingHistory.isEmpty)
+
+        transfer.date = firstUse
+        transfer.otherDate = now
+        ledger.entries[1] = transfer
+        Savings.closeCycles(&ledger, now: firstUse)
+        XCTAssertEqual(ledger.savingHistory.last?.saved, 20_000)
+    }
+
+    func testReserveExpenseAfterInvestmentCannotOverdrawSavingsOrClaimAnUnfundedRefund() throws {
+        var ledger = ledger(cash: 500_000, saved: 50_000)
+        let investment = Account(name: "余额宝", kind: .investment, at: opening)
+        ledger.accounts.append(investment)
+        try deposit(100_000, into: investment, in: &ledger)
+        let bank = ledger.accounts[0].id
+        let expense = Entry(date: now, amount: 30_000, accountID: bank, title: "支出", fromReserve: true)
+        ledger.entries.append(expense)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 0)
+        XCTAssertEqual(spendable(ledger).rawR, 370_000)
+        XCTAssertNil(spendable(ledger).rows.first { $0.kind == .savings })
+
+        var refund = Entry(date: nextMonth, amount: 30_000, nature: .refund, accountID: bank, title: "退款")
+        refund.relatedEntryID = expense.id
+        ledger.entries += [refund, Entry(date: nextMonth, amount: 10_000, nature: .income, accountID: bank,
+                                         title: "存入", intoFixedSavings: true)]
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 10_000)
+    }
+
+    func testInvestmentBeforeTheCashAnchorCreditsThePlanWithoutReducingSavings() {
+        var ledger = ledger(cash: 800_000, saved: 400_000)
+        ledger.accounts[0].anchorDate = now
+        ledger.savingRule = .fixed(200_000)
+        let investment = Account(name: "余额宝", kind: .investment, at: opening)
+        ledger.accounts.append(investment)
+        var entry = Entry(date: Dates.addDays(-1, to: now), amount: 300_000, nature: .transfer,
+                          accountID: ledger.accounts[0].id, title: "申购")
+        entry.otherAccountID = investment.id
+        entry.recordedAt = now.addingTimeInterval(1)
+        ledger.entries.append(entry)
+
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 400_000)
+        XCTAssertEqual(spendable(ledger).remainingSaving, 0)
+        XCTAssertEqual(spendable(ledger).rawR, 400_000)
+
+        let later = Dates.addDays(1, to: now)
+        ledger.entries.append(Entry(date: later, amount: 50_000, nature: .investBuy,
+                                    accountID: ledger.accounts[0].id, title: "申购"))
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: later), 350_000)
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: later).rawR, 400_000)
+    }
+
+    func testOneSidedInvestmentBuyCountsAsADeposit() throws {
+        var ledger = ledger(cash: 1_000_000, saved: 500_000)
+        ledger.savingRule = .fixed(200_000)
+        ledger.entries.append(Entry(date: now, amount: 300_000, nature: .investBuy,
+                                    accountID: ledger.accounts[0].id, title: "导入申购"))
+        try ledger.validate()
+        XCTAssertEqual(spendable(ledger).remainingSaving, 0)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 400_000)
+        XCTAssertEqual(spendable(ledger).rawR, 300_000)
+    }
+
+    func testSharePlanUsesIncomePostedToCashAccounts() {
+        var ledger = ledger(cash: 1_000_000, saved: 0)
+        ledger.savingRule = .share(20)
+        let bank = ledger.accounts[0]
+        let investment = Account(name: "基金", kind: .investment, at: opening)
+        ledger.accounts.append(investment)
+        ledger.entries = [
+            Entry(date: now, amount: 500_000, nature: .income, accountID: bank.id, title: "工资"),
+            Entry(date: now, amount: 100_000, nature: .income, accountID: investment.id, title: "分红")
+        ]
+
+        XCTAssertEqual(spendable(ledger).income, 500_000)
+        XCTAssertEqual(spendable(ledger).remainingSaving, 100_000)
+        XCTAssertEqual(spendable(ledger).rawR, 1_400_000)
+    }
+
+    func testLinkedRecoveriesMatchManualReceiptsAndKeepExplicitLegacyRouting() throws {
+        for kind in [PendingRecovery.reimbursement, .split] {
+            var ledger = ledger(cash: 1_000_000, saved: 100_000)
+            let bank = ledger.accounts[0].id
+            var expense = Entry(date: now, amount: 50_000, accountID: bank, title: "垫付")
+            expense.pendingRecovery = kind
+            let participant = RecoveryParticipant(name: "林", amount: 50_000)
+            if kind == .split { expense.personalExpense = 0; expense.recoveryParticipants = [participant] }
+            ledger.entries = [expense]
+            var manual = ledger
+            try EntryRecovery.receive(originalID: expense.id, participantID: kind == .split ? participant.id : nil,
+                                      into: bank, in: &manual, now: nextMonth)
+
+            let receipt = Entry(date: nextMonth, amount: 50_000, nature: .unknownIn, accountID: bank, title: "收款")
+            ledger.entries.append(receipt)
+            var change = ChangeSet(source: "整理", reason: "关联收款", items: [.linkRefund(refund: receipt.id, original: expense.id)])
+            change.createdAt = nextMonth
+            try change.apply(to: &ledger)
+
+            XCTAssertNil(ledger.entries.last?.recoveryIntoReserve)
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 100_000)
+            let linkedValue = Finance.spendableBreakdown(ledger, now: nextMonth)
+            XCTAssertEqual(linkedValue.rawR, 900_000)
+            XCTAssertEqual(linkedValue, Finance.spendableBreakdown(manual, now: nextMonth))
+            ledger.entries[1].recoveryIntoReserve = true
+            ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 150_000)
+            XCTAssertEqual(Finance.spendableBreakdown(ledger, now: nextMonth).rawR, 850_000)
+        }
+    }
+
+    func testLegacySettlementAdjustmentSurvivesLedgerRoundTrip() throws {
+        var ledger = ledger()
+        let cycle = CycleSaving(cycleStart: opening, cycleEnd: Dates.parse("2026-11-30")!,
+                                income: 800_000, target: 100_000, saved: 75_000)
+        ledger.savingHistory = [cycle]
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: LedgerCodec.encode(ledger)) as? [String: Any])
+        var history = try XCTUnwrap(object["savingHistory"] as? [[String: Any]])
+        history[0]["settlementAdjustment"] = 25_000
+        object["savingHistory"] = history
+
+        let legacy = try LedgerCodec.decode(JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(legacy.savingHistory.first?.settlementAdjustment, 25_000)
+        let reloaded = try LedgerCodec.decode(LedgerCodec.encode(legacy))
+        XCTAssertEqual(reloaded.savingHistory.first?.settlementAdjustment, 25_000)
+    }
+
+    func testEditingSavingsAfterAFlooredInvestmentOnlyRestoresTheAmountActuallyUsedOnDeletion() throws {
+        var ledger = ledger(cash: 500_000, saved: 50_000)
+        let investment = Account(name: "余额宝", kind: .investment, at: opening)
+        ledger.accounts.append(investment)
+        try deposit(100_000, into: investment, in: &ledger)
+        let id = try XCTUnwrap(ledger.entries.last?.id)
+
+        ledger.setFixedSavingsTotal(30_000, now: now)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 30_000)
+        var reloaded = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+        try EntryRecovery.delete(id, from: &reloaded, now: now)
+        XCTAssertEqual(reloaded.fixedSavingsTotal(now: now), 80_000)
+    }
+
+    func testReconcilingAfterAFlooredInvestmentDoesNotRestoreItOnDeletion() throws {
+        var ledger = ledger(cash: 500_000, saved: 50_000)
+        let investment = Account(name: "余额宝", kind: .investment, at: opening)
+        ledger.accounts.append(investment)
+        try deposit(100_000, into: investment, in: &ledger)
+        let id = try XCTUnwrap(ledger.entries.last?.id)
+        ledger.setFixedSavingsTotal(30_000, now: now)
+
+        try Reconciliation.apply(&ledger, actual: [ledger.accounts[0].id: 400_000], now: now)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 30_000)
+        try EntryRecovery.delete(id, from: &ledger, now: now)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 30_000)
+    }
+
+    private func deposit(_ amount: Int64, into destination: Account, in ledger: inout Ledger) throws {
+        let change = try EntrySaveMapper.makeChange(EntrySaveInput(type: .deposit, amountCents: amount,
+            accountID: ledger.accounts[0].id, destinationAccountID: destination.id, date: now), in: ledger, now: now)
+        try change.apply(to: &ledger)
+    }
+
+}

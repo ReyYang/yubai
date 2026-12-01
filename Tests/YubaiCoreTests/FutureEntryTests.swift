@@ -33,7 +33,7 @@ final class FutureEntryTests: XCTestCase {
         XCTAssertEqual(Reserve.overview(ledger, now: now), before)
         XCTAssertTrue(Reserve.paybackOffers(ledger, now: now).isEmpty)
         XCTAssertEqual(Reserve.paybackOffers(ledger, now: d("2026-11-22")).count, 1)
-        XCTAssertEqual(Reserve.overview(ledger, now: d("2026-11-22")).total, before.total)
+        XCTAssertEqual(Reserve.overview(ledger, now: d("2026-11-22")).total, before.total - 12_000)
     }
     func testFutureLinkedBillDoesNotMarkPaidOrChangeBudgetUntilDate() throws {
         var ledger = FutureLedgerFixture.ledger()

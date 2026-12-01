@@ -63,7 +63,7 @@ final class ReservePurchaseTests: XCTestCase {
         var l = LedgerFixture.ledger(); l.entries = [LedgerFixture.entry(l, amount: 272_000, date: "2026-12-04")]
         l.entries.append(LedgerFixture.entry(l, amount: 601_000, date: "2026-11-10", nature: .income))
         l.plans[1].dueDate = LedgerFixture.date("2026-12-06")
-        l.accounts[0].anchorBalance = 1_029_000; l.accounts[0].anchorDate = LedgerFixture.date("2026-12-05 11:59")
+        l.accounts[0].anchorBalance = 829_000; l.accounts[0].anchorDate = LedgerFixture.date("2026-12-05 11:59")
         return l
     }
     func testOverspendBothRoutesAndCushion() throws {
@@ -94,6 +94,7 @@ final class ReservePurchaseTests: XCTestCase {
         XCTAssertNil(Finance.bigPurchase(l, amount: 56_000, now: now)); XCTAssertNotNil(Finance.bigPurchase(l, amount: 56_001, now: now))
         XCTAssertFalse(Finance.bigPurchase(l, amount: 500_001, now: now)!.canUseReserve)
         l.plans = []; l.cycleAnchor = nil
+        l.accounts[0].anchorBalance = 0; l.accounts[0].reconciled = false
         XCTAssertNil(Finance.bigPurchase(l, amount: 120_000, now: now))
         l.entries = (1...90).map { day in LedgerFixture.entry(l, amount: 1000, date: Dates.text(Dates.addDays(-day, to: now))) }
         XCTAssertEqual(Finance.bigPurchase(l, amount: 8000, now: now)?.days, 8)

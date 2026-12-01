@@ -134,17 +134,16 @@ public struct DailySpending: Equatable, Sendable {
         let shift = max(0, elapsed - Self.columnCount + 1)
         today = max(0, elapsed - shift)
         let start = Dates.addDays(shift, to: periodStart)
-        let spent = Set(period.rows.first(where: { $0.kind == .spent })?.entryIDs ?? [])
         let lookup = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
         var totals = Array(repeating: Int64(0), count: Self.columnCount)
-        for entry in ledger.entries where spent.contains(entry.id) && entry.date >= start {
+        for entry in ledger.entries where entry.date >= start && entry.date <= period.asOf {
+            guard let amount = Finance.periodSpending(for: entry, in: ledger, entriesByID: lookup) else { continue }
             let index = Dates.calendar.dateComponents([.day], from: start, to: Dates.day(entry.date)).day ?? 0
             guard totals.indices.contains(index) else { continue }
-            let original = entry.relatedEntryID.flatMap { lookup[$0] } ?? entry
-            totals[index] += EntryRecovery.spendableAmount(entry, original: original, in: ledger)
+            totals[index] += amount
         }
         amounts = totals
-        evenPace = period.income > 0 ? max(0, period.budget) / Int64(period.daysTotal) : nil
+        evenPace = period.offersFormula ? max(0, period.budget) / Int64(period.daysTotal) : nil
     }
 }
 

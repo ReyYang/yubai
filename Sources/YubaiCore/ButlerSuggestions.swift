@@ -64,7 +64,7 @@ public enum ButlerSuggestionVerifier {
     摘要的星期数字采用：1=周日，2=周一，3=周二，4=周三，5=周四，6=周五，7=周六。
     suggestions每项严格为 {"topic":"稳定的主题键","observation":[{"text":"外卖 "},{"count":true},{"text":" 次，共 "},{"sum":true}],"proposal":[{"text":"试试带饭？"}],"entry_ids":["摘要中的ID"],"claimed_count":1,"claimed_sum_cents":2800,"action":{"kind":"try_two_weeks","review":"带饭怎么样？"},"memory_ids":["用到的记忆ID"]}。
     text片段除「周三」「星期三」这类星期名称外不能有数字，笔数和金额只能用count或sum片段，数值由代码填。claimed_sum_cents必须是所引账目的净支出分整数精确和；不估计。每条必须有原账ID，不能引用摘要之外的ID。
-    action只能选一种，且只能带下列指定参数：stop_subscription/plan_id（已有订阅ID）；set_budget/category/amount_cents（盯住已有支出分类，每期的金额软线，不分配预算）；try_two_weeks/review（一句两周后问的话）；add_wish/title/amount_cents；never_mention（无参数）。上期结余已经自动存好，不再建议save_leftover；这个旧值只供兼容历史建议。不建议未知金额，不进行真实付款。
+    action只能选一种，且只能带下列指定参数：stop_subscription/plan_id（已有订阅ID）；set_budget/category/amount_cents（盯住已有支出分类，每期的金额软线，不分配预算）；try_two_weeks/review（一句两周后问的话）；add_wish/title/amount_cents；never_mention（无参数）。周期结余留在现金余额里。save_leftover只供兼容历史建议。不建议未知金额，不进行真实付款。
     不再提mutedTopics中的主题。用户的回答是记忆事实，遵守纠正，不重复劝说。返回纯JSON，不要Markdown或额外字段。
     """
 

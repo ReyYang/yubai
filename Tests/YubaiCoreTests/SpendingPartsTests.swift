@@ -6,7 +6,7 @@ final class SpendingPartsTests: XCTestCase {
     private func date(_ text: String) -> Date { Dates.parse(text)! }
     private func ledger(_ balance: Int64 = 1_000_000) -> Ledger {
         var ledger = Ledger()
-        ledger.accounts = [Account(name: "银行卡", balance: balance, at: date("2026-07-01"))]
+        ledger.accounts = [Account(name: "银行卡", at: date("2026-07-01"))]
         ledger.spendingParts = [SpendingPart(name: "吃饭", amount: 250_000, share: 4, categories: ["餐饮"]),
                                 SpendingPart(name: "玩乐", amount: 100_000, share: 2, categories: ["娱乐", "购物"])]
         ledger.entries = [entry(ledger, amount: balance, at: "2026-11-01", nature: .income)]
@@ -47,7 +47,7 @@ final class SpendingPartsTests: XCTestCase {
 
     func testUnassignedPaysOverflowAndCanBecomeNegative() {
         var l = ledger(400_000)
-        l.entries = [entry(l, amount: 130_000, category: "娱乐"), entry(l, amount: 20_000, category: "交通")] + [entry(l, amount: l.accounts[0].anchorBalance, at: "2026-11-01", nature: .income)]
+        l.entries = [entry(l, amount: 130_000, category: "娱乐"), entry(l, amount: 20_000, category: "交通")] + [entry(l, amount: 400_000, at: "2026-11-01", nature: .income)]
         let total = Finance.funds(l, now: now).available
         let summary = SpendingParts.summary(l, now: now)
         XCTAssertEqual(summary.parts[0].remaining, 250_000)
@@ -78,6 +78,7 @@ final class SpendingPartsTests: XCTestCase {
 
     func testShareBaseAddsBackSpendingAndFollowsArrivedIncome() {
         var l = ledger(); l.partsMode = .share; l.savingRule = .share(20); l.fixedSavings = 100_000
+        l.accounts[0].anchorBalance = 100_000
         l.entries = [entry(l, amount: 100_000, nature: .income), entry(l, amount: 20_000)]
         let summary = SpendingParts.summary(l, now: now)
         XCTAssertEqual(summary.base, 80_000)
@@ -115,49 +116,49 @@ final class SpendingPartsTests: XCTestCase {
         }
     }
 
-    func testMergeModeAsksBeforeMergingAvailableOnceAndSurvivesReload() throws {
+    func testClosingWithPartsKeepsLeftoverInCashAndSurvivesReload() throws {
         var l = ledger(); l.savingRule = .fixed(10_000); l.fixedSavings = 100_000
         l.entries = [entry(l, amount: 900_000, at: "2026-10-01", nature: .income), entry(l, amount: 50_000, at: "2026-10-05"), entry(l, amount: 200_000, at: "2026-11-05", nature: .income)]
         Savings.closeCycles(&l, now: now)
-        XCTAssertEqual(l.savingHistory[0].saved, 10_000); XCTAssertEqual(l.savingHistory[0].leftover, 840_000)
-        XCTAssertEqual(l.fixedSavings, 950_000); XCTAssertTrue(l.partCarry.isEmpty)
-        XCTAssertEqual(Finance.funds(l, now: now).available, 190_000)
+        XCTAssertEqual(l.savingHistory[0].saved, 10_000); XCTAssertEqual(l.savingHistory[0].leftover, 0)
+        XCTAssertEqual(l.fixedSavings, 110_000); XCTAssertTrue(l.partCarry.isEmpty)
+        XCTAssertEqual(Finance.funds(l, now: now).available, 930_000)
         let closed = l; Savings.closeCycles(&l, now: now); XCTAssertEqual(l, closed)
         l = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(l)); XCTAssertEqual(l, closed)
         Savings.closeCycles(&l, now: date("2026-12-02"))
-        XCTAssertEqual(l.savingHistory[1].saved, 10_000); XCTAssertEqual(l.savingHistory[1].leftover, 190_000)
-        XCTAssertEqual(l.fixedSavings, 1_150_000)
+        XCTAssertEqual(l.savingHistory[1].saved, 10_000); XCTAssertEqual(l.savingHistory[1].leftover, 0)
+        XCTAssertEqual(l.fixedSavings, 120_000)
     }
 
-    func testMergeModeWithoutSavingRuleAsksBeforeMergingLeftoverOnce() throws {
+    func testClosingWithoutSavingRuleKeepsAllLeftoverInCash() throws {
         var l = ledger()
         l.entries = [entry(l, amount: 1_000_000, at: "2026-10-01", nature: .income), entry(l, amount: 50_000, at: "2026-10-05")]
         Savings.closeCycles(&l, now: now)
-        XCTAssertEqual(l.fixedSavings, 950_000); XCTAssertEqual(l.savingHistory[0].leftover, 950_000)
+        XCTAssertEqual(l.fixedSavings, 0); XCTAssertEqual(l.savingHistory[0].leftover, 0)
         XCTAssertEqual(l.savingHistory[0].saved, 0); XCTAssertFalse(l.savingHistory[0].tracked)
-        XCTAssertEqual(Finance.funds(l, now: now).available, 0); XCTAssertTrue(l.partCarry.isEmpty)
+        XCTAssertEqual(Finance.funds(l, now: now).available, 950_000); XCTAssertTrue(l.partCarry.isEmpty)
         let closed = l; Savings.closeCycles(&l, now: now); XCTAssertEqual(l, closed)
         l = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(l)); XCTAssertEqual(l, closed)
         l.savingRule = .fixed(10_000); Savings.closeCycles(&l, now: now)
-        XCTAssertEqual(l.fixedSavings, 950_000); XCTAssertEqual(l.savingHistory.count, 1); try l.validate()
+        XCTAssertEqual(l.fixedSavings, 0); XCTAssertEqual(l.savingHistory.count, 1); try l.validate()
     }
 
-    func testClosingWithoutPartsKeepsExistingSavingBehavior() {
+    func testClosingWithoutPartsSettlesOnlyPlannedSaving() {
         for rule: SavingRule? in [nil, .fixed(10_000)] {
             for mode: PartLeftover in [.mergeIntoFixedSavings, .rollOver] {
                 var l = ledger(); l.spendingParts = []; l.savingRule = rule; l.partLeftover = mode
                 l.entries = [entry(l, amount: 100_000, at: "2026-10-01", nature: .income), entry(l, amount: 50_000, at: "2026-10-05")]
                 Savings.closeCycles(&l, now: now)
-                XCTAssertEqual(l.fixedSavings, 50_000)
+                XCTAssertEqual(l.fixedSavings, rule == nil ? 0 : 10_000)
                 XCTAssertEqual(l.savingHistory[0].saved, rule == nil ? 0 : 10_000)
-                XCTAssertEqual(l.savingHistory[0].leftover, rule == nil ? 50_000 : 40_000)
+                XCTAssertEqual(l.savingHistory[0].leftover, 0)
                 XCTAssertEqual(l.savingHistory[0].tracked, rule != nil)
-                XCTAssertEqual(Finance.funds(l, now: now).available, 0)
+                XCTAssertEqual(Finance.funds(l, now: now).available, rule == nil ? 50_000 : 30_000)
             }
         }
     }
 
-    func testMergeModeNeverMergesNegativeAvailable() {
+    func testClosingDoesNotSaveWhenCashIsNegative() {
         for rule: SavingRule? in [nil, .fixed(100_000)] {
             var l = ledger(40_000); l.savingRule = rule
             l.entries = [entry(l, amount: 50_000, at: "2026-10-05")]

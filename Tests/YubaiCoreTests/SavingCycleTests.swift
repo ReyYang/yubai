@@ -57,13 +57,13 @@ final class SavingCycleTests: XCTestCase {
         XCTAssertEqual(Finance.funds(l, now: now).savingTarget, 201)
         let before = Finance.funds(l, now: now).available
         l.fixedSavings = 1000
-        XCTAssertEqual(Finance.funds(l, now: now).available, before)
+        XCTAssertEqual(Finance.funds(l, now: now).available, before - 1000)
     }
     func testShortfallAndPurchaseCaps() {
         var l = ledger(150_000); l.savingRule = .fixed(200_000)
         let f = Finance.funds(l, now: now)
-        XCTAssertEqual(f.available, 0); XCTAssertEqual(f.spendable.plannedSaving, 200_000); XCTAssertEqual(f.savingTarget, 0); XCTAssertEqual(f.spendable.deficit, -f.spendable.rawR); XCTAssertEqual(f.spendable.available, 0)
-        XCTAssertEqual(PurchaseBounds.compute(ledger: l, amount: 1000, title: "耳机", now: now).allowedVerdicts, [.skip])
+        XCTAssertEqual(f.available, 0); XCTAssertEqual(f.spendable.plannedSaving, 200_000); XCTAssertEqual(f.savingTarget, 150_000); XCTAssertEqual(f.spendable.deficit, -f.spendable.rawR); XCTAssertEqual(f.spendable.available, 0)
+        XCTAssertEqual(PurchaseBounds.compute(ledger: l, amount: 1000, title: "耳机", now: now).allowedVerdicts, [.wait, .skip])
         XCTAssertEqual(PurchaseBounds.compute(ledger: l, amount: 150_001, title: "耳机", now: now).allowedVerdicts, [.skip])
         l.accounts[0].anchorBalance = -50_000
         XCTAssertEqual(Finance.funds(l, now: now).spendable.plannedSaving, 200_000)
@@ -73,12 +73,12 @@ final class SavingCycleTests: XCTestCase {
         l.entries = [Entry(date: date("2026-11-03"), amount: 50_000, nature: .income, accountID: l.accounts[0].id, title: "本月收入")]
         Savings.closeCycles(&l, now: now)
         XCTAssertEqual(l.savingHistory.count, 1); XCTAssertEqual(l.savingHistory[0].cycleStart, date("2026-10-01"))
-        XCTAssertEqual(l.savingHistory[0].saved, 0); XCTAssertEqual(l.fixedSavings, 20_000)
+        XCTAssertEqual(l.savingHistory[0].saved, 130_000); XCTAssertEqual(l.fixedSavings, 150_000)
         let closed = l; Savings.closeCycles(&l, now: now); XCTAssertEqual(l, closed)
         try l.validate()
         let encoded = try JSONEncoder().encode(l)
         var restored = try JSONDecoder().decode(Ledger.self, from: encoded)
-        Savings.closeCycles(&restored, now: now); XCTAssertEqual(restored.fixedSavings, 20_000)
+        Savings.closeCycles(&restored, now: now); XCTAssertEqual(restored.fixedSavings, 150_000)
     }
     func testHistoryFromAnotherTimeZoneRemainsValidAndDoesNotCloseTwice() throws {
         var l = ledger(); l.savingRule = .fixed(100_000)
@@ -96,7 +96,7 @@ final class SavingCycleTests: XCTestCase {
         l.entries = [Entry(date: date("2026-10-15"), amount: 100_000, nature: .income, accountID: l.accounts[0].id, title: "工资")]
         Savings.closeCycles(&l, now: date("2026-11-15 12:00"))
         XCTAssertEqual(l.savingHistory.last?.cycleStart, date("2026-10-15"))
-        XCTAssertEqual(l.savingHistory.last?.target, 20_000); XCTAssertEqual(l.fixedSavings, 100_000)
+        XCTAssertEqual(l.savingHistory.last?.target, 20_000); XCTAssertEqual(l.fixedSavings, 20_000)
         Savings.closeCycles(&l, now: date("2026-11-16")); XCTAssertEqual(l.savingHistory.count, 1)
     }
     func testLegacyFloorMigrationAndValidation() throws {
@@ -122,7 +122,7 @@ final class SavingCycleTests: XCTestCase {
         XCTAssertEqual(editedPreview, Finance.funds(l, now: now).available)
     }
     func testEntryHintNormalRestrainBigAndOver() {
-        var l = ledger(100_000)
+        var l = ledger(0)
         l.entries = [Entry(date: now.addingTimeInterval(-1), amount: 100_000, nature: .income, accountID: l.accounts[0].id, title: "已到账收入")]
         XCTAssertEqual(EntryHint.make(ledger: l, amount: 1000, category: "餐饮", isFixedBill: false, now: now), .normal(after: 99_000, over: false))
         XCTAssertEqual(EntryHint.make(ledger: l, amount: 30_000, category: "数码", isFixedBill: false, now: now), .big(after: 70_000, over: false))
@@ -139,9 +139,10 @@ final class SavingRuleLaterTests: XCTestCase {
         var ledger = Ledger()
         let calendar = Dates.calendar
         let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 12))!
+        ledger.accounts = [Account(name: "储蓄卡", at: Dates.parse("2026-10-01")!)]
         Savings.closeCycles(&ledger, now: now)
         XCTAssertEqual(ledger.savingHistory.count, 1)
-        XCTAssertFalse(ledger.savingHistory[0].tracked)
+        XCTAssertFalse(try XCTUnwrap(ledger.savingHistory.first).tracked)
         XCTAssertEqual(ledger.fixedSavings, 0)
         ledger.savingRule = .fixed(200_000)
         Savings.closeCycles(&ledger, now: now)

@@ -131,8 +131,8 @@ struct ReceiptCapturePage: View {
             Text(shop + " · " + ImportStatementText.range(lines.map { $0.draft.date }))
                 .yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
             CardRows(lines) { line in lineRow(line) }
-            Segmented(choices: [(ReceiptEntryMode.separate.rawValue, "分开记 \(selected.count.formatted()) 笔"), (ReceiptEntryMode.merged.rawValue, "合成 1 笔")],
-                          selection: $mode, identifier: { "receiptMode_" + $0 })
+            DSSegmented(choices: [(ReceiptEntryMode.separate.rawValue, "分开记 \(selected.count.formatted()) 笔"), (ReceiptEntryMode.merged.rawValue, "合成 1 笔")],
+                          selection: $mode, width: nil, identifier: { "receiptMode_" + $0 })
             if mode == ReceiptEntryMode.merged.rawValue {
                 categoryButton(id: -1, title: shop, income: lines.first?.draft.nature.categoryIncome ?? false, hint: shopHint)
             }

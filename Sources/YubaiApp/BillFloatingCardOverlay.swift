@@ -169,7 +169,7 @@ private struct BillCardContent: View {
             return BillImpact(label: "你实际承担", value: money(personal),
                               tail: status.map { $0.people.isEmpty ? "" : "· \($0.people.count + 1) 人" } ?? "")
         }
-        if entry.fromReserve { return BillImpact(label: "走机动余钱 · 还剩", value: money(ledger.fixedSavingsTotal(now: now))) }
+        if entry.fromReserve { return BillImpact(label: "从存着出 · 还剩", value: money(ledger.fixedSavingsTotal(now: now))) }
         if entry.intoFixedSavings || entry.nature == .investBuy {
             return BillImpact(label: "本期已攒", value: money(Finance.spendableBreakdown(ledger, now: now).savingCovered))
         }

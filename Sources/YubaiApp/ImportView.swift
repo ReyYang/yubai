@@ -306,7 +306,7 @@ struct ImportView: View {
                         }
                     }
                 }
-                Segmented(choices: [("全部", "全部 \(p.rows.count)"), ("要你选", "要你选 \(p.rows.filter(needsDecision).count)"), ("不导入", "不导入 \(p.rows.filter { !$0.included }.count)")], selection: $filter)
+                DSSegmented(choices: [("全部", "全部 \(p.rows.count)"), ("要你选", "要你选 \(p.rows.filter(needsDecision).count)"), ("不导入", "不导入 \(p.rows.filter { !$0.included }.count)")], selection: $filter, width: nil)
                     .accessibilityIdentifier("importPreviewFilter")
             }
             if busy { ProgressView("正在核对…").yubaiFont(YubaiFont.caption) }
