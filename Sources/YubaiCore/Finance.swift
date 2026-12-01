@@ -25,8 +25,6 @@ public struct Funds: Equatable, Sendable {
     public var cycleSpent: Int64 = 0
     public var dueRest: Int64 = 0
     public var spendable: SpendableBreakdown = .empty
-    /// Retained for source compatibility; fixed savings are deducted directly.
-    public var floorRoom: Int64? = nil
     public var horizonEnd: Date = Dates.addDays(Finance.observationDays, to: Dates.day(Dates.now))
     public var horizonDays: Int = Finance.observationDays; public var payday: Date? = nil; public var paydayTitle: String? = nil
 }
@@ -295,7 +293,7 @@ public enum Finance {
         var value = Funds(cash: cash, debt: debt, investments: investment, receivables: receivables, netWorth: cash + creditNet + investment + receivables,
                      livingEstimated: true, committed: committed, goals: goals, emergency: emergency, living: living,
                      uncertainInflow: uncertain, available: available, expectedIncome: expectedIncome,
-                     occurrences: occurrences, points: points, warnings: warnings, floorRoom: nil,
+                     occurrences: occurrences, points: points, warnings: warnings,
                      horizonEnd: horizonEnd, horizonDays: horizonDays, payday: paydayDate, paydayTitle: paydayTitle)
         value.cycleStart = cycle.start; value.cycleEnd = cycle.end; value.cycleIsPayday = cycle.payday
         value.spendable = breakdown; value.cycleIncome = income; value.savingTarget = savingTarget

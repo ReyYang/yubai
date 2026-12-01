@@ -74,9 +74,11 @@ struct ReviewView: View {
                     .foregroundStyle(DS.Color.accentInk).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                     .accessibilityLabel(hidden ? "金额已隐藏" : OverviewDisplay.money(value.saved, hidden: false))
                     .accessibilityIdentifier("overviewSaved")
-                Text((value.savedDelta < 0 ? "少攒 " : "多攒 ") + OverviewDisplay.money(abs(value.savedDelta), hidden: hidden))
-                    .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
-                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                if let delta = value.savedDelta {
+                    Text((delta < 0 ? "少攒 " : "多攒 ") + OverviewDisplay.money(abs(delta), hidden: hidden))
+                        .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                }
             }
         }
     }

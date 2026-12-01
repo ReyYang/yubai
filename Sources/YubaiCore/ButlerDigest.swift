@@ -23,7 +23,9 @@ public struct ButlerDigest: Codable, Equatable, Sendable {
         public let amountCents: Int64
     }
     public struct Saving: Codable, Equatable, Sendable {
+        /// Current balance held in 存着.
         public let savedCents: Int64
+        /// The portion of the current cycle's plan still to save.
         public let targetCents: Int64
     }
     public let start: Date
@@ -78,7 +80,7 @@ public struct ButlerDigest: Codable, Equatable, Sendable {
                 .sorted { $0.id.uuidString < $1.id.uuidString }.map { Charge(id: $0.id, title: $0.title, amountCents: payments.amount(for: $0), frequency: $0.frequency) },
             wishes: ledger.wishlist.filter { $0.status == .thinking }.sorted { $0.id.uuidString < $1.id.uuidString }
                 .map { Wish(id: $0.id, title: $0.title, amountCents: $0.amount) },
-            saving: Saving(savedCents: Reserve.overview(ledger, now: now).total, targetCents: funds.savingTarget),
+            saving: Saving(savedCents: funds.fixedSavingsTotal, targetCents: funds.spendable.remainingSaving),
             profile: ledger.profile,
             memories: ledger.memories.sorted { $0.id.uuidString < $1.id.uuidString }, mutedTopics: ledger.mutedTopics.sorted())
     }

@@ -89,7 +89,9 @@ extension AppStore {
         if after.accounts.contains(where: { a in !before.accounts.contains { $0.id == a.id } }) { return "已加好" }
         if after.plans.contains(where: { p in p.stoppedAt != nil && before.plans.first { $0.id == p.id }?.stoppedAt == nil }) { return "已停掉" }
         if after.entries.contains(where: { old[$0.id]?.deletedAt != nil && $0.deletedAt == nil }) { return "已放回" }
-        if after.savingsTransfers.count > before.savingsTransfers.count { return reason == "拿出来用" ? "已拿出" : "已放回" }
+        if after.savingsTransfers.count > before.savingsTransfers.count, let transfer = after.savingsTransfers.last {
+            return transfer.direction == .take ? "已拿出" : "已放回"
+        }
         if reason == "清掉最近删除" { return "已清掉最近删除" }
         if reason.hasPrefix("删除") { return "已删掉" }
         if reason.hasPrefix("添加") { return "已加好" }

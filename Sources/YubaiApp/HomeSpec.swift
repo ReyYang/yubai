@@ -51,8 +51,11 @@ extension HomeSpec {
     static let oftenRows = 4 // canvas Home.dc.html: up to four 常用 rows
     static let searchBorder: CGFloat = 1.5 // canvas Home.dc.html: focused search field
 
-    static let formulaSign: CGFloat = 14 // canvas Budget.dc.html: formula signs
-    static let formulaAmount: CGFloat = 104 // canvas Budget.dc.html: formula number column
+    static let formulaSign: CGFloat = 16 // canvas Spend-Formula.dc.html: formula signs
+    static let formulaAmount: CGFloat = 112 // canvas Spend-Formula.dc.html: formula number column
+    static let formulaRow: CGFloat = 48 // canvas Spend-Formula.dc.html: formula rows
+    static let formulaCardVertical: CGFloat = 6 // canvas Spend-Formula.dc.html: formula card top and bottom
+    static let factRow: CGFloat = 52 // canvas Spend-Formula.dc.html 这个周期 rows, Spend-Savings.dc.html 记录 rows
     static let budgetTileGap: CGFloat = 10 // canvas Budget.dc.html: amber cards
     static let calmTop: CGFloat = 18 // canvas Budget.dc.html: calm rows
     static let amountPill: CGFloat = 40 // canvas Budget.dc.html: budget edit pill height
@@ -68,6 +71,8 @@ extension HomeSpec {
     static let smallStrong = DS.TextStyle(size: 13, lineHeight: 18, weight: .semibold, tracking: 0, family: .text, relativeTo: .footnote, monospacedDigit: false)
     // canvas Home.dc.html: DeepSeek badge
     static let pillBadge = DS.TextStyle(size: 11, lineHeight: 18, weight: .regular, tracking: 0, family: .text, relativeTo: .caption2, monospacedDigit: false)
+    // canvas Spend-Formula.dc.html 这个周期 and Spend-Savings.dc.html 记录: 16 semibold amounts
+    static let factAmount = DS.TextStyle(size: 16, lineHeight: 22, weight: .semibold, tracking: 0, family: .num, relativeTo: .body, monospacedDigit: true)
     // canvas Home.dc.html: 常用 menu amounts
     static let oftenAmount = DS.TextStyle(size: 16, lineHeight: 22, weight: .regular, tracking: 0, family: .num, relativeTo: .body, monospacedDigit: true)
     // canvas Bill.dc.html: outstanding amount

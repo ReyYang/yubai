@@ -92,16 +92,7 @@ final class SettingsCoreTests: XCTestCase {
         XCTAssertEqual(SettingsSummary.occurrences(of: yearly, in: december), [])
     }
 
-    func testFloorChipsAreThreeAndSixMonthsOfAverageSpend() {
-        var ledger = Ledger()
-        let bank = Account(name: "Bank", balance: 0, at: d("2026-01-01")); ledger.accounts = [bank]
-        for (day, amount) in [("2026-08-05", Int64(900_000)), ("2026-09-05", 800_000), ("2026-10-05", 700_000), ("2026-11-05", 50_000)] {
-            ledger.entries.append(Entry(date: d(day), amount: amount, accountID: bank.id, title: "x", category: "餐饮"))
-        }
-        ledger.entries.append(Entry(date: d("2026-10-06"), amount: 999_999, nature: .income, accountID: bank.id, title: "工资", category: "工资奖金"))
-        XCTAssertEqual(SettingsSummary.averageMonthlySpend(in: ledger, now: d("2026-11-23")), 800_000)
-        XCTAssertEqual(SettingsSummary.floorChips(in: ledger, now: d("2026-11-23")), [2_400_000, 4_800_000])
-        XCTAssertEqual(SettingsSummary.floorChips(in: Ledger(), now: d("2026-11-23")), [])
+    func testSavingChipsUseTenAndTwentyPercentOfTakeHomePay() {
         XCTAssertEqual(SettingsSummary.savingChips(takeHome: 1_850_000), [185_000, 370_000])
     }
 
@@ -192,7 +183,7 @@ final class SettingsCoreTests: XCTestCase {
     func testOnboardingWritesCycleSavingAndAccountsInOneSave() throws {
         var ledger = Ledger()
         let now = d("2026-11-23 12:00")
-        try Onboarding.finish(day: 10, takeHome: 1_850_000, saving: 500_000, floor: nil, accounts: [
+        try Onboarding.finish(day: 10, takeHome: 1_850_000, saving: 500_000, accounts: [
             .init(name: "招行储蓄", kind: .bank, balance: 3_218_000),
             .init(name: "支付宝", kind: .cash, balance: 2_499_960),
             .init(name: "信用卡", kind: .credit, balance: -321_680),
@@ -205,7 +196,7 @@ final class SettingsCoreTests: XCTestCase {
         XCTAssertEqual(Finance.cycle(in: ledger, now: now).start, d("2026-11-10"))
 
         var failing = Ledger()
-        XCTAssertThrowsError(try Onboarding.finish(day: 10, takeHome: 0, saving: 0, floor: nil, accounts: [
+        XCTAssertThrowsError(try Onboarding.finish(day: 10, takeHome: 0, saving: 0, accounts: [
             .init(name: "A", kind: .bank, balance: 0), .init(name: "A", kind: .cash, balance: 0),
         ], in: &failing, now: now))
         XCTAssertTrue(failing.accounts.isEmpty)
