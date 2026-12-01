@@ -12,7 +12,7 @@ struct RecoveriesView: View {
 
     var body: some View {
         let now = store.ledger.financialNow
-        let pending = PendingRecoveries(in: store.ledger.current, now: now)
+        let pending = store.ledger.pendingRecoveries
         let hidden = store.ledger.preferences.hideAmounts
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "待收回")
@@ -32,7 +32,7 @@ struct RecoveriesView: View {
                             .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                             .accessibilityIdentifier("recoveriesEmpty")
                     } else {
-                        list(pending.items, now: now, hidden: hidden).padding(.top, HomeSpec.recoveryListTop)
+                        list(pending.items, now: now, hidden: hidden).padding(.top, OverviewSpec.recoveryListTop)
                     }
                 }
                 .padding(.top, OverviewSpec.drillTop)
@@ -77,7 +77,7 @@ struct RecoveriesView: View {
                         DSIconView(icon: .chevron, size: DS.Space.s16, color: DS.Color.chevron)
                     }
                     .padding(.vertical, HomeSpec.gap6)
-                    .frame(minHeight: HomeSpec.recoveryRowHeight)
+                    .frame(minHeight: OverviewSpec.recoveryRowHeight)
                     .overlay(alignment: .bottom) {
                         if index < items.count - 1 {
                             DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Size.icon + DS.Space.s12)
@@ -105,7 +105,7 @@ struct RecoveryText {
     let overdue: Bool
 
     init(_ item: PendingRecoveries.Item) {
-        let overdue = item.daysOutstanding > HomeSpec.recoveryOverdueDays
+        let overdue = item.daysOutstanding > OverviewSpec.recoveryOverdueDays
         let days = overdue ? " · \(item.daysOutstanding) 天" : ""
         switch item.source {
         case .loan(let person):
@@ -166,13 +166,14 @@ private struct RecoveryCard: View {
     @ViewBuilder private var amountForm: some View {
         VStack(spacing: DS.Space.s12) {
             Group {
-                if isLoan && !hidden {
+                if isLoan {
                     // Empty means the whole amount, shown as the prompt; typing replaces it.
-                    DSInlineTextField(title: Money.text(item.outstanding, currency: false), text: $amountText,
+                    // Hidden amounts mask only what is owed; a part can still be typed.
+                    DSInlineTextField(title: HomeDisplay.money(item.outstanding, hidden: hidden), text: $amountText,
                                       decimal: true, autoFocus: false, embedded: true, font: DS.Font.nHero)
                         .multilineTextAlignment(.center)
                         .accessibilityLabel("收回金额")
-                        .accessibilityValue(Money.text(amount ?? item.outstanding, currency: false))
+                        .accessibilityValue(hidden && amountText.isEmpty ? "金额已隐藏" : Money.text(amount ?? item.outstanding, currency: false))
                         .accessibilityIdentifier("recoveryAmount")
                 } else {
                     Text(HomeDisplay.money(item.outstanding, hidden: hidden))
@@ -181,19 +182,17 @@ private struct RecoveryCard: View {
             }
             .dsText(DS.Font.nHero).foregroundStyle(amount == nil ? DS.Color.warnInk : DS.Color.ink)
             .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-            HStack(spacing: DS.Space.s8) {
-                let account = cashAccounts.first { $0.id == accountID }
+            if let account = cashAccounts.first(where: { $0.id == accountID }) {
                 Menu {
                     Picker(selection: $accountID) {
                         ForEach(cashAccounts) { Text($0.name).tag(Optional($0.id)) }
                     } label: { EmptyView() }
                         .pickerStyle(.inline)
                 } label: {
-                    pill(account?.name ?? "账户", icon: account?.kind.icon ?? .acctWallet)
+                    pill(account.name, icon: account.kind.icon)
                 }
-                .accessibilityLabel("收回到，" + (account?.name ?? ""))
+                .accessibilityLabel("收回到，" + account.name)
                 .accessibilityIdentifier("recoveryAccount")
-                pill("今天", icon: .time).accessibilityElement(children: .combine)
             }
             DSButton("记下", enabled: amount != nil && accountID != nil) { receive(participant: nil) }
                 .padding(.top, DS.Space.s12)
@@ -223,7 +222,7 @@ private struct RecoveryCard: View {
                         .fontWeight(.semibold).monospacedDigit().foregroundStyle(DS.Color.ink).fixedSize()
                     Button { receive(participant: person) } label: {
                         Text("收到了").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.ink)
-                            .padding(.horizontal, EntrySpec.pillInset).frame(minHeight: HomeSpec.recoveryReceive)
+                            .padding(.horizontal, EntrySpec.pillInset).frame(minHeight: OverviewSpec.recoveryReceive)
                             .dsPill(DS.Color.surface).frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
                     }
                     .dsPressStyle()
@@ -231,7 +230,7 @@ private struct RecoveryCard: View {
                     .accessibilityIdentifier("recoveryPerson_" + person.participant.name)
                 }
                 .padding(.leading, DS.Space.s16).padding(.trailing, DS.Space.s8)
-                .frame(minHeight: HomeSpec.recoveryPersonHeight)
+                .frame(minHeight: OverviewSpec.recoveryPersonHeight)
                 .overlay(alignment: .bottom) {
                     if index < waiting.count - 1 {
                         DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16)
@@ -247,7 +246,7 @@ private struct RecoveryCard: View {
         let now = store.ledger.financialNow
         let account = accountID ?? defaultAccount?.id
         guard let account, let cents = participant.map({ min($0.participant.amount, item.outstanding) }) ?? amount else { return }
-        let receipt = "收回 " + Money.text(cents, currency: false) + (participant.map { " · " + $0.participant.name } ?? "")
+        let receipt = "收回 " + Money.text(cents, currency: false)
         let saved = withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
             store.update("收回", showToast: false) { ledger in
                 switch item.source {
@@ -261,6 +260,7 @@ private struct RecoveryCard: View {
         guard saved else { return }
         store.navigation.billUndo = nil
         store.navigation.toast = receipt
+        store.navigation.toastDeadline = Date().addingTimeInterval(HomeSpec.undoBarSeconds)
         let left = participant == nil ? 0 : item.outstanding - cents
         if left <= 0 { close() }
     }

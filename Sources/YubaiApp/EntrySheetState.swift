@@ -308,6 +308,8 @@ struct EntryCategoryState: Equatable {
         let selectedID = destination ? draft.destinationID : draft.accountID
         return EntrySaveMapper.selectableAccounts(in: ledger, keeping: originalID).filter { account in
             if account.id == originalID && account.id == selectedID { return true }
+            // A lend comes out of cash or a bank card only.
+            if draft.lendTo != nil && !destination && account.kind != .cash && account.kind != .bank { return false }
             if destination { return draft.isRoute && account.id != draft.accountID }
             return true
         }
@@ -416,16 +418,28 @@ struct EntryCategoryState: Equatable {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         draft.lendTo = name
+        // Q-Lend: only cash or a bank card can lend; a credit card switches to the last one used, else the first.
+        if let current = account(draft.accountID), current.kind != .cash && current.kind != .bank,
+           let cash = lendingAccount {
+            draft.accountID = cash
+        }
         draft.exception = nil
         draft.repeatMonthly = false
         needsCategory = false
         drawer = nil
     }
 
+    /// The account a lend moves money from when the picked one cannot lend: the last cash or bank card used, else the first.
+    private var lendingAccount: UUID? {
+        let cash = accounts(destination: false).filter { $0.kind == .cash || $0.kind == .bank }
+        let last = store?.entry.lastEntryAccountID
+        return cash.first { $0.id == last }?.id ?? cash.first?.id
+    }
+
     /// Everyone lent to before, with what each still owes (0 once paid back).
     var borrowers: [(name: String, owed: Int64)] {
         let ledger = ledger
-        let owed = PendingRecoveries(in: ledger, now: now).items.reduce(into: [String: Int64]()) { result, item in
+        let owed = (store?.ledger.pendingRecoveries ?? PendingRecoveries(in: ledger, now: now)).items.reduce(into: [String: Int64]()) { result, item in
             if case .loan(let person) = item.source { result[person, default: 0] += item.outstanding }
         }
         var seen = Set<String>()
@@ -742,7 +756,6 @@ struct EntryCategoryState: Equatable {
 
 /// 借出 shown before it is saved: 还能花 now and once the money has gone to the person.
 struct EntryLendEffect: Equatable, Sendable {
-    let title: String
     let before: Int64
     let after: Int64
 
@@ -750,13 +763,14 @@ struct EntryLendEffect: Equatable, Sendable {
         guard amount > 0 else { return nil }
         var lent = ledger
         guard (try? LendingOperations.lend(amount, from: accountID, to: person, in: &lent, date: date, now: now)) != nil else { return nil }
-        let current = Finance.spendableBreakdown(ledger, now: now)
-        title = current.headlineTitle
-        before = current.headlineAmount
-        after = Finance.spendableBreakdown(lent, now: now).headlineAmount
+        before = Finance.spendableBreakdown(ledger, now: now).available
+        after = Finance.spendableBreakdown(lent, now: now).available
+        // Already overspent: 还能花 stays 0 either way, so there is nothing to show.
+        if before == 0 && after == 0 { return nil }
     }
 
+    /// Canvas Q-Lend: 还能花 a → b, the canvas's numbers only.
     func text(hidesAmounts: Bool) -> String {
-        hidesAmounts ? title + " ••••" : title + " " + Money.text(before, currency: false) + " → " + Money.text(after, currency: false)
+        hidesAmounts ? "还能花 ••••" : "还能花 " + Money.text(before, currency: false) + " → " + Money.text(after, currency: false)
     }
 }

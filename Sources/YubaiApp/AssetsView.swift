@@ -10,7 +10,7 @@ struct AssetsView: View {
         let data = store.ledger.overviewAssets
         let hidden = store.ledger.preferences.hideAmounts
         // Q-Spec: 原来分开的「借出待收」账户合成一行「待收回」，和待报销、待 AA 一起；为 0 时不出现。
-        let pending = PendingRecoveries(in: store.ledger.current, now: store.ledger.financialNow)
+        let pending = store.ledger.pendingRecoveries
         VStack(alignment: .leading, spacing: DS.Space.s20) {
             cash(hidden: hidden)
             accounts(data.accounts, recoveries: pending.total, hidden: hidden)

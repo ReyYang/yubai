@@ -24,12 +24,8 @@ extension HomeSpec {
     static let selectionCategoryIcon: CGFloat = 22 // Q-Select-Cat: 分类圆里的图标 22
     static let selectionDragStart: CGFloat = 10 // Q-Spec 手势: 沿勾框列拖动，起手 10pt 竖向位移
     static let selectionEdge: CGFloat = 56 // Q-Spec 手势: 到上下边缘自动滚，边缘带 56（行高 60 减去分隔）
+    static let dayHeaderHitBottom: CGFloat = 4 // Q-Day: 第一个日期头 32 高，上借问余白条下边距 8、下补 4，点击区到 44
     static let selectionScrollStep: TimeInterval = 0.12 // Q-Spec 手势: 自动滚一行的间隔
-    static let recoveryOverdueDays = 30 // Q-Spec 算法 3: 超过 30 天的日期用 warn-ink
-    static let recoveryRowHeight: CGFloat = 60 // Q-Recover: 列表行最小高 60
-    static let recoveryPersonHeight: CGFloat = 56 // Q-Recover: AA 每人一行 56
-    static let recoveryReceive: CGFloat = 36 // Q-Recover: 「收到了」按钮高 36
-    static let recoveryListTop: CGFloat = 24 // Q-Recover: 总数到列表 24
     static let swipeIcon: CGFloat = 20 // Main.dc.html 左滑删除 icon
 
     static let barFloor: CGFloat = 3 // canvas Home.dc.html: absent and zero days

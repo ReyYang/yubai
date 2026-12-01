@@ -37,6 +37,8 @@ struct BillMenuRequest: Equatable {
     let amount: String
     let detail: String?
     let amountColor: Color
+    /// 多选 only where its checks can show: not in search results.
+    var allowsSelection = true
 }
 
 enum BillMenuAction { case edit, duplicate, recategorize }
@@ -49,6 +51,7 @@ extension Entry {
 
 extension AppStore {
     func dismissToastsOnBackground() {
+        selection.end()
         navigation.toast = nil
         navigation.billUndo = nil
         navigation.billUndoExpiry?.cancel()
@@ -154,7 +157,7 @@ struct HomeBillMenuOverlay: View {
             let rowHeight = request.frame.height > 0 ? request.frame.height : HomeSpec.menuCardHeight
             let card = CGRect(x: DS.Space.s16, y: request.frame.midY - origin.y - rowHeight / 2,
                               width: geo.size.width - DS.Space.s16 * 2, height: rowHeight)
-            let menuHeight = measuredMenu ?? DS.Size.rowSub * (entry.canRecategorize ? 5 : 4)
+            let menuHeight = measuredMenu ?? DS.Size.rowSub * CGFloat(itemCount)
             let top = geo.safeAreaInsets.top, bottom = geo.size.height - geo.safeAreaInsets.bottom
             let below = card.maxY + HomeSpec.menuGap + menuHeight <= bottom
             let preferred = below ? card.maxY + HomeSpec.menuGap : card.minY - HomeSpec.menuGap - menuHeight
@@ -184,6 +187,8 @@ struct HomeBillMenuOverlay: View {
         .onAppear { withAnimation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)) { shown = true } }
     }
 
+    private var itemCount: Int { 3 + (entry.canRecategorize ? 1 : 0) + (request.allowsSelection ? 1 : 0) }
+
     private var lifted: some View {
         DSListRow(icon: request.icon, name: request.name, amount: request.amount, detail: request.detail,
                   separator: false, amountColor: request.amountColor)
@@ -200,8 +205,10 @@ struct HomeBillMenuOverlay: View {
             if entry.canRecategorize {
                 item("改分类", icon: .recategorize) { store.perform(.recategorize, on: entry) }
             }
+            if request.allowsSelection {
             item("多选", icon: .checkboxOff) {
                 withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { store.beginBillSelection(with: entry.id) }
+            }
             }
             item("删除", icon: .delete, tint: DS.Color.warnStrong, separator: false) { store.deleteBill(entry) }
         }
@@ -261,6 +268,8 @@ struct BillRowPressStyle: ButtonStyle {
 struct HomeBillButton<Label: View>: View {
     let onTap: () -> Void
     let onHold: () -> Void
+    /// Off while picking bills: a long press is then just a slow tap and toggles the row.
+    var holds = true
     @ViewBuilder let label: () -> Label
     @State private var held = false
     @State private var release: Task<Void, Never>?
@@ -271,6 +280,7 @@ struct HomeBillButton<Label: View>: View {
             if held { held = false } else { onTap() }
         } label: { label() }
         .buttonStyle(BillRowPressStyle(onHold: {
+            guard holds else { return }
             held = true
             onHold()
         }, onPress: { pressed in

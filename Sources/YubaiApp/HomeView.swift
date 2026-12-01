@@ -92,7 +92,8 @@ struct HomeView: View {
                  entriesLookup: { store.ledger.entriesByID },
                  categoriesLookup: { store.ledger.categoriesByKey },
                  selection: store.selection,
-                 openDay: { store.openEntry(on: $0) })
+                 openDay: { store.openEntry(on: $0) },
+                 beginSelection: { store.beginBillSelection(with: $0) })
         .modifier(HomeMenuScrollLock())
         .overlay(alignment: .bottom) { HomeRunningOverlay() }
     }
@@ -123,6 +124,7 @@ private struct HomePage: View {
     var categoriesLookup: (() -> [LedgerState.CategoryLookupKey: YubaiCore.Category])? = nil
     var selection: BillSelectionState? = nil
     var openDay: ((Date) -> Void)? = nil
+    var beginSelection: ((UUID) -> Void)? = nil
     @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.yubaiRootNavigationHeight) private var navigationHeight
     @Environment(\.yubaiToastClearance) private var toastClearance
@@ -152,7 +154,9 @@ private struct HomePage: View {
                         } else {
                             if preset == nil { hero.id("homeTop") }
                             if !selecting {
-                                DSAskBar(onAsk: beginSearch).padding(.top, DS.Space.s16).padding(.bottom, DS.Space.s8)
+                                // Its bottom gap becomes part of the first day line's tap area when that line opens 记一笔.
+                                DSAskBar(onAsk: beginSearch).padding(.top, DS.Space.s16)
+                                    .padding(.bottom, firstDayTappable ? .zero : DS.Space.s8)
                                     .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)))
                             }
                             billDays
@@ -168,6 +172,7 @@ private struct HomePage: View {
                 .contentMargins(.bottom, navigationHeight + DS.Space.s12 + toastClearance, for: .scrollContent)
                 .scrollDismissesKeyboard(.interactively)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { selectionDrag.listFrame = $0 }
+                .onChange(of: navigationHeight, initial: true) { _, height in selectionDrag.bottomInset = height }
                 .task(id: selectionDrag.edge) { await autoScroll(scroll) }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("entriesScroll")
@@ -273,7 +278,8 @@ private struct HomePage: View {
                 let header = DSDayHeader(title: title, total: total, today: day.day == Dates.day(now), first: day.day == groups.days.first?.day)
                 if preset == nil && !selecting, let openDay {
                     // Canvas Q-Day: the whole line is a shortcut to 记一笔 on that day.
-                    HomeDayHeaderButton(header: header, label: total.isEmpty ? title : title + "，合计 " + total) {
+                    HomeDayHeaderButton(header: header, label: total.isEmpty ? title : title + "，合计 " + total,
+                                        first: day.day == groups.days.first?.day) {
                         focused = false
                         openDay(day.day)
                     }
@@ -286,7 +292,7 @@ private struct HomePage: View {
                     billRow(entry, account: accounts[entry.accountID], pending: recoveryIDs.contains(entry.id), separator: index > 0,
                             entriesByID: entriesByID, categoriesByKey: categoriesByKey)
                         .dsRowEnter(index: min(day.offset + index, DailySpending.columnCount))
-                        .homeRow(selection: selecting ? selection : nil, id: entry.id)
+                        .homeRow(selection: selection ?? .inert, id: entry.id)
                 }
             }
         }
@@ -325,6 +331,8 @@ private struct HomePage: View {
         let selecting = selecting
         let selection = selection
         let drag = selectionDrag
+        let beginSelection = beginSelection
+        let allowsSelection = !searching
         let spoken = BillSpeech.label([entry.displayTitle, category, account?.name,
                                        hide ? nil : BillSpeech.amount(entry.amount, BillSpeech.direction(of: entry)),
                                        tag?.title, HomeBillList.dayTitle(Dates.day(entry.date), now: now)])
@@ -332,12 +340,11 @@ private struct HomePage: View {
             focused = false
             if selecting, let selection { selection.toggle(entry.id) } else { openBill(entry.id) }
         }, onHold: {
-            guard !selecting else { return }
             focused = false
             openMenu(BillMenuRequest(entryID: entry.id, frame: frames.frames[entry.id] ?? .zero, icon: icon,
                                      name: entry.displayTitle, amount: amount, detail: secondLine,
-                                     amountColor: amountColor))
-        }) {
+                                     amountColor: amountColor, allowsSelection: allowsSelection))
+        }, holds: !selecting) {
             HStack(spacing: .zero) {
                 // Canvas Q-Select: the check pushes in from the left, the row moves right by its column.
                 if selecting, let selection {
@@ -354,7 +361,7 @@ private struct HomePage: View {
             .contentShape(Rectangle())
         }
             .accessibilityLabel(spoken)
-            .modifier(HomeSelectionTraitsIfNeeded(id: entry.id, selection: selecting ? selection : nil))
+            .modifier(HomeSelectionTraits(id: entry.id, selection: selection ?? .inert))
             .accessibilityIdentifier("ledgerEntry_" + entry.id.uuidString)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.frames[entry.id] = $0 }
             .nativeSwipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -370,11 +377,18 @@ private struct HomePage: View {
                     Button("编辑") { menuAction(entry, .edit) }
                     Button("再记一笔") { menuAction(entry, .duplicate) }
                     if entry.canRecategorize { Button("改分类") { menuAction(entry, .recategorize) } }
+                    if allowsSelection, let beginSelection {
+                        Button("多选") {
+                            withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) { beginSelection(entry.id) }
+                        }
+                    }
                 }
             }
     }
 
     private var selecting: Bool { selection?.active == true && !searching }
+    /// The first day line opens 记一笔 and sits right under 问余白.
+    private var firstDayTappable: Bool { preset == nil && !selecting && openDay != nil && ledger.entries.contains { $0.deletedAt == nil } }
 
     /// Canvas Q-Spec 手势: dragging the check column to the list's top or bottom edge scrolls on, one row at a time.
     private func autoScroll(_ scroll: ScrollViewProxy) async {
@@ -459,24 +473,11 @@ private extension View {
             .listRowBackground(DS.Color.bg)
     }
 
-    /// A bill row; while picking, its ground follows whether it is picked.
-    @ViewBuilder func homeRow(selection: BillSelectionState?, id: UUID) -> some View {
-        if let selection {
-            listRowInsets(EdgeInsets(top: .zero, leading: DS.Space.s20, bottom: .zero, trailing: DS.Space.s20))
-                .listRowSeparator(.hidden)
-                .listRowBackground(HomeSelectionRowBackground(id: id, selection: selection))
-        } else {
-            homeRow()
-        }
-    }
-}
-
-private struct HomeSelectionTraitsIfNeeded: ViewModifier {
-    let id: UUID
-    let selection: BillSelectionState?
-
-    func body(content: Content) -> some View {
-        if let selection { content.modifier(HomeSelectionTraits(id: id, selection: selection)) } else { content }
+    /// A bill row. Its ground always follows the picks (bg when not picking), so picking never rebuilds the row.
+    func homeRow(selection: BillSelectionState, id: UUID) -> some View {
+        listRowInsets(EdgeInsets(top: .zero, leading: DS.Space.s20, bottom: .zero, trailing: DS.Space.s20))
+            .listRowSeparator(.hidden)
+            .listRowBackground(HomeSelectionRowBackground(id: id, selection: selection))
     }
 }
 

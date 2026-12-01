@@ -4,6 +4,9 @@ import Observation
 /// 首页多选：是否在挑账、挑了哪几笔。只由首页的行、底栏和 AppStore 的多选动作改。
 /// 单独一块，勾一笔只让勾框、行底色和底栏重算，不重算整页。
 @MainActor @Observable final class BillSelectionState {
+    /// For previews and fixtures with no store: never picking.
+    static let inert = BillSelectionState()
+
     private(set) var active = false
     private(set) var ids: Set<UUID> = []
 

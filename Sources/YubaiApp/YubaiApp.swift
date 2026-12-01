@@ -264,7 +264,7 @@ struct RootView: View {
                     #endif
                     .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
-                Toast(text: HomeButler.privacyText(toast, hidden: store.ledger.preferences.hideAmounts), onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } })
+                Toast(text: HomeButler.privacyText(toast, hidden: store.ledger.preferences.hideAmounts), onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } }, deadline: store.navigation.toastDeadline)
                     .id(store.navigation.toastRevision)
                     .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
                     #if os(iOS)
@@ -433,7 +433,7 @@ struct RootView: View {
         // Always mounted on root pages: sheets, overlays and the keyboard cover it instead of removing it.
         if !tabBarHidden && store.selection.active && store.navigation.destination == .ledger {
             // Canvas Q-Select: while picking bills the bar becomes 改分类 / 删除.
-            HomeSelectionActionBar()
+            HomeSelectionActionBar(onHeight: { tabBarHeight = max(HomeSpec.tabHeight, $0) })
                 .ignoresSafeArea(.keyboard)
                 .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)))
         } else if !tabBarHidden {
@@ -483,6 +483,8 @@ struct RootView: View {
     }
     #endif
     private func openTabRoute(_ route: TabRoute) {
+        // Leaving 首页 for another page ends picking bills.
+        store.selection.end()
         if case .entryDetail(let id) = route {
             if store.ledger.current.activeEntries.contains(where: { $0.id == id }) { store.navigation.billCardID = id }
             else { store.navigation.error = "找不到账单。" }
