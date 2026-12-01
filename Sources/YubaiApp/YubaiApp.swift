@@ -177,6 +177,13 @@ private struct RootCoveredByOverlay: ViewModifier {
     }
 }
 
+/// Loading the ledger: the page background from the first frame. No spinner, no text.
+private struct LedgerLoadingPlaceholder: View {
+    var body: some View {
+        DS.Color.bg.ignoresSafeArea().accessibilityHidden(true)
+    }
+}
+
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var phase
@@ -201,7 +208,7 @@ struct RootView: View {
         // the tab stacks, including while their root pages are off screen.
         ZStack {
             ZStack {
-                if store.ledger.loadingLedger { ProgressView() }
+                if store.ledger.loadingLedger { LedgerLoadingPlaceholder() }
                 else if store.ledger.locked { lockedView }
                 else if let failure = store.ledger.loadFailure { recoveryView(failure) }
                 else if store.ledger.needsOnboarding { OnboardView().transition(.opacity) }

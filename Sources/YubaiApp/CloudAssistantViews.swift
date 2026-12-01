@@ -35,7 +35,7 @@ struct CloudSendLogView: View {
                 EmptyState(.send, "还没有发送记录", action: "问余白", onAction: { store.openAsk() }).accessibilityIdentifier("emptyCloudSendLog")
             } else {
                 summaryCard
-                Segmented(choices: [(false, "全部"), (true, "没成功 \(groups.filter(\.hasFailure).count)")], selection: $onlyFailures).accessibilityIdentifier("cloudLogFilter")
+                DSSegmented(choices: [(false, "全部"), (true, "没成功 \(groups.filter(\.hasFailure).count)")], selection: $onlyFailures, width: nil).accessibilityIdentifier("cloudLogFilter")
                 let visible = groups.filter { !onlyFailures || $0.hasFailure }
                 CardRows(visible) { group in
                     NavigationLink { CloudSendLogDetailView(group: group) } label: { groupRow(group) }

@@ -34,11 +34,10 @@ python3 scripts/generate-design-tokens.py --check
 | `size.donut/donut-stroke` | `DS.Size.donut/donutStroke`（136/18） |
 | `size.legend-swatch/brand-tile/menu-w` | `DS.Size.legendSwatch/brandTile/menuW`（10/18/208） |
 | `shadow.shadow-float/near/key` | `DS.Shadow.float/near/key`，仅 color/radius/x/y |
-| `material.bar` | `DS.Material.bar` 描述符（旧实现留下，当前没有界面调用） |
 | `icon.glyphs.cat-food` | `DS.Icon.catFood`，用 `DSIconView(icon:size:color:)` 画 |
 | `motion.springs.smooth` | `DSMotion.smooth`、`.smoothToken`、`.smoothAnimation` |
 
-颜色自动适配 light/dark，包含 sRGB alpha；不要再通过 `.opacity` 还原 `icon-quiet` 的 alpha。SF 数字使用 rounded + monospacedDigit；`dsText` 根据 relativeTo 缩放字号、tracking 和行盒。iOS 用 `@ScaledMetric`，macOS 保留基础字号；行盒只补 token 行高相对原生字体行高缺少的 leading，不重复加系统已有的 leading。
+颜色自动适配 light/dark，包含 sRGB alpha；带 `contrast` 的颜色（`ink-3`、`chevron`、`separator`）在系统「增强对比度」打开时换成对应值；不要再通过 `.opacity` 还原 `icon-quiet` 的 alpha。SF 数字使用 rounded + monospacedDigit；`dsText` 根据 relativeTo 缩放字号、tracking 和行盒。iOS 用 `@ScaledMetric`，macOS 保留基础字号；行盒只补 token 行高相对原生字体行高缺少的 leading，不重复加系统已有的 leading。
 
 Never derive a size by arithmetic on unrelated tokens — add a token to `design-tokens.json` instead.
 
@@ -61,47 +60,55 @@ Gallery 的柱高和金额是 fixture 数据；柱高在 `private enum GallerySa
 
 ## 组件调用
 
-以下是常用组件的签名摘要，参数以 `Components/` 里的源码为准（这张表有几处还没跟上源码）；数据类型均为组件旁的 struct 或嵌套类型。默认闭包为空，业务由调用者提供。
+以下是常用组件的签名摘要，参数以 `Components/` 里的源码为准（2026-11-30 逐个核对过）；数据类型均为组件旁的 struct 或嵌套类型。默认闭包为空，业务由调用者提供。
 
 ```swift
 DSListRow(icon: DS.Icon?, name: String, amount: String, detail: String? = nil,
           tag: DSInlineTag? = nil, separator: Bool = true,
-          amountColor: Color = DS.Color.ink, inline: DSListRow.Inline? = nil)
+          amountColor: Color = DS.Color.ink, inline: DSListRow.Inline? = nil) // AX1 起两行
 DSInlineTag(title: String, tone: DSInlineTag.Tone = .warning) // .warning / .positive
-DSDayHeader(title: String, total: String)
-DSBudget(id: String, name: String, total: String, remaining: String, usedFraction: Double)
+DSDayHeader(title: String, total: String, today: Bool = false, first: Bool = true)
+DSBudget(id: String, name: String, total: String, remaining: String, usedFraction: Double,
+         overspent: Bool = false)
 DSBudgetRow(budget: DSBudget) // usedFraction ≥ 0.85 时显示 AmberTile
 DSAmberTile(budget: DSBudget)
 DSAccordion(items: [DSAccordion.Item], expandedID: Binding<String?>,
             onSelect: (String, String) -> Void = { _, _ in }, onAdd: (String) -> Void = { _ in })
 DSHero(amount: String, daily: String, remainingDays: Int, days: [DSHero.Day],
-       budgets: [DSBudget], onAmount: () -> Void = {})
-DSTabBar(selection: Binding<DSTabBar.Tab>, onEntry: () -> Void)
+       budgets: [DSBudget], onAmount: () -> Void = {}, title: String = "还能花",
+       tint: Color = DS.Color.ink, titleTint: Color = DS.Color.ink3,
+       guide: CGFloat? = HomeSpec.barGuide, onBudget: (() -> Void)? = nil)
+DSTabBar(selection: Binding<DSTabBar.Tab>, onEntry: () -> Void, onEntryHold: () -> Void = {})
 DSAskBar(onAsk: () -> Void = {})
-DSEntryPills(account: String, day: String = "今天", calendarOpen: Bool = false,
-             repeats: Binding<Bool>, exception: Binding<DSEntryPills.Exception>, repeatDay: Int,
-             onAccount: () -> Void = {}, onCalendar: () -> Void = {})
+DSSearchField(title: String, text: Binding<String>, identifier: String? = nil)
 DSCategoryPicker(categories: [DSCategoryPicker.Category], subcategories: [String],
                  selectedID: Binding<String>, selectedSubcategory: Binding<String?>,
                  onAll: () -> Void = {}, onAdd: () -> Void = {})
 DSFloatingMenu(onEdit: () -> Void = {}, onRecategorize: () -> Void = {},
-               onDuplicate: () -> Void = {}, onDelete: () -> Void = {})
+               onDuplicate: () -> Void = {}, onDelete: () -> Void = {},
+               recategorizationEnabled: Bool = true)
 DSFloatingCard(name: String, amount: String, impact: String, metadata: String,
                note: String? = nil, warning: String? = nil, showsMenu: Bool = false,
                onMore: () -> Void = {}, onDone: () -> Void = {}, onEdit: () -> Void = {},
-               onRecategorize: () -> Void = {}, onDuplicate: () -> Void = {}, onDelete: () -> Void = {})
+               onRecategorize: () -> Void = {}, onDuplicate: () -> Void = {}, onDelete: () -> Void = {},
+               amountColor: Color = DS.Color.ink, effectValue: String = "", effectTail: String = "",
+               route: (DSFloatingCard.Route, DSFloatingCard.Route)? = nil, recovery: AnyView? = nil,
+               recategorizationEnabled: Bool = true)
 DSSheet(title: String) { Content() }
-DSSegmented(options: [String], selection: Binding<String>)
+DSSegmented(choices: [(Value, String)], selection: Binding<Value>, width: CGFloat? = HomeSpec.segmentedWidth,
+            identifier: ((Value) -> String)? = nil, compact: Bool = false) // 填满一行传 width: nil
+DSSegmented(options: [String], selection: Binding<String>, width:, identifierPrefix:, compact:) // 值就是标签
 DSButton(_ title: String, kind: DSButton.Kind = .primary, enabled: Bool = true,
          action: @escaping () -> Void) // .primary / .secondary / .text
-DSAlertCard(title: String, detail: String, value: String, tone: DSAlertCard.Tone = .warning,
-            onTap: () -> Void = {}) // .warning / .positive
-DSDonut(slices: [DSDonut.Slice], onSelect: (String) -> Void = { _ in })
+DSAlertCard(title: String, detail: String = "", value: String = "", tone: DSAlertCard.Tone = .warning,
+            subtitle: String? = nil, onTap: () -> Void = {}) // .warning / .positive
+DSDonut(slices: [DSDonut.Slice], identifierPrefix: String = "overviewCategory_", showsShares: Bool = true,
+        hidesAmounts: Bool = false, onSelect: (String) -> Void = { _ in })
 DSSubCalendar(days: [DSSubCalendar.Day], leadingEmptyDays: Int = 0, onSelect: (Int) -> Void = { _ in })
-DSSwitch(title: String, isOn: Binding<Bool>)
+DSSwitch(title: String, isOn: Binding<Bool>, showsTitle: Bool = true)
 ```
 
-`DSAccordion.Item(id:icon:title:subitems:)`；`expandedID` 只存一个 ID。`DSHero.Day(id:height:state:)` 的 state 为 `.past/.warning/.today/.future`。`DSCategoryPicker.Category(id:name:icon:suggested:)` 最后一项是「全部」。`DSDonut.Slice(id:name:value:amount:)` 按 value 降序，全景取前五类，其余并成一组「其他」。`DSSubCalendar.Day(number:brand:color:)` 的品牌色是调用者数据，不进入通用 palette。
+记一笔胶囊只有一份实现：App 层 `EntrySheetView.swift` 的 `EntryPill` / `EntryFlagPill`，gallery 直接展示它们。分段在辅助功能字号下、有标签超过 3 个字时竖排换行，不缩字。`DSAccordion.Item(id:icon:title:subitems:)`；`expandedID` 只存一个 ID。`DSHero.Day(id:height:state:)` 的 state 为 `.past/.warning/.today/.future`。`DSCategoryPicker.Category(id:name:icon:suggested:)` 最后一项是「全部」。`DSDonut.Slice(id:name:value:amount:)` 按 value 降序，全景取前五类，其余并成一组「其他」。`DSSubCalendar.Day(number:brand:color:)` 的品牌色是调用者数据，不进入通用 palette。
 
 `DSFloatingCard` 自带 scrim，放在稳定页面的 ZStack 上层。菜单最后一项为「删除」，由业务接确认与删除逻辑。Sheet 必须通过稳定页面的 `.dsSheet(isPresented:content:)` 呈现，内部放 `DSSheet`；原生 presentation 管理弹簧、拖动与 grabber，不把 presenter 放进 ForEach/列表行。内容测量决定 detent，不写固定空白高度。
 
@@ -171,7 +178,7 @@ DSSwitch(title: String, isOn: Binding<Bool>)
 
 - 半径只用 `.rect(cornerRadius: DS.Radius.x, style: .continuous)` 或 `Capsule(style: .continuous)`；分段内边距直接用 `DS.Size.segmentedInset`，同心内圆角为 `DS.Radius.s - DS.Size.segmentedInset`。高度通过 padding 表达内缩，不用其他 token 凑数。
 - HTML block 填满，SwiftUI 默认贴内容；明确写 `.frame(maxWidth: .infinity)` / `.dsFillWidth()`。`calc(100% - 40px)` 是父容器两侧各 space-20，再填宽；`top:50%; translateY(-50%)` 用 ZStack/overlay 居中；`inset:0` 的 scrim 用 `.ignoresSafeArea()`。
-- 不用系统毛玻璃和 Liquid Glass 外观：底栏、问余白条、开关、分段、半屏都按 token 自绘（底栏和半屏主体 `DS.Color.bg`，问余白条和浮动卡 `DS.Color.raised`）。`.dsBarMaterial` 和 `DS.Material.bar` 是旧实现留下的，当前没有界面调用，新界面不用。
+- 不用系统毛玻璃和 Liquid Glass 外观：底栏、问余白条、开关、分段、半屏都按 token 自绘（底栏和半屏主体 `DS.Color.bg`，问余白条和浮动卡 `DS.Color.raised`）。
 - 阴影仅 `DS.Shadow` 的 color/radius/x/y；网页 blur = SwiftUI radius × 2。spread 环用 shape.strokeBorder overlay；内描边用 strokeBorder。
 - 字体只用 `Font.system` 的 SF Pro / SF Pro Rounded，数字 `.monospacedDigit()`，weight 只 regular/medium/semibold。不要通过 custom font 实现 Dynamic Type。
 - 图标只用 `DS.Icon.*`（Remix Icon 与余白自绘，路径在 `design-tokens.json` 的 `icon.glyphs`），用 `DSIconView` 画；App 界面不用 SF Symbols，页面里不另画 SVG/Path 图标。控制中心按钮、App 快捷指令、小组件这些系统位置可以用 SF Symbols；品牌标（竹叶、余白标）不走图标库。环图是 Circle.trim 圆弧，不引入 Charts。
