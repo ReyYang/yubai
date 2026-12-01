@@ -67,7 +67,7 @@ extension Reserve {
 
     @discardableResult public static func transfer(_ direction: SavingsTransfer.Direction, amount: Int64, in ledger: inout Ledger, now: Date) throws -> SavingsTransfer {
         guard transferPreview(ledger, direction: direction, amount: amount, now: now).valid else {
-            throw YubaiError.invalid(direction == .take ? "存下的钱不够。" : "还能花的金额不够。")
+            throw YubaiError.invalid(direction == .take ? "存着的钱不够。" : "还能花的金额不够。")
         }
         let funds = Finance.funds(ledger, now: now)
         let row = SavingsTransfer(id: UUID(), date: now, cycleStart: funds.cycleStart, direction: direction, amount: amount,

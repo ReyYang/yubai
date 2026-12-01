@@ -3,7 +3,7 @@ import Foundation
 /// The home and deck share this queue. A fresh weekly letter ranks after the
 /// actionable financial facts and opens its existing review page.
 public enum HomeTask: Identifiable, Equatable, Sendable {
-    case payday(Payday.Due), bill(Occurrence), leftover(CycleSaving), gap(Reconciliation.Gap)
+    case payday(Payday.Due), bill(Occurrence), gap(Reconciliation.Gap)
     case salary(SalaryCandidate), imports(PendingImportOrganization), butler(ButlerCard)
     case renewal(HomeRenewal), overspend(Overspend.Options), cooldown(WishItem), restraint(HomeRestraint)
     case funding(HomeFunding), savingsTopup(SavingsTopupOffer)
@@ -16,7 +16,6 @@ public enum HomeTask: Identifiable, Equatable, Sendable {
         case .billHeadsUp(let v): "billHeadsUp:" + v.id
         case .payday(let v): "payday:" + v.planID.uuidString + ":" + Dates.text(v.occurrence)
         case .bill(let v): "due:" + v.id
-        case .leftover(let v): "leftover:" + Dates.text(v.cycleStart)
         case .gap(let v): "gap:" + Dates.text(v.lastRecorded)
         case .salary(let v): "salary:" + v.key
         case .imports(let v): "imports:" + v.batchIDs.map(\.uuidString).sorted().joined(separator: ":")
@@ -38,7 +37,6 @@ public enum HomeTask: Identifiable, Equatable, Sendable {
         switch self {
         case .overspend: return 0
         case .payday, .savingsTopup: return 1
-        case .leftover: return 2
         case .balanceMismatch: return 3
         case .billHeadsUp: return 4
         case .restraint: return 5
@@ -84,7 +82,7 @@ public enum HomeButler {
     public static func queue(_ ledger: Ledger, now: Date, organizingBatchIDs: Set<UUID> = []) -> [HomeTask] {
         let today = Dates.day(now), funds = Finance.funds(ledger, now: now)
         var items: [HomeTask] = []
-        if Finance.anchorPlan(in: ledger, now: now) != nil, let over = Overspend.options(ledger, now: now) { items.append(.overspend(over)) }
+        if let over = Overspend.options(ledger, now: now) { items.append(.overspend(over)) }
         let payday = Payday.due(in: ledger, now: now)
         if let payday { items.append(.payday(payday)) }
         if let offer = Reserve.topupOffer(ledger, now: now) { items.append(.savingsTopup(offer)) }
@@ -96,7 +94,6 @@ public enum HomeButler {
         if let mismatch = Reconciliation.mismatch(in: ledger, now: now) { items.append(.balanceMismatch(mismatch)) }
         items += billHeadsUps(ledger, now: now).map(HomeTask.billHeadsUp)
         if let salary = SalaryDetection.candidate(in: ledger) { items.append(.salary(salary)) }
-        if let leftover = Savings.carryNotice(in: ledger, now: now) { items.append(.leftover(leftover)) }
         items += renewals(ledger, now: now).map(HomeTask.renewal)
         items += ledger.wishlist.filter { $0.status == .thinking && $0.amount > 0 && $0.coolUntil.map { $0 <= now } == true }.map(HomeTask.cooldown)
         let pending = PendingImportOrganization(in: ledger)

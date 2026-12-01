@@ -47,16 +47,12 @@ struct BudgetDetailView: View {
             }
     }
 
-    private func openFormulaSource(_ row: SpendableRow, _ period: SpendableBreakdown) {
+    private func openFormulaSource(_ row: SpendableRow) {
         switch row.kind {
-        case .income where row.entryIDs.count == 1:
-            if let id = row.entryIDs.first { store.requestCaptureSheet(.editEntry(id)) }
-        case .income, .spent, .deposit, .balanceGap:
-            store.resetRootNavigation()
-            store.navigation.ledgerPreset = LedgerPreset(mode: .detail, interval: period.interval, entryIDs: Set(row.entryIDs))
+        case .balance, .debt: store.navigation.tabRouteRequest = .assets
+        case .savings: store.navigation.tabRouteRequest = .reserve
         case .saving: store.navigation.tabRouteRequest = .savingRule
         case .bills: store.navigation.tabRouteRequest = .cycleBills
-        case .carry, .withdrawal: store.navigation.tabRouteRequest = .reserve
         }
     }
 
@@ -106,7 +102,7 @@ private struct BudgetPage: View {
     let toggleEdit: () -> Void
     let edit: (BudgetAmountTarget) -> Void
     let move: (UUID, UUID) -> Void
-    let openFormulaSource: (SpendableRow, SpendableBreakdown) -> Void
+    let openFormulaSource: (SpendableRow) -> Void
 
     var body: some View {
         let _ = HomeRenderCounts.increment("budgetBody")
@@ -162,7 +158,7 @@ private struct BudgetPage: View {
                 .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
             formula.padding(.top, HomeSpec.formulaTop)
             if leftover > 0 {
-                DSAlertCard(title: "上期留下", detail: "已转入机动余钱",
+                DSAlertCard(title: "上期留下", detail: "已转入存着",
                             value: HomeDisplay.signed(leftover, hidden: hidden), tone: .positive)
                     .padding(.top, HomeSpec.budgetTileGap)
             }
@@ -186,12 +182,12 @@ private struct BudgetPage: View {
         VStack(spacing: .zero) {
             ForEach(period.rows) { row in
                 Button {
-                    openFormulaSource(row, period)
+                    openFormulaSource(row)
                 } label: {
-                    formulaLine(formulaLabel(row.kind), sign: row.amount < 0 ? "−" : row.kind != .income && row.amount > 0 ? "+" : "",
-                                amount: abs(row.amount), tint: row.kind == .income ? DS.Color.ink : DS.Color.ink2, strong: false)
+                    formulaLine(row.title, sign: row.amount < 0 ? "−" : row.kind != .balance && row.amount > 0 ? "+" : "",
+                                amount: abs(row.amount), tint: row.kind == .balance ? DS.Color.ink : DS.Color.ink2, strong: false)
                 }.buttonStyle(EntryTactileButtonStyle())
-                    .accessibilityLabel(formulaLabel(row.kind) + "，" + (hidden ? "金额已隐藏" : HomeDisplay.money(row.amount, hidden: false)))
+                    .accessibilityLabel(row.title + "，" + (hidden ? "金额已隐藏" : HomeDisplay.money(row.amount, hidden: false)))
                     .accessibilityIdentifier("formulaRow_" + row.kind.rawValue)
                 DS.Color.separator.frame(height: DS.Stroke.hairline)
             }
@@ -215,19 +211,6 @@ private struct BudgetPage: View {
                 .frame(minWidth: HomeSpec.formulaAmount, alignment: .trailing)
         }.frame(minHeight: DS.Size.iconTile)
             .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin).contentShape(Rectangle())
-    }
-
-    private func formulaLabel(_ kind: SpendableRow.Kind) -> String {
-        switch kind {
-        case .income: "本期入账"
-        case .saving: "先攒"
-        case .bills: "固定收支"
-        case .spent: "已花"
-        case .carry: "上期留下"
-        case .withdrawal: "拿出来用"
-        case .balanceGap: "余额差额"
-        case .deposit: "存入"
-        }
     }
 
     private var editor: some View {
@@ -413,6 +396,6 @@ private struct BudgetKeypadOverlay: View {
     let ledger = fixture.makeLedger().ledger
     BudgetPage(period: Finance.spendableBreakdown(ledger, now: fixture.now), budgets: HomeBudgets(in: ledger, now: fixture.now),
                leftover: ledger.savingHistory.last?.leftover ?? 0, hidden: false, editing: false,
-               back: {}, toggleEdit: {}, edit: { _ in }, move: { _, _ in }, openFormulaSource: { _, _ in })
+               back: {}, toggleEdit: {}, edit: { _ in }, move: { _, _ in }, openFormulaSource: { _ in })
 }
 #endif

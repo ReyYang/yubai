@@ -80,8 +80,8 @@ final class AskYubaiTests: XCTestCase {
             XCTAssertEqual(affordability["fixed_savings"], .money(fixed ?? 0))
             XCTAssertEqual(funds["fixed_savings"], affordability["fixed_savings"])
             XCTAssertEqual(funds["saving_target"], affordability["saving_target"])
-            XCTAssertEqual(affordability["available"], .money(0))
-            XCTAssertEqual(affordability["available_after_purchase"], .money(0))
+            XCTAssertEqual(affordability["available"], .money(max(0, 9000 - (fixed ?? 0))))
+            XCTAssertEqual(affordability["available_after_purchase"], .money(max(0, 7000 - (fixed ?? 0))))
         }
     }
     func testSentenceDraftAmountIsLocalAndMustBeConfirmed() async throws {

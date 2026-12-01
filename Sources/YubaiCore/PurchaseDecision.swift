@@ -24,8 +24,8 @@ public struct PurchaseBounds: Equatable, Sendable {
                 (amount > value.remaining ? " 会用掉没分的 " + number(amount - value.remaining) : "") + "。"
         } ?? ""
 
-        if after + funds.spendable.plannedSaving < 0 {
-            return PurchaseBounds(allowedVerdicts: [.skip], boundReason: partReason + "买了以后，会回来的账单还差 \(Money.text(-after - funds.spendable.plannedSaving))。")
+        if after + funds.spendable.remainingSaving < 0 {
+            return PurchaseBounds(allowedVerdicts: [.skip], boundReason: partReason + "买了以后，会回来的账单还差 \(Money.text(-after - funds.spendable.remainingSaving))。")
         }
         if after < 0 {
             return PurchaseBounds(allowedVerdicts: [.wait, .skip], boundReason: partReason + "买了以后会超支 \(Money.text(-after))。")

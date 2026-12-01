@@ -56,9 +56,8 @@ final class ButlerTests: XCTestCase {
         ledger.entries.append(refund)
         XCTAssertTrue(ButlerCards.detect(ledger, now: now).isEmpty)
     }
-    func testRentShortfallUsesCashOnlyEvenWhenRemainderIsBelowFloor() {
+    func testRentShortfallUsesAvailableCashAndIgnoresTheFloorPreference() {
         var ledger = seed(); ledger.accounts[0].anchorBalance = 100_000
-        ledger.entries = [Entry(date: now, amount: 100_000, nature: .income, accountID: ledger.accounts[0].id, title: "已到账收入")]
         ledger.profile.floorAmount = 20_000
         ledger.plans = [Plan(title: "房租", amount: 110_000, dueDate: Dates.addDays(5, to: now))]
         ledger.preferences.horizonDays = 7 // Detection still looks 30 days ahead.
@@ -72,15 +71,14 @@ final class ButlerTests: XCTestCase {
         ledger.plans[0].dueDate = Dates.addDays(31, to: now); ledger.plans[0].amount = 200_000
         XCTAssertTrue(ButlerCards.detect(ledger, now: now).isEmpty)
     }
-    func testShortfallFloorFactIsContextOnlyAndRequiresAnExplicitTarget() throws {
+    func testShortfallFactsUseEarmarkedSavingsWithAnyFloorPreference() throws {
         var ledger = seed(); ledger.accounts[0].anchorBalance = 100_000
-        ledger.entries = [Entry(date: now, amount: 100_000, nature: .income, accountID: ledger.accounts[0].id, title: "已到账收入")]
         ledger.plans = [Plan(title: "房租", amount: 110_000, dueDate: Dates.addDays(5, to: now))]
         for floor: Int64? in [nil, 0, 20_000] {
             ledger.profile.floorAmount = floor
             let card = try XCTUnwrap(ButlerCards.detect(ledger, now: now).first { $0.kind == .shortfall })
             XCTAssertEqual(card.facts.first { $0.label == "付款前及当天最少还能花" }?.cents, -10_000)
-            XCTAssertEqual(card.facts.first { $0.label == "存下的钱" }?.cents, 0)
+            XCTAssertEqual(card.facts.first { $0.label == "存着" }?.cents, 0)
         }
     }
     func testUpkeepAgingAndActivity() {
