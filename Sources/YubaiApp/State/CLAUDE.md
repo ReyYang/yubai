@@ -10,6 +10,7 @@ App 的状态，每块一个 `@Observable` 对象，各有一个主人。视图�
 | `EntrySession` | 记一笔 sheet、留着的草稿、保存 / 删除 / 撤销动效触发器、回执 | AppStore 的保存动效方法和记一笔 sheet |
 | `OverviewState` | 全景分段、周期、自选范围、周期弹层、账户估值弹层 | 全景页和 AppStore |
 | `ImportOrganizationState` | 整理进度、出错、收起的提示、后台任务（正在整理的批次集合在 `LedgerState`） | AppStore 的整理方法（IntelligenceRuntime.swift） |
+| `BillSelectionState` | 首页多选：是否在挑、挑了哪几笔（勾一笔只让勾框、行底色和两条栏重算） | 首页的行与底栏；AppStore 的多选动作，以及离开首页、进后台、深链记一笔、换账本时结束 |
 | `AskController` | 问余白对话、打开请求、记忆整理进度、最近问题 | 问余白页面和 AppStore |
 
 ## 协调

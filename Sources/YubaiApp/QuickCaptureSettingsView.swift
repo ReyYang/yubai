@@ -339,7 +339,7 @@ struct CaptureCardSheet: View {
                 DSInlineTextField(title: "卡名", text: $name).padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4)
                     .accessibilityIdentifier("captureCardName")
             }
-            DSPeriodOptionGroup(options: ledger.accounts.filter { !$0.archived }.map { .init(id: $0.id.uuidString, title: $0.name) },
+            DSPeriodOptionGroup(options: ledger.visibleAccounts.filter { !$0.archived }.map { .init(id: $0.id.uuidString, title: $0.name) },
                                 selection: current?.uuidString ?? "", rowHeight: SettingsSpec.row, identifierPrefix: "captureCardAccount_") { value in
                 guard let id = UUID(uuidString: value), !typed.isEmpty else { return }
                 if store.update("卡对应的账户", entryMotion: false, showToast: false, { try QuickCapture.setAccount(id, forCard: typed, in: &$0) }) { close() }

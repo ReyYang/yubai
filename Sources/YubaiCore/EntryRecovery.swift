@@ -35,10 +35,23 @@ public struct EntryRecovery: Equatable, Sendable {
     }
 
     public static func status(for original: Entry, in ledger: Ledger, now: Date) -> Self? {
-        guard original.deletedAt == nil, let kind = original.pendingRecovery else { return nil }
+        guard original.deletedAt == nil, original.pendingRecovery != nil else { return nil }
         let receipts = ledger.entries.filter {
             $0.deletedAt == nil && $0.nature == .refund && $0.relatedEntryID == original.id && $0.date <= now
         }
+        return status(for: original, receipts: receipts)
+    }
+
+    static func receiptsByBill(in ledger: Ledger, now: Date) -> [UUID: [Entry]] {
+        var receipts: [UUID: [Entry]] = [:]
+        for entry in ledger.entries where entry.deletedAt == nil && entry.nature == .refund && entry.date <= now {
+            if let id = entry.relatedEntryID { receipts[id, default: []].append(entry) }
+        }
+        return receipts
+    }
+
+    static func status(for original: Entry, receipts: [Entry]) -> Self? {
+        guard original.deletedAt == nil, let kind = original.pendingRecovery else { return nil }
         let people = (original.recoveryParticipants ?? []).map { participant in
             Person(participant: participant, receipt: receipts.first { $0.recoveryParticipantID == participant.id })
         }

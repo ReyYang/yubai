@@ -9,9 +9,11 @@ struct AssetsView: View {
         let _ = OverviewRenderCounts.hit("assetsBody")
         let data = store.ledger.overviewAssets
         let hidden = store.ledger.preferences.hideAmounts
+        // Q-Spec: 原来分开的「借出待收」账户合成一行「待收回」，和待报销、待 AA 一起；为 0 时不出现。
+        let pending = store.ledger.pendingRecoveries
         VStack(alignment: .leading, spacing: DS.Space.s20) {
             cash(hidden: hidden)
-            accounts(data.accounts, hidden: hidden)
+            accounts(data.accounts, recoveries: pending.total, hidden: hidden)
             if !data.investments.isEmpty { investments(data.investments, hidden: hidden) }
         }.padding(.top, OverviewSpec.totalsTop)
             .accessibilityElement(children: .contain).accessibilityIdentifier("assetsPage")
@@ -41,7 +43,7 @@ struct AssetsView: View {
         }.dsFillWidth()
     }
 
-    private func accounts(_ balances: [OverviewAssetsSnapshot.Balance], hidden: Bool) -> some View {
+    private func accounts(_ balances: [OverviewAssetsSnapshot.Balance], recoveries: Int64, hidden: Bool) -> some View {
         VStack(alignment: .leading, spacing: .zero) {
             HStack {
                 Text("账户").dsText(DS.Font.tBody).fontWeight(.semibold).foregroundStyle(DS.Color.ink)
@@ -52,7 +54,7 @@ struct AssetsView: View {
                         .frame(width: DS.Size.tapMin, height: DS.Size.tapMin).contentShape(Rectangle())
                 }.dsPressStyle().accessibilityLabel("添加账户").accessibilityIdentifier("overviewAddAccount")
             }.frame(height: DS.Size.chipH)
-            if !balances.isEmpty {
+            if !balances.isEmpty || recoveries > 0 {
                 VStack(spacing: .zero) {
                     ForEach(Array(balances.enumerated()), id: \.element.id) { index, balance in
                         let account = balance.account
@@ -70,6 +72,22 @@ struct AssetsView: View {
                             }
                             .accessibilityElement(children: .combine)
                         }.dsPressStyle().accessibilityIdentifier("overviewAccount_" + account.name)
+                    }
+                    if recoveries > 0 {
+                        Button { store.navigation.tabRouteRequest = .recoveries } label: {
+                            HStack(spacing: DS.Space.s12) {
+                                DSIconView(icon: .acctReceivable, size: DS.Size.icon, color: DS.Color.ink2)
+                                Text("待收回").dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(1)
+                                Spacer(minLength: .zero)
+                                Text(OverviewDisplay.money(recoveries, hidden: hidden)).dsText(DS.Font.nSpine).foregroundStyle(DS.Color.ink)
+                                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
+                            }
+                            .frame(minHeight: OverviewSpec.accountRowHeight).contentShape(Rectangle())
+                            .overlay(alignment: .top) {
+                                if !balances.isEmpty { DS.Color.separator.frame(height: DS.Stroke.hairline) }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }.dsPressStyle().accessibilityIdentifier("overviewRecoveries")
                     }
                 }.padding(.horizontal, DS.Space.s16).dsSurface(DS.Color.raised, radius: DS.Radius.m)
             }

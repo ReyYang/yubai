@@ -106,7 +106,7 @@ public enum ManualBookkeeping {
         CategoryGuesser.guess(purpose, nature: nature, in: ledger)?.category
     }
     public static func defaultAccount(in ledger: Ledger, nature: Nature = .expense) -> Account? {
-        let active = ledger.accounts.filter { !$0.archived }
+        let active = ledger.visibleAccounts.filter { !$0.archived }
         let cash = active.filter { $0.kind == .cash || $0.kind == .bank }
         let accounts = (nature == .income || nature == .refund) && !cash.isEmpty ? cash : active
         let ids = Set(accounts.map(\.id))
