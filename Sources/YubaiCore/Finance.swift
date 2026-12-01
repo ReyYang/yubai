@@ -273,7 +273,7 @@ public enum Finance {
         var warnings: [String] = []
         if accounts.isEmpty { warnings.append("还没有账户") }
         if accounts.contains(where: { !$0.reconciled }) { warnings.append("有账户还没对过账。") }
-        if accounts.contains(where: { now.timeIntervalSince($0.anchorDate) > 14 * 86400 }) { warnings.append("部分账户上次对账已超过 14 天，请补齐账单。") }
+        if ledger.visibleAccounts.contains(where: { now.timeIntervalSince($0.anchorDate) > 14 * 86400 }) { warnings.append("部分账户上次对账已超过 14 天，请补齐账单。") }
         if entries.contains(where: { $0.nature.uncertain }) { warnings.append("有账目没写用途，请补上。") }
         if occurrences.contains(where: \.overdue) { warnings.append("有固定收付已到期，请确认是否已付。") }
         if entries.contains(where: { $0.nature.paired && $0.otherAccountID == nil }) { warnings.append("有转账没选另一账户，请补上。") }
