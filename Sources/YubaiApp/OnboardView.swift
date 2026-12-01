@@ -469,7 +469,8 @@ struct OnboardBalanceSheet: View {
 
     private func deselect() {
         guard let index = store.navigation.onboarding.accounts.firstIndex(where: { $0.id == accountID }) else { return }
-        // Kept, so picking it again brings its balance back; 流动现金 counts picked accounts only.
+        // 规格（产品审计画布 B2）：不选了即清掉余额，再选时重新填。
         store.navigation.onboarding.accounts[index].selected = false
+        store.navigation.onboarding.accounts[index].amount = nil
     }
 }
