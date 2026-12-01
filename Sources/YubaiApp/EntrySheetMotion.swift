@@ -28,6 +28,15 @@ struct SpringFlight {
     /// True while the sheet springs up after opening. A tap on the scrim then is meant for the sheet
     /// still rising into place, so it must not close it (产品审计 42).
     private(set) var opening = false
+    /// When the opening spring settled. A tap is recognised on lift, so a press that began while the
+    /// sheet was still rising can land just after `opening` clears; it still belongs to the opening.
+    @ObservationIgnored private var settledAt: Date?
+    /// Whether a scrim tap recognised now may close the sheet.
+    var acceptsScrimTap: Bool {
+        guard !opening else { return false }
+        guard let settledAt else { return true }
+        return Date.now.timeIntervalSince(settledAt) > EntrySpec.scrimTapGrace
+    }
     @ObservationIgnored private var dragOrigin: CGFloat?
     @ObservationIgnored private var sealed = false
     @ObservationIgnored private var height: CGFloat = 0
@@ -141,6 +150,7 @@ struct SpringFlight {
         guard flight?.date == current.date else { return }
         offset = current.target
         flight = nil
+        if opening { settledAt = .now }
         opening = false
         if closing { completeClose(fallback: onClose) }
     }
@@ -172,7 +182,7 @@ struct EntryScrimView: View {
                 // Reduce Motion: the sheet jumps back on release, so only the scrim fades back.
                 .animation(reduceMotion && !motion.dragging ? DSMotion.animation(.entrySheet, reduceMotion: reduceMotion, property: .opacity) : nil, value: progress)
                 .contentShape(Rectangle())
-                .onTapGesture { if !motion.opening { close() } }
+                .onTapGesture { if motion.acceptsScrimTap { close() } }
                 // Once the sheet starts closing the scrim is on its way out: the next tap goes to the page
                 // underneath (产品审计 4).
                 .allowsHitTesting(!motion.closing)
