@@ -10,8 +10,10 @@ public extension LedgerOperations {
         guard !ids.isEmpty else { return nil }
         let entries = ledger.activeEntries.filter { ids.contains($0.id) }
         guard entries.count == ids.count, let first = entries.first,
-              entries.allSatisfy({ !$0.nature.paired && $0.nature.inflow == first.nature.inflow }) else { return nil }
-        return first.nature.inflow ? .inflow : .outflow
+              entries.allSatisfy({ !$0.nature.paired && $0.relatedEntryID == nil
+                  && $0.nature.categoryIncome == first.nature.categoryIncome }) else { return nil }
+        // A refund takes expense categories, like single-bill editing.
+        return first.nature.categoryIncome ? .inflow : .outflow
     }
 }
 

@@ -168,4 +168,32 @@ final class PendingRecoveriesTests: XCTestCase {
         XCTAssertEqual(PendingRecoveries(in: ledger, now: now).items.map(\.daysOutstanding), [10])
         XCTAssertEqual(PendingRecoveries(in: ledger, now: now).total, 20_000)
     }
+
+    func testBackdatedLendBeforeAnOldAccountsAnchorStillCounts() throws {
+        var (ledger, bank) = fixture()
+        let legacy = Account(name: "小李", kind: .receivable, at: Dates.addDays(-5, to: now))
+        ledger.accounts.append(legacy)
+        try LendingOperations.lend(30_000, from: bank.id, to: "小李", in: &ledger,
+                                   date: Dates.addDays(-20, to: now), now: now)
+        XCTAssertEqual(ledger.accounts.filter { $0.kind == .receivable }.count, 2)
+        XCTAssertEqual(PendingRecoveries(in: ledger, now: now).total, 30_000)
+        XCTAssertEqual(PendingRecoveries(in: ledger, now: now).items.map(\.daysOutstanding), [20])
+    }
+
+    func testOldOpeningBalanceKeepsItsAgeAfterANewLend() throws {
+        var (ledger, bank) = fixture()
+        let legacy = Account(name: "小陈", kind: .receivable, balance: 3_000, at: Dates.addDays(-40, to: now))
+        ledger.accounts.append(legacy)
+        try LendingOperations.lend(500, from: bank.id, to: "小陈", in: &ledger, now: now)
+        XCTAssertEqual(PendingRecoveries(in: ledger, now: now).items.map(\.daysOutstanding), [40])
+    }
+
+    func testHiddenLendingAccountsRaiseNoReconcileCard() throws {
+        var (ledger, bank) = fixture()
+        try LendingOperations.lend(50_000, from: bank.id, to: "小王", in: &ledger, now: now)
+        let stale = ButlerCards.detect(ledger, now: now).filter { $0.kind == .staleBalance }
+        XCTAssertFalse(stale.contains { $0.facts.contains { $0.value == "小王" } })
+        let receivable = try XCTUnwrap(ledger.accounts.first { $0.kind == .receivable })
+        XCTAssertFalse(stale.contains { $0.dedupeKey.contains(receivable.id.uuidString) })
+    }
 }

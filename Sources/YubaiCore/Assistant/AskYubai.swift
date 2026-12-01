@@ -176,7 +176,7 @@ public actor AskYubaiSession {
         }
         let parsed = EntryAmountParser.entries(in: text)
         if !parsed.isEmpty { parsedEntries = parsed }
-        let active = ledger.accounts.filter { !$0.archived }
+        let active = ledger.visibleAccounts.filter { !$0.archived }
         let matches = active.filter { account in
             text.localizedCaseInsensitiveContains(account.name) || ["微信", "支付宝", "现金"].contains { word in text.contains(word) && account.name.contains(word) }
         }

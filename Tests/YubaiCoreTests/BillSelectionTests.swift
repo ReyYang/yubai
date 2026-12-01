@@ -80,4 +80,16 @@ final class BillSelectionTests: XCTestCase {
         try EntryRecovery.undoDelete(overlapping, deletedAt: now, in: &ledger)
         XCTAssertEqual(ledger, before)
     }
+
+    func testRefundsTakeExpenseCategoriesAndLinkedRefundsCannotChange() throws {
+        var (ledger, bank) = fixture()
+        let expense = Entry(date: now, amount: 100, accountID: bank.id, title: "买菜")
+        let refund = Entry(date: now, amount: 30, nature: .refund, accountID: bank.id, title: "退款")
+        var linked = Entry(date: now, amount: 20, nature: .refund, accountID: bank.id, title: "退一部分")
+        linked.relatedEntryID = expense.id
+        ledger.entries = [expense, refund, linked]
+        XCTAssertEqual(LedgerOperations.categoryEditDirection(for: [refund.id], in: ledger), .outflow)
+        XCTAssertEqual(LedgerOperations.categoryEditDirection(for: [expense.id, refund.id], in: ledger), .outflow)
+        XCTAssertNil(LedgerOperations.categoryEditDirection(for: [expense.id, linked.id], in: ledger))
+    }
 }

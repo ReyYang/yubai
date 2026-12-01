@@ -66,7 +66,10 @@ public enum LendingOperations {
         var next = ledger
         let key = nameKey(person)
         let receivable: Account
-        if let existing = next.accounts.first(where: { $0.kind == .receivable && nameKey($0.name) == key }) {
+        let probe = Entry(date: date ?? now, amount: amount, nature: .lend, accountID: cash.id, title: person, category: "内部移动")
+        // Reuse a same-name account only if it counts a lend on this date; otherwise a new one does, and borrowers merges by name.
+        if let existing = next.accounts.first(where: { $0.kind == .receivable && nameKey($0.name) == key
+            && $0.includes(probe, posting: probe.date) }) {
             receivable = existing
         } else {
             // A zero opening balance accommodates later backdated lends.
@@ -197,7 +200,7 @@ public enum LendingOperations {
             oldestCredit = credit.date
             if credit.lend { oldestLend = credit.date }
         }
-        let fallback = remaining > 0 ? account.anchorDate : oldestCredit
-        return Position(account: account, outstanding: balance, date: oldestLend ?? fallback)
+        return Position(account: account, outstanding: balance,
+                        date: remaining > 0 ? account.anchorDate : (oldestLend ?? oldestCredit))
     }
 }
