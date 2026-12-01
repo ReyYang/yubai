@@ -155,7 +155,7 @@ public extension Ledger {
         guard !terms.isEmpty else { return [] }
         let lookup = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
         let accountNames = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.name) })
-        return activeEntries.filter { entry in
+        return EntryOrder.newestFirst(activeEntries.filter { entry in
             guard entry.date <= now else { return false }
             let assignment = normalizedCategory(for: entry, entriesByID: lookup)
             let fields = [entry.title, entry.purpose ?? "", entry.category, entry.subcategory ?? "", entry.note,
@@ -166,7 +166,7 @@ public extension Ledger {
                     || BillSearchTerm.matchesAmount(term, cents: entry.amount)
                     || BillSearchTerm.matchesDay(term, date: entry.date)
             }
-        }.sorted(by: HomeBillList.newestFirst)
+        })
     }
 }
 

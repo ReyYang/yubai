@@ -30,6 +30,8 @@ public struct DSFloatingCard: View {
     public var effectWarning = false
     public var route: (Route, Route)?
     public var recovery: AnyView?
+    /// A line under the amount (记完余额 on 待报销 / 待 AA bills).
+    public var balance: AnyView?
     public var recategorizationEnabled = true
     @Environment(\.dsReduceMotion) private var reduceMotion
 
@@ -53,6 +55,7 @@ public struct DSFloatingCard: View {
                         routePill(route.1, positive: true)
                     }.padding(.top, DS.Space.s8)
                 }
+                if let balance { balance }
                 if !impact.isEmpty {
                     HStack(spacing: DS.Space.s4) {
                         Text(impact)
@@ -106,7 +109,7 @@ public struct DSFloatingCard: View {
             .padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.chipH)
             .dsPill(positive ? DS.Color.accentSoft : DS.Color.surface)
     }
-    public init(name: String, amount: String, impact: String, metadata: String, note: String? = nil, warning: String? = nil, showsMenu: Bool = false, onMore: @escaping () -> Void = {}, onDone: @escaping () -> Void = {}, onEdit: @escaping () -> Void = {}, onRecategorize: @escaping () -> Void = {}, onDuplicate: @escaping () -> Void = {}, onDelete: @escaping () -> Void = {}, amountColor: Color = DS.Color.ink, effectValue: String = "", effectTail: String = "", effectWarning: Bool = false, route: (Route, Route)? = nil, recovery: AnyView? = nil, recategorizationEnabled: Bool = true) {
+    public init(name: String, amount: String, impact: String, metadata: String, note: String? = nil, warning: String? = nil, showsMenu: Bool = false, onMore: @escaping () -> Void = {}, onDone: @escaping () -> Void = {}, onEdit: @escaping () -> Void = {}, onRecategorize: @escaping () -> Void = {}, onDuplicate: @escaping () -> Void = {}, onDelete: @escaping () -> Void = {}, amountColor: Color = DS.Color.ink, effectValue: String = "", effectTail: String = "", effectWarning: Bool = false, route: (Route, Route)? = nil, recovery: AnyView? = nil, balance: AnyView? = nil, recategorizationEnabled: Bool = true) {
         self.name = name
         self.amount = amount
         self.impact = impact
@@ -126,6 +129,7 @@ public struct DSFloatingCard: View {
         self.effectWarning = effectWarning
         self.route = route
         self.recovery = recovery
+        self.balance = balance
         self.recategorizationEnabled = recategorizationEnabled
     }
 }

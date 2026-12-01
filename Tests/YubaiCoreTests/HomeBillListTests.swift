@@ -25,7 +25,7 @@ final class HomeBillListTests: XCTestCase {
 
     // MARK: Order and days
 
-    func testSameDayNewestFirstThenLaterRecordedThenId() {
+    func testSameDayLaterRecordedFirstThenBillTimeThenId() {
         let list = HomeBillList(ledger: ledger([
             bill("早饭", 800, "2026-11-30 08:00:00"),
             bill("晚饭", 4_500, "2026-11-30 19:00:00"),
@@ -35,6 +35,18 @@ final class HomeBillListTests: XCTestCase {
             bill("咖啡2", 1_800, "2026-11-30 15:00:00", id: "00000000-0000-0000-0000-00000000000B"),
         ]), now: now, filter: nil)
         XCTAssertEqual(titles(list), [["晚饭", "咖啡2", "咖啡1", "午饭B", "午饭A", "早饭"]])
+    }
+
+    func testDayPickedFromTheCalendarSortsByWhenItWasRecorded() {
+        // 记一笔 sets 0:00 when a day is picked; the bill recorded last still comes first inside its day.
+        let list = HomeBillList(ledger: ledger([
+            bill("默认今天", 3_000, "2026-11-30 09:10:00", recorded: "2026-11-30 09:10:00"),
+            bill("后来选了今天", 1_200, "2026-11-30 00:00:00", recorded: "2026-11-30 18:40:00"),
+            bill("导入", 5_000, "2026-11-30 12:00:00"),
+            bill("今天补记昨天", 800, "2026-11-29 00:00:00", recorded: "2026-11-30 19:00:00"),
+            bill("昨天导入", 900, "2026-11-29 21:00:00"),
+        ]), now: now, filter: nil)
+        XCTAssertEqual(titles(list), [["后来选了今天", "导入", "默认今天"], ["今天补记昨天", "昨天导入"]])
     }
 
     func testDaysNewestFirstWithRunningOffsets() {

@@ -379,6 +379,10 @@ struct EntrySheetView: View {
                 .padding(.horizontal, DS.Space.s20)
             EntryEffectLineView(model: model)
                 .padding(.horizontal, DS.Space.s20)
+            if model.editingID != nil {
+                EntryBalanceLineView(model: model)
+                    .padding(.horizontal, DS.Space.s20)
+            }
             if model.draft.exception == .split {
                 EntryAACardView(model: model)
                     .padding(.horizontal, DS.Space.s20)
@@ -1100,6 +1104,87 @@ private struct EntryEffectLineView: View {
         }
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity),
                    value: model.effect != nil || model.depositedThisCycle != nil || model.lendEffect != nil)
+    }
+}
+
+/// B-Edit 记完余额: under the effect line, only while editing a saved bill. Reads `balanceAfter` alone,
+/// so typing an amount redraws this row and nothing else.
+private struct EntryBalanceLineView: View {
+    let model: EntrySheetViewModel
+
+    var body: some View {
+        let _ = EntryRenderDiagnostics.hit(.balanceLine)
+        BalanceAfterLine(lines: model.balanceAfter)
+    }
+}
+
+/// 记完余额 3,240.00 · 记完欠 1,280.00 · 记完 招商储蓄卡 2,240.00 · 余额宝 13,000.00, in the 副作用行 look
+/// (tSub, ink3, tabular digits, 30 high, centred). Numbers roll as the draft changes; another account
+/// crossfades the whole row. From AX1 a transfer takes one row per account.
+struct BalanceAfterLine: View {
+    let lines: [BalanceAfterEntry.Line]
+    @Environment(\.dsReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if !lines.isEmpty {
+                rows
+                    .id(lines.map(\.accountID))
+                    .transition(.opacity.animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)))
+            }
+        }
+        .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
+        .frame(maxWidth: .infinity)
+        .animation(DSMotion.animation(.number, reduceMotion: reduced), value: lines.map(\.balance))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityIdentifier("entryBalanceAfter")
+    }
+
+    /// One Text per row: the words stay put, only changed digits roll, and at large sizes a row wraps
+    /// as one sentence. From AX1 a transfer gives each account its own row.
+    @ViewBuilder private var rows: some View {
+        if lines.count == 1, let line = lines.first {
+            row((line.owes ? "记完欠 " : "记完余额 ") + text(line), value: line.balance)
+        } else if typeSize.isAccessibilitySize {
+            perAccount
+        } else {
+            // A transfer stays on one line while both balances fit; otherwise each account gets its own row,
+            // so the second balance is never cut off.
+            ViewThatFits(in: .horizontal) {
+                row("记完 " + lines.map { $0.accountName + " " + text($0) }.joined(separator: " · "),
+                    value: lines.first?.balance ?? 0)
+                perAccount
+            }
+        }
+    }
+
+    private var perAccount: some View {
+        VStack(spacing: .zero) {
+            ForEach(lines, id: \.accountID) { line in
+                row("记完 " + line.accountName + " " + text(line), value: line.balance)
+            }
+        }
+    }
+
+    private func row(_ words: String, value: Int64) -> some View {
+        Text(words)
+            .contentTransition(.numericText(value: Double(value)))
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1).truncationMode(.tail)
+            .multilineTextAlignment(.center)
+            .frame(minHeight: EntrySpec.effectHeight)
+    }
+
+    /// A single owing card reads 记完欠 + what is owed; beside another account (还款) it keeps its sign.
+    private func text(_ line: BalanceAfterEntry.Line) -> String {
+        if line.owes && lines.count == 1 { return Money.text(-line.balance, currency: false) }
+        return (line.balance < 0 ? "−" : "") + Money.text(abs(line.balance), currency: false)
+    }
+
+    private var spoken: String {
+        if lines.count == 1, let line = lines.first { return (line.owes ? "记完欠 " : "记完余额 ") + text(line) + " 元" }
+        return "记完 " + lines.map { $0.accountName + " " + text($0) + " 元" }.joined(separator: "，")
     }
 }
 
