@@ -118,11 +118,13 @@ private struct RootTabScroll: ViewModifier {
     #if os(iOS)
     @State private var position = ScrollPosition(edge: .top)
     #endif
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
         #if os(iOS)
         content.scrollPosition($position).onChange(of: store.navigation.rootScrollRequest[tab]) { _, _ in
             withAnimation(DSMotion.animation(.scroll, reduceMotion: reduceMotion)) { position.scrollTo(edge: .top) }
         }
+        #else
+        content
         #endif
     }
 }

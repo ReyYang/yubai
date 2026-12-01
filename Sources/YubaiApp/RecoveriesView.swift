@@ -166,7 +166,6 @@ private struct RecoveryCard: View {
             Group {
                 if isLoan {
                     // Empty means the whole amount, shown as the prompt; typing replaces it.
-                    // Hidden amounts mask only what is owed; a part can still be typed.
                     DSInlineTextField(title: Money.text(item.outstanding, currency: false), text: $amountText,
                                       decimal: true, autoFocus: false, embedded: true, font: DS.Font.nHero)
                         .multilineTextAlignment(.center)

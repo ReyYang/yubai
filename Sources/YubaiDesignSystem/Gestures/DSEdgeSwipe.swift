@@ -43,6 +43,8 @@ extension View {
     @ViewBuilder public func dsEdgeSwipeBack() -> some View {
         #if os(iOS)
         background(DSEdgeSwipe().allowsHitTesting(false))
+        #else
+        self
         #endif
     }
 }

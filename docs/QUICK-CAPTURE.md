@@ -30,7 +30,7 @@ YUBAI_APP_GROUP = NO
 
 App 与 Widget 都先加载 `AppGroup.xcconfig`，再由 `Signing.xcconfig` 可选包含 `Local.xcconfig`，本机的 NO 能覆盖默认 YES。关闭后两者均不带 App Group entitlement／编译条件，小组件仅显示入口。共享容器不可用时同样回退；签名失败的构建本身无法安装，需先用上述 NO 重新构建。
 
-iOS entitlement 按 iCloud／App Group 四组合选择，Widget 只按 App Group 开关选择；macOS 不加 App Group entitlement 或编译条件，Core／UI 测试 target 也不继承这些权限和条件。
+iOS entitlement 按 iCloud／App Group 四组合选择，Widget 只按 App Group 开关选择；Core／UI 测试 target 也不继承这些权限和条件。
 
 App 在账本变化时原子写 `quick-capture.json`，随后 reloadAllTimelines；快照仅含还能花、今日统计和最多三项常记用途／金额／分类。账本锁时移除快照。扩展读不到共享容器、读取失败或跨日时只显示入口；时间线在午夜去掉过期数字。刷新频率最终由 WidgetKit 控制，不能视作实时余额。
 
