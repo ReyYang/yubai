@@ -27,6 +27,7 @@ extension OverviewSpec {
     static let valuationBoxVertical: CGFloat = 10 // canvas Account-Reconcile.dc.html: balance box inset
     static let valuationApplyTop: CGFloat = 14 // canvas Account-Reconcile.dc.html: gap before apply
     static let valuationTrayHeight: CGFloat = 280 // canvas Account-Reconcile.dc.html: keypad tray including bottom safe area
+    static let recoveriesEmptyTop: CGFloat = 120 // canvas Q-Recover: 「都收回了」离总数 120
     static let disabledOpacity = 0.4 // canvas Account-Reconcile.dc.html: zero difference apply state
 
     // canvas Review.dc.html: 攒下 amount

@@ -42,7 +42,7 @@ enum TabRoute: Hashable {
     case anomaly(category: String, selection: OverviewPeriodSelection)
     case triage([UUID])
     case entryDetail(UUID)
-    case assets, accountDetail(UUID), overviewBills(Set<String>, DateInterval, Set<UUID>)
+    case assets, accountDetail(UUID), overviewBills(Set<String>, DateInterval, Set<UUID>), recoveries
     case cycleBills
     case recurring, categorySettings, aiSettings, notices, accountEdit(UUID), wishesHub
 }
@@ -432,11 +432,17 @@ struct RootView: View {
     #endif
     @ViewBuilder private var tabBarOverlay: some View {
         // Always mounted on root pages: sheets, overlays and the keyboard cover it instead of removing it.
-        if !tabBarHidden {
+        if !tabBarHidden && store.selection.active && store.navigation.destination == .ledger {
+            // Canvas Q-Select: while picking bills the bar becomes 改分类 / 删除.
+            HomeSelectionActionBar()
+                .ignoresSafeArea(.keyboard)
+                .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)))
+        } else if !tabBarHidden {
             DSTabBar(selection: Binding(get: {
                 store.navigation.destination == .insights ? .overview : .home
             }, set: { selected in
                 let target: Destination = selected == .home ? .ledger : .insights
+                store.selection.end()
                 if target == store.navigation.destination { store.navigation.rootScrollRequest[target, default: 0] += 1 }
                 else { store.navigation.destination = target }
             }), onEntry: addEntry, onEntryHold: { if !store.ledger.accounts.isEmpty { store.navigation.oftenMenu = true } })
@@ -516,6 +522,7 @@ struct RootView: View {
         case .settingsAccounts: SettingsAccountsPage()
         case .assets, .overviewBills: EmptyView()
         case .accountDetail(let id): AccountDetailView(accountID: id)
+        case .recoveries: RecoveriesView()
         case let .whereCategory(title, categories, isOther, selection): ReviewDrillView(title: title, categories: categories, isOther: isOther, selection: selection)
         case let .anomaly(category, selection): ReviewDrillView(title: category, categories: [category], isOther: false, selection: selection, anomaly: true)
         case .triage(let ids): LetterTriageView(entryIDs: ids)

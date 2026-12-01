@@ -83,7 +83,7 @@ extension AppStore {
     }
 
     /// The deadline is the store's, not the bar's: a bar hidden behind a sheet, or ⌘Z, cannot undo late.
-    private func scheduleBillUndoExpiry(_ notice: BillUndoNotice) {
+    func scheduleBillUndoExpiry(_ notice: BillUndoNotice) {
         navigation.billUndoExpiry?.cancel()
         navigation.billUndoExpiry = Task { @MainActor [weak self] in
             while true {
@@ -154,7 +154,7 @@ struct HomeBillMenuOverlay: View {
             let rowHeight = request.frame.height > 0 ? request.frame.height : HomeSpec.menuCardHeight
             let card = CGRect(x: DS.Space.s16, y: request.frame.midY - origin.y - rowHeight / 2,
                               width: geo.size.width - DS.Space.s16 * 2, height: rowHeight)
-            let menuHeight = measuredMenu ?? DS.Size.rowSub * (entry.canRecategorize ? 4 : 3)
+            let menuHeight = measuredMenu ?? DS.Size.rowSub * (entry.canRecategorize ? 5 : 4)
             let top = geo.safeAreaInsets.top, bottom = geo.size.height - geo.safeAreaInsets.bottom
             let below = card.maxY + HomeSpec.menuGap + menuHeight <= bottom
             let preferred = below ? card.maxY + HomeSpec.menuGap : card.minY - HomeSpec.menuGap - menuHeight
@@ -199,6 +199,9 @@ struct HomeBillMenuOverlay: View {
             item("再记一笔", icon: .duplicate) { store.perform(.duplicate, on: entry) }
             if entry.canRecategorize {
                 item("改分类", icon: .recategorize) { store.perform(.recategorize, on: entry) }
+            }
+            item("多选", icon: .checkboxOff) {
+                withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { store.beginBillSelection(with: entry.id) }
             }
             item("删除", icon: .delete, tint: DS.Color.warnStrong, separator: false) { store.deleteBill(entry) }
         }

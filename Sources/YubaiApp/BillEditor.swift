@@ -21,7 +21,7 @@ struct FixedFlowEditor: View {
     @State private var initialized = false
     @State private var initialSignature = ""
     @State private var confirmingDiscard = false
-    private var accounts: [Account] { store.ledger.accounts.filter { !$0.archived || $0.id == accountID } }
+    private var accounts: [Account] { store.ledger.current.visibleAccounts.filter { !$0.archived || $0.id == accountID } }
     private var saved: Plan? { store.ledger.plans.first { $0.id == planID } }
     private var cents: Int64? { try? Money.parse(amount) }
     private var canSave: Bool {

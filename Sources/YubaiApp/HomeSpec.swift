@@ -11,6 +11,25 @@ extension HomeSpec {
     static let menuLift: CGFloat = 1.02 // Spec-Gestures 长按 行放大到 1.02
     static let menuScale: CGFloat = 0.94 // Spec-Motion 长按菜单 scale 0.94 → 1
     static let longPress = 0.45 // Spec-Gestures 按住 0.45 秒
+
+    // design-v2 canvas Q-Select / Q-Select-Cat / Q-Day / Q-Recover（钱迹补功能，2026-11-30）
+    static let selectionColumn: CGFloat = 36 // Q-Spec 标注: 勾框列宽 36，行内容右移 36
+    static let selectionCheck: CGFloat = 24 // Q-Spec 标注: 勾框 24
+    static let selectionTick: CGFloat = 14 // Q-Select: 勾框里的白勾 14
+    static let selectionCheckScale: CGFloat = 0.92 // Q-Spec 动效: 勾选 0.92 → 1
+    static let selectionNavWing: CGFloat = 88 // Q-Select: 顶栏两侧列 88
+    static let selectionBarHeight: CGFloat = 92 // Q-Spec 标注: 底栏 92 高（含 Home 条）
+    static let selectionBarTop: CGFloat = 10 // Q-Select: 底栏按钮上边距 10
+    static let selectionActionIcon: CGFloat = 18 // Q-Select: 底栏按钮图标 18
+    static let selectionCategoryIcon: CGFloat = 22 // Q-Select-Cat: 分类圆里的图标 22
+    static let selectionDragStart: CGFloat = 10 // Q-Spec 手势: 沿勾框列拖动，起手 10pt 竖向位移
+    static let selectionEdge: CGFloat = 56 // Q-Spec 手势: 到上下边缘自动滚，边缘带 56（行高 60 减去分隔）
+    static let selectionScrollStep: TimeInterval = 0.12 // Q-Spec 手势: 自动滚一行的间隔
+    static let recoveryOverdueDays = 30 // Q-Spec 算法 3: 超过 30 天的日期用 warn-ink
+    static let recoveryRowHeight: CGFloat = 60 // Q-Recover: 列表行最小高 60
+    static let recoveryPersonHeight: CGFloat = 56 // Q-Recover: AA 每人一行 56
+    static let recoveryReceive: CGFloat = 36 // Q-Recover: 「收到了」按钮高 36
+    static let recoveryListTop: CGFloat = 24 // Q-Recover: 总数到列表 24
     static let swipeIcon: CGFloat = 20 // Main.dc.html 左滑删除 icon
 
     static let barFloor: CGFloat = 3 // canvas Home.dc.html: absent and zero days
