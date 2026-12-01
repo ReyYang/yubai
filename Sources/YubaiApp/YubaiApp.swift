@@ -44,7 +44,7 @@ enum TabRoute: Hashable {
     case entryDetail(UUID)
     case assets, accountDetail(UUID), overviewBills(Set<String>, DateInterval, Set<UUID>)
     case cycleBills
-    case recurring, categorySettings, aiSettings, notices, accountEdit(UUID), wishesHub
+    case recurring, categorySettings, aiSettings, accountEdit(UUID), wishesHub
 }
 
 struct TabNavigationLink<Content: View, Label: View>: View {
@@ -184,6 +184,8 @@ struct RootView: View {
     @Namespace private var motionNamespace
     @State private var tabPaths: [Destination: [TabRoute]] = [:]
     @State private var toastHeight = CGFloat.zero
+    /// When the locked app went to the background; an unsaved 记一笔 older than `EntryDraftRetention.lockGrace` is dropped on return.
+    @State private var backgroundedAt: Date?
     private var hasToast: Bool { !store.ledger.locked && !store.showsOverviewOverlay && (store.navigation.unsortedUndo != nil || store.navigation.billUndo != nil || store.navigation.toast != nil) }
     #if os(iOS)
     @State private var keyboardVisible = false
@@ -230,7 +232,7 @@ struct RootView: View {
         }
         .yubaiFont(YubaiFont.body).buttonStyle(TextLinkStyle()).toggleStyle(RowToggleStyle()).foregroundStyle(YubaiColor.label).background { PaperCanvas() }
         .environment(\.yubaiZoomNamespace, motionNamespace)
-        .appErrors()
+        .appErrors(drawsBar: false)
         .modifier(AskOverlayHost())
         .overlay(alignment: .bottom) {
             if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.unsortedUndo {
@@ -295,7 +297,15 @@ struct RootView: View {
                 Task { await store.configureSync(); store.runCycleMaintenance() }
             }
             if newValue == .background && store.ledger.preferences.lockEnabled {
-                store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.entry.entrySheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.entry.retainedEntryDraft = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.ledger.locked = true
+                // The lock only covers the screen: an open 记一笔 and its draft wait underneath.
+                store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.navigation.warning = nil; store.ledger.locked = true
+                backgroundedAt = Dates.now
+            }
+            if newValue == .active, let left = backgroundedAt {
+                backgroundedAt = nil
+                if !EntryDraftRetention.keepsDraft(backgroundedAt: left, now: Dates.now) {
+                    store.entry.entrySheet = nil; store.entry.retainedEntryDraft = nil
+                }
             }
         }
         .task(id: phase == .active && !store.ledger.locked) {
@@ -358,6 +368,17 @@ struct RootView: View {
         }
         .onChange(of: store.accountBeingValued?.id) { _, id in
             if id == nil { store.overview.accountValuationTarget = nil }
+        }
+        .overlay(alignment: .bottom) {
+            // The amber bar sits where the undo bar sits, above it when both show, and above the custom sheets.
+            if !store.ledger.locked, store.navigation.errorHosts.count <= 1, let bar = store.navigation.warning {
+                WarningBarView(bar: bar)
+                    #if os(iOS)
+                    .padding(.bottom, toastBottomPadding + (hasToast ? toastHeight : .zero))
+                    #else
+                    .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
+                    #endif
+            }
         }
         .overlay { LedgerPrivacyCover() }
         .onOpenURL { url in
@@ -499,7 +520,6 @@ struct RootView: View {
         case .recurring: RecurringView()
         case .categorySettings: CategorySettingsView()
         case .aiSettings: AISettingsView()
-        case .notices: NoticeSettingsView()
         case .wishesHub: WishesHubView()
         case .accountEdit(let id): AccountEditView(accountID: id)
         case .savingRule: SavingsView()

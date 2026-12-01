@@ -57,7 +57,7 @@ struct SettingsView: View {
             activeAccountCount: store.ledger.accounts.filter { !$0.archived }.count,
             quickCaptureRecent: store.ledger.quickCaptureStats.recent, cloudAIAvailable: cloudAI,
             memoryCount: summary.memoryCount, wishCount: WishesHub.wishCount(in: ledger),
-            noticeCount: SettingsDisplay.noticeCount(store.ledger.preferences), lockName: unlockName,
+            lockName: unlockName,
             iCloudAvailable: SettingsDisplay.iCloudAvailable, appearance: store.ledger.preferences.appearance,
             lastBackupAt: store.ledger.preferences.lastBackupAt, lastImportAt: SettingsHome.lastImport(in: store.ledger.imports),
             storageSize: storageSize, hideAmounts: store.ledger.preferences.hideAmounts)
@@ -127,7 +127,6 @@ struct SettingsView: View {
 
     static func range(_ start: Date, _ end: Date) -> String { monthDay(start) + " – " + monthDay(end) }
 
-    static func noticeCount(_ preferences: Preferences) -> Int { SettingsFormat.noticeCount(preferences) }
 
     static func reviewTime(_ time: WeeklyReviewTime) -> String {
         "周" + ["一", "二", "三", "四", "五", "六", "日"][max(0, min(6, time.weekday - 1))] + " " + String(format: "%02d:%02d", time.hour, time.minute)
@@ -168,13 +167,6 @@ struct FixtureKeyStorage: APIKeyStorage {
     func read() throws -> String? { key }
     func write(_ key: String) throws {}
     func delete() throws {}
-}
-struct NoticeSettingsView: View {
-    var body: some View {
-        Page {
-            Card(style: .list) { WeeklyLetterReminder().accessibilityIdentifier("openSettingsWeekly") }
-        }.navigationTitle("通知").yubaiNavigation().accessibilityIdentifier("noticeSettingsPage")
-    }
 }
 
 private struct SettingsStorageSizeTask: ViewModifier {
@@ -407,7 +399,8 @@ struct ImportHistoryView: View {
                     }.frame(minHeight: SettingsSpec.row).contentShape(Rectangle())
                 }.dsPressStyle().accessibilityIdentifier("importBills")
             }
-            CardRows(Array(store.ledger.imports.reversed())) { batch in
+            // Past imports below the way in; nothing is drawn before the first one.
+            if !store.ledger.imports.isEmpty { CardRows(Array(store.ledger.imports.reversed())) { batch in
                 VStack(alignment: .leading, spacing: YubaiSpace.space8) {
                     NavigationLink {
                         ImportResultPage(batchID: batch.id, hasNext: false, next: {}, restart: { store.navigation.sheet = .imports })
@@ -433,8 +426,8 @@ struct ImportHistoryView: View {
                             .frame(minHeight: YubaiSize.tapMin).accessibilityIdentifier("exportImportOriginal_" + batch.id.uuidString)
                     }
                 }.buttonStyle(.borderless).padding(.vertical, YubaiSpace.space8)
-            }
-        }.navigationTitle("导入记录").yubaiNavigation().accessibilityIdentifier("importHistoryPage")
+            } }
+        }.navigationTitle("导入账单").yubaiNavigation().accessibilityIdentifier("importHistoryPage")
             .sheet(item: $undoBatch) { batch in
                 ConfirmationSheet(title: "撤销这批 \(batch.importedCount.formatted()) 笔？", consequence: "整理产生的关联和安排也会还原。") {
                     Button("撤销这一批") { store.undoImport(batch.id); undoBatch = nil }.buttonStyle(DestructiveButtonStyle())

@@ -27,7 +27,7 @@ final class SettingsEntryMappingTests: XCTestCase {
     func testEveryRoute() {
         let expected: [SettingsAction.Route: TabRoute] = [
             .recurring: .recurring, .categories: .categorySettings, .accounts: .settingsAccounts, .quickCapture: .quickCapture,
-            .aiSettings: .aiSettings, .memories: .memories, .wishesHub: .wishesHub, .notices: .notices,
+            .aiSettings: .aiSettings, .memories: .memories, .wishesHub: .wishesHub,
             .backup: .backup, .importHistory: .importHistory, .storage: .storage,
         ]
         XCTAssertEqual(Set(expected.keys), Set(SettingsAction.Route.allCases))

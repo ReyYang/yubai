@@ -131,10 +131,18 @@ struct OverviewBillRow: View {
     }
 }
 
+/// A text button at the trailing end of a sheet's title row.
+struct SheetHeaderAction {
+    let title: String
+    var identifier = "sheetHeaderAction"
+    let run: () -> Void
+}
+
 struct OverviewSheet<Content: View>: View {
     let title: String
     let motion: EntrySheetMotion
     let close: () -> Void
+    var action: SheetHeaderAction? = nil
     @ViewBuilder var content: () -> Content
     @Environment(\.dsReduceMotion) private var dsReduceMotion
     @Environment(\.dsAnimationsEnabled) private var animationsEnabled
@@ -149,10 +157,19 @@ struct OverviewSheet<Content: View>: View {
             VStack(spacing: .zero) {
                 VStack(spacing: .zero) {
                     EntryGrabber()
-                    Text(title).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink)
-                        .frame(maxWidth: .infinity, minHeight: OverviewSpec.sheetHeader, alignment: .leading)
-                        .padding(.horizontal, DS.Space.s20)
-                        .accessibilityAddTraits(.isHeader)
+                    HStack(spacing: DS.Space.s8) {
+                        Text(title).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink).lineLimit(1)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: .zero)
+                        if let action {
+                            Button(action: action.run) {
+                                Text(action.title).dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.ink2)
+                                    .frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                            }.dsPressStyle().accessibilityIdentifier(action.identifier)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: OverviewSpec.sheetHeader, alignment: .leading)
+                    .padding(.horizontal, DS.Space.s20)
                 }.contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
                         .onChanged { motion.drag($0) }

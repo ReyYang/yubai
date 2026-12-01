@@ -41,7 +41,10 @@ import YubaiDesignSystem
         sync = SyncState(localRepository: LedgerRepository(directory: directory),
                          syncAllowed: overviewFixture == nil && !args.contains("--test-ledger") && !args.contains("--data-directory") && ProcessInfo.processInfo.environment["YUBAI_DATA_DIR"] == nil)
         ledger = LedgerState(fixtureNow: Self.fixtureNow(overviewFixture), onboardingFixture: Self.onboardingFixture)
+        // The last bill's type and account are remembered on this device only for the person's own ledger.
+        entry.habitDefaults = sync.syncAllowed && !isDesignFixture ? .standard : nil
         #if DEBUG
+        if EntryFixture.launchMode != nil { entry.habitDefaults = nil }
         // Fixture previews are isolated from the user's ledger and sync.
         if EntryFixture.launchMode != nil { return }
         if let overviewFixture {
@@ -140,6 +143,7 @@ import YubaiDesignSystem
     private func install(_ next: Ledger) {
         ledger.install(next)
         ask.questionsLedgerID = next.id
+        entry.ledgerID = next.id
     }
     /// Every later ledger change. A different ledger ends the conversation, the delete bar and
     /// the pushed pages; the long-press menu never outlives its bill.
@@ -151,6 +155,7 @@ import YubaiDesignSystem
         }
         let changed = ledger.replace(with: next)
         ask.questionsLedgerID = ledger.current.id
+        entry.ledgerID = ledger.current.id
         if changed, let id = navigation.billMenu?.entryID,
            !next.entries.contains(where: { $0.id == id && $0.deletedAt == nil }) {
             navigation.billMenu = nil

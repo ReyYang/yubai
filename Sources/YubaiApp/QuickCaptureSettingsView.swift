@@ -235,9 +235,7 @@ struct QuickMerchantsView: View {
             List {
                 HStack(spacing: DS.Space.s8) {
                     DSIconView(icon: .search, size: DS.Space.s16, color: DS.Color.ink3)
-                    TextField("", text: $query, prompt: Text("搜商户").foregroundStyle(DS.Color.ink3))
-                        .textFieldStyle(.plain).dsText(DS.Font.tLabel).tint(DS.Color.accent).foregroundStyle(DS.Color.ink)
-                        .focused($searching).accessibilityLabel("搜商户").accessibilityIdentifier("merchantSearch")
+                    DSHomeSearchField(text: $query, focus: $searching, prompt: "搜商户", label: "搜商户", identifier: "merchantSearch")
                 }
                 .padding(.horizontal, DS.Space.s12).frame(height: SettingsSpec.searchHeight)
                 .background(DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))

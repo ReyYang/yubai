@@ -22,7 +22,4 @@ public enum SettingsFormat {
         }
     }
 
-    public static func noticeCount(_ preferences: Preferences) -> Int {
-        [preferences.weeklyLetterPush].filter { $0 }.count
-    }
 }

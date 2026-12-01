@@ -3,7 +3,7 @@ import YubaiCore
 import YubaiDesignSystem
 @testable import YubaiApp
 
-/// Category icons: one per expense category, explicit picks kept, stable when the list is reordered.
+/// Category icons: picks kept, names by meaning, unknown names on the tag, stable when the list is reordered.
 @MainActor
 final class CategoryIconTests: XCTestCase {
     private func icons(_ categories: [YubaiCore.Category]) -> [String: DS.Icon] {
@@ -26,49 +26,48 @@ final class CategoryIconTests: XCTestCase {
         XCTAssertEqual(table["通讯"], .chat)
     }
 
-    func testCollisionsResolveInTheOrderCategoriesWereAddedAndKeepPicks() {
+    func testNamesShowTheirMeaningAndPicksStay() {
         var picked = YubaiCore.Category("下午茶"); picked.icon = DS.Icon.catFood.rawValue
-        let categories = [YubaiCore.Category("吃饭"), YubaiCore.Category("餐饮"), picked,
-                          YubaiCore.Category("宠物"), YubaiCore.Category("园艺")]
+        var pickedPet = YubaiCore.Category("猫粮"); pickedPet.icon = DS.Icon.catTag.rawValue
+        let categories = [YubaiCore.Category("吃饭"), YubaiCore.Category("餐饮"), picked, pickedPet,
+                          YubaiCore.Category("宠物"), YubaiCore.Category("母婴"), YubaiCore.Category("健身"),
+                          YubaiCore.Category("加油"), YubaiCore.Category("服饰鞋包")]
         let table = icons(categories)
         XCTAssertEqual(table["下午茶"], .catFood, "a hand-picked icon stays even if another category shows it")
-        XCTAssertEqual(table["吃饭"], .catFood, "an earlier category may share only with a hand pick")
-        let fallbacks = ["餐饮", "宠物", "园艺"].map { table[$0]! }
-        XCTAssertEqual(Set(fallbacks).count, 3)
-        XCTAssertFalse(fallbacks.contains(.catOther))
-        XCTAssertFalse(fallbacks.contains(.catFood))
-        // Deterministic: the same ledger gives the same icons; reordering by display order does not reshuffle.
-        XCTAssertEqual(icons(categories), table)
+        XCTAssertEqual(table["猫粮"], .catTag, "a hand pick beats what the name means")
+        XCTAssertEqual(table["吃饭"], .catFood)
+        XCTAssertEqual(table["餐饮"], .catFood, "two names that mean the same share an icon")
+        XCTAssertEqual(table["宠物"], .catPet)
+        XCTAssertEqual(table["母婴"], .catKids)
+        XCTAssertEqual(table["健身"], .catSport)
+        XCTAssertEqual(table["加油"], .catCar)
+        XCTAssertEqual(table["服饰鞋包"], .catClothes)
+        XCTAssertEqual(icons(Array(categories.reversed())), table, "reordering moves nothing")
     }
 
-    func testRunningOutFallsBackToTheCatchAll() {
-        let many = (0..<40).map { YubaiCore.Category("自定义\($0)") }
-        let table = icons(many)
-        let real = many.compactMap { table[$0.name] }.filter { $0 != .catOther }
-        XCTAssertEqual(Set(real).count, real.count, "no repeats while picks last")
-        XCTAssertEqual(table["自定义39"], .catOther)
+    func testUnrecognizedNamesAlwaysShowTheTag() {
+        let many = (0..<40).map { YubaiCore.Category("自定义\($0)") } + [YubaiCore.Category("啊啊啊"), YubaiCore.Category("园艺")]
+        let table = icons(YubaiCore.Category.defaults + many)
+        for category in many { XCTAssertEqual(table[category.name], .catTag, category.name) }
+        XCTAssertEqual(table["其他支出"], .catOther, "the catch-all keeps its three dots")
+        XCTAssertEqual(DS.Icon(category: "待整理", symbol: "", income: false), .catOther, "a name outside the ledger stays neutral")
     }
 
-    func testNewCategoryStoresOnlyWhatReadingWouldNotGive() {
+    func testNewCategoryStoresNoIcon() {
         var ledger = Ledger()
         ledger.categories = YubaiCore.Category.defaults
-        XCTAssertNil(DS.Icon.newCategoryIcon(name: "咖啡", income: false, in: ledger), "咖啡 means a cup no one shows")
-        let stored = DS.Icon.newCategoryIcon(name: "宠物", income: false, in: ledger)
-        XCTAssertNotNil(stored)
-        XCTAssertNotEqual(stored, DS.Icon.catOther.rawValue)
+        for name in ["咖啡", "宠物", "园艺"] {
+            XCTAssertNil(DS.Icon.newCategoryIcon(name: name, income: false, in: ledger), name)
+        }
         XCTAssertNil(DS.Icon.newCategoryIcon(name: "红包", income: true, in: ledger))
     }
 
-    func testCategoriesAddedOneAfterAnotherNeverShareAnIcon() {
-        var ledger = Ledger()
-        ledger.categories = YubaiCore.Category.defaults
-        for name in ["宠物", "咖啡", "园艺", "数码", "通讯"] {
-            var added = YubaiCore.Category(name)
-            added.icon = DS.Icon.newCategoryIcon(name: name, income: false, in: ledger)
-            ledger.categories.append(added)
-        }
-        let shown = DS.Icon.categoryIcons(ledger.categories).filter { !$0.key.income && $0.key.name != "其他支出" && $0.key.name != "内部移动" }.map(\.value)
-        XCTAssertEqual(Set(shown).count, shown.count, "宠物 taking the cup first does not leave 咖啡 with it too")
+    func testEveryPickHasAVoiceOverName() {
+        XCTAssertEqual(DS.Icon.categoryChoices.count, 24)
+        XCTAssertEqual(Set(DS.Icon.categoryChoices).count, 24)
+        for icon in DS.Icon.categoryChoices { XCTAssertNotEqual(icon.choiceName, "图标", icon.rawValue) }
+        XCTAssertEqual([DS.Icon.catPet, .catKids, .catSport, .catCar, .catClothes, .catTag].map(\.choiceName),
+                       ["脚印", "大人和孩子", "跑步", "汽车", "上衣", "标签"])
     }
 
     func testHomeRowsUseTheLedgerCategoryIcon() {

@@ -14,7 +14,6 @@ public enum SettingsHome {
         public var cloudAIAvailable: Bool
         public var memoryCount: Int
         public var wishCount: Int
-        public var noticeCount: Int
         /// 「面容 ID 解锁」, 「触控 ID 解锁」 or 「密码解锁」, from the device.
         public var lockName: String
         /// The build can sync through iCloud at all; the switch itself is read live by the page.
@@ -28,13 +27,13 @@ public enum SettingsHome {
 
         public init(cycleDay: Int, savingTarget: Int64, floorAmount: Int64?, monthlyFixed: Int64, expenseCategoryCount: Int,
                     activeAccountCount: Int, quickCaptureRecent: Int, cloudAIAvailable: Bool, memoryCount: Int, wishCount: Int,
-                    noticeCount: Int, lockName: String, iCloudAvailable: Bool, appearance: String,
+                    lockName: String, iCloudAvailable: Bool, appearance: String,
                     lastBackupAt: Date?, lastImportAt: Date?, storageSize: String?, hideAmounts: Bool) {
             self.cycleDay = cycleDay; self.savingTarget = savingTarget; self.floorAmount = floorAmount
             self.monthlyFixed = monthlyFixed; self.expenseCategoryCount = expenseCategoryCount
             self.activeAccountCount = activeAccountCount; self.quickCaptureRecent = quickCaptureRecent
             self.cloudAIAvailable = cloudAIAvailable; self.memoryCount = memoryCount; self.wishCount = wishCount
-            self.noticeCount = noticeCount; self.lockName = lockName
+            self.lockName = lockName
             self.iCloudAvailable = iCloudAvailable; self.appearance = appearance
             self.lastBackupAt = lastBackupAt; self.lastImportAt = lastImportAt
             self.storageSize = storageSize; self.hideAmounts = hideAmounts
@@ -77,13 +76,12 @@ public enum SettingsHome {
                 SettingsEntry(id: "openIntelligencePrivacy", icon: .ai, title: "余白的 AI", accessory: .link(input.cloudAIAvailable ? "DeepSeek" : "未开", .route(.aiSettings))),
                 SettingsEntry(id: "openMemories", icon: .memory, title: "余白记得的", accessory: .link("\(input.memoryCount.formatted()) 条", .route(.memories))),
                 SettingsEntry(id: "openWishesHub", icon: .heart, title: "心愿与回顾", accessory: .link("\(input.wishCount) 件心愿", .route(.wishesHub))),
-                SettingsEntry(id: "openNoticeSettings", icon: .bell, title: "通知", accessory: .link("\(input.noticeCount) 项", .route(.notices))),
             ]),
             SettingsSection(id: "device", rows: device),
             SettingsSection(id: "data", rows: [
                 SettingsEntry(id: "openBackup", icon: .backup, title: "备份与恢复",
                             accessory: .link(input.lastBackupAt.map(SettingsFormat.monthDay) ?? "未备份", .route(.backup))),
-                SettingsEntry(id: "openImportHistory", icon: .imports, title: "导入记录",
+                SettingsEntry(id: "openImportHistory", icon: .imports, title: "导入账单",
                             accessory: .link(input.lastImportAt.map(SettingsFormat.monthDay) ?? "", .route(.importHistory))),
                 SettingsEntry(id: "settingsExport", icon: .export, title: "导出账单", accessory: .link("CSV", .sheet(.export))),
                 SettingsEntry(id: "openStorage", icon: .storage, title: "存储空间", accessory: .link(input.storageSize ?? "", .route(.storage))),
