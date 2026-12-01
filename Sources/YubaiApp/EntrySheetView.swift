@@ -59,7 +59,9 @@ struct EntrySheetOverlay: View {
                         // Applied outside the sheet's body, so only the controls see it; the drag below stays live.
                         .disabled(dragOwned == true)
                         // Spec-Gestures: alongside the keys and the scroll. The sheet decides by direction first.
-                        .simultaneousGesture(sheetDrag, including: model.drawer == nil ? .all : .subviews)
+                        // Always `.all`: switching the mask when a list closes rebuilds the gesture and swallows
+                        // the next tap. `sheetDrag` already declines while a list is open.
+                        .simultaneousGesture(sheetDrag, including: .all)
                         .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose))
                         .accessibilityHidden(model.categoryPanel || model.drawer?.isPopover == true)
                 }
@@ -70,13 +72,13 @@ struct EntrySheetOverlay: View {
                         .gesture(closeDrag { model.dismissCategoryPanel() })
                         .accessibilityHidden(true)
                         .ignoresSafeArea()
-                        .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                        .transition(AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                     EntryCategoryPanelView(model: model, safeBottom: bottom, maxHeight: maxHeight)
-                        .transition((reduced ? AnyTransition.opacity : .move(edge: .bottom)).animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                        .transition((reduced ? AnyTransition.opacity : .move(edge: .bottom)).passingTouchesWhenLeaving.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                 }
                 if model.managingCategories {
                     EntryCategoryManagerView(model: model, close: { model.managingCategories = false })
-                        .transition((reduced ? AnyTransition.opacity : .move(edge: .trailing)).animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                        .transition((reduced ? AnyTransition.opacity : .move(edge: .trailing)).passingTouchesWhenLeaving.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                         .zIndex(1)
                 }
             }
@@ -85,7 +87,8 @@ struct EntrySheetOverlay: View {
                     popover(drawer, anchor: anchor, pills: frames.hit, drawn: frames.drawn)
                         // Reduce Motion: switching lists replaces the content with a fade; position and width land at once.
                         .id(reduced ? drawer : nil)
-                        .transition(.opacity.animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
+                        // The whole-screen catcher stops taking taps as the list starts to fade (产品审计 4).
+                        .transition(AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)
@@ -101,6 +104,8 @@ struct EntrySheetOverlay: View {
             dragOwned = nil
             motion.settleIfDragging(reduced: reduced)
         }
+        .onAppear { model.leaving = false }
+        .onChange(of: motion.closing) { _, closing in model.leaving = closing }
         .onChange(of: model.drawer == .calendar) { wasOpen, isOpen in
             if wasOpen && !isOpen { calendarFocus = .timePill }
         }

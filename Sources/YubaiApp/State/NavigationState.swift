@@ -45,7 +45,10 @@ import YubaiCore
     var oftenMenu = HomeFixture.current?.isOften == true
     /// The bill whose long-press menu is open.
     var billMenu: BillMenuRequest?
-    var billCardID: UUID?
+    /// Opening bumps `billCardOpening`, even for the card already showing, so a card tapped again while it
+    /// fades opens afresh and the fading one's late close cannot dismiss it.
+    var billCardID: UUID? { didSet { if billCardID != nil { billCardOpening &+= 1 } } }
+    private(set) var billCardOpening = 0
     /// The last home deletion’s 撤销 bar. Clears at its deadline or when the app enters the background.
     var billUndo: BillUndoNotice?
     @ObservationIgnored var billUndoExpiry: Task<Void, Never>?

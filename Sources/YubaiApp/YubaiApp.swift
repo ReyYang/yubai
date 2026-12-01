@@ -173,15 +173,16 @@ private struct UnlockClearsWarning: ViewModifier {
     }
 }
 
-/// Hides the pages from VoiceOver and touch while an overlay is up. Its own view, so opening the
+/// Hides the pages from VoiceOver while an overlay is up. Its own view, so opening the
 /// long-press menu or a sheet re-renders this modifier, not `RootView.body`.
+/// Touch is left to each overlay's own scrim, which lets go as soon as the overlay starts closing:
+/// blocking the pages here too held them until the close animation had ended (产品审计 4).
 private struct RootCoveredByOverlay: ViewModifier {
     @Environment(AppStore.self) private var store
 
     func body(content: Content) -> some View {
         content
             .accessibilityHidden((store.entry.entrySheet != nil || store.navigation.billCardID != nil || store.navigation.billMenu != nil || store.showsOverviewOverlay || store.ask.request != nil) && !store.ledger.locked)
-            .allowsHitTesting((store.entry.entrySheet == nil && store.navigation.billCardID == nil && !store.showsOverviewOverlay) || store.ledger.locked)
     }
 }
 
@@ -227,7 +228,7 @@ struct RootView: View {
                 if store.ledger.loadingLedger { LedgerLoadingPlaceholder() }
                 else if store.ledger.locked { lockedView }
                 else if let failure = store.ledger.loadFailure { recoveryView(failure) }
-                else if store.ledger.needsOnboarding { OnboardView().transition(.opacity) }
+                else if store.ledger.needsOnboarding { OnboardView().transition(AnyTransition.opacity.passingTouchesWhenLeaving) }
                 else { mainContentWithInboxLifecycle }
             }
             .modifier(RootCoveredByOverlay())
@@ -278,7 +279,7 @@ struct RootView: View {
                     #else
                     .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
                     #endif
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
+                    .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
                 Toast(text: HomeButler.privacyText(toast, hidden: store.ledger.preferences.hideAmounts), onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } }, deadline: store.navigation.toastDeadline)
                     .id(store.navigation.toastRevision)
@@ -288,7 +289,7 @@ struct RootView: View {
                     #else
                     .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
                     #endif
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
+                    .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             }
         }
         #if DEBUG && targetEnvironment(simulator)
@@ -358,7 +359,8 @@ struct RootView: View {
         .overlay {
             if !store.ledger.locked, let id = store.navigation.billCardID,
                let entry = store.ledger.current.entries.first(where: { $0.id == id }) {
-                BillFloatingCardOverlay(entry: entry, onClose: { store.navigation.billCardID = nil }).id(id)
+                let opening = store.navigation.billCardOpening
+                BillFloatingCardOverlay(entry: entry, onClose: { if store.navigation.billCardOpening == opening { store.navigation.billCardID = nil } }).id(opening)
             }
         }
         .overlay {
@@ -375,10 +377,12 @@ struct RootView: View {
         .overlay {
             if !store.ledger.locked {
                 if let selection = store.overview.reviewPeriodSheet {
+                    let opening = store.overview.reviewPeriodOpening
                     ReviewPeriodSheetOverlay(ledger: store.ledger.current, now: store.ledger.financialNow,
                                              selection: selection, rememberedRange: store.overview.customRange,
                                              settled: store.overviewFixture == .period, apply: store.overview.applyPeriod,
-                                             close: { store.overview.reviewPeriodSheet = nil })
+                                             close: { if store.overview.reviewPeriodOpening == opening { store.overview.reviewPeriodSheet = nil } })
+                        .id(opening)
                 } else if let target = store.overview.accountValuationTarget,
                           let account = store.accountBeingValued {
                     AccountValuationSheetOverlay(target: target, account: account, book: store.ledger.balance(account),
