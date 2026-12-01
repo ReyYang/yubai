@@ -241,7 +241,6 @@ python3 -m unittest discover -s scripts/tests
 |---|---|---|
 | 大字号与朗读 | 规格写首页头部 AX1 起还能花与每天上下堆叠、主数字上限 1.35 倍；还没做 | 跟着还能花头部重做一起实现。 |
 | 旧一代样式 | 模块里还留着 `YubaiColor`、`YubaiFont` 和纸面、竹影等旧表面 | 新代码只用 `DS.*`；旧层的映射见 [docs/design-tokens.md](docs/design-tokens.md)。 |
-| 界面审计 | `scripts/ui_consistency.py` 在 main 上报一处：`QuickCaptureSettingsView.swift` 用了裸输入框，连带 `scripts/tests` 有一项不过 | 换成设计系统的输入行。 |
 | 2026-11-30 owner 定的四条（超预算琥珀、提示条退后台即收已在 #135 做完） | 收入绿字：SwiftUI 的账单行和详情已经是 `accent-ink`（首页连存入也是绿字），`design-tokens.json` 的 `accent-ink` 用途、网页设计系统和画布还没写。主数字算式的简化：设计和实现都还没开始 | 先改设计系统和画布，owner 确认后按稿改代码；存入是否算绿字一并确认。 |
 
 ## 十四、同类产品对照
