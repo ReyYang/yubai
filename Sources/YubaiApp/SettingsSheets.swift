@@ -953,7 +953,7 @@ struct AccountAddSheet: View {
         .onChange(of: name) { _, _ in if problem?.field == .name { problem = nil } }
         .onChange(of: keypad) { _, _ in if problem?.field == .balance { problem = nil } }
         .onChange(of: nameFocused) { _, focused in
-            guard !focused, !onboarding, problem == nil, let found = AccountFormCheck.nameProblem(name, in: store.ledger.current) else { return }
+            guard !focused, problem == nil, let found = nameProblem(name) else { return }
             mark(found)
         }
     }
@@ -961,6 +961,12 @@ struct AccountAddSheet: View {
     private func press(_ key: String) {
         if replace { keypad.reset(); replace = false }
         keypad.press(key)
+    }
+
+    /// 首次打开 checks against the other cards (picked or not; this card's own when editing it), the rest against the ledger.
+    private func nameProblem(_ name: String) -> AccountFormCheck.Problem? {
+        onboarding ? AccountFormCheck.nameProblem(name, among: store.navigation.onboarding.names(except: store.navigation.onboarding.editing))
+                   : AccountFormCheck.nameProblem(name, in: store.ledger.current)
     }
 
     /// Marks the topmost problem row: border, reason, one shake, VoiceOver lands on it.
@@ -974,7 +980,7 @@ struct AccountAddSheet: View {
     private func save(_ close: @escaping () -> Void) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines), amount = keypad.amount ?? 0
         guard !clean.isEmpty else { return }
-        if !onboarding, let found = AccountFormCheck.firstProblem(name: clean, balance: amount, in: store.ledger.current) { mark(found); return }
+        if let found = nameProblem(clean) ?? AccountFormCheck.balanceProblem(amount) { mark(found); return }
         if onboarding {
             store.navigation.onboarding.upsert(OnboardingAccount(type: type, name: clean, amount: amount, selected: true))
             close(); return

@@ -43,6 +43,11 @@ struct OnboardingAccount: Identifiable, Equatable {
         editing = nil
     }
 
+    /// Every other card's name, picked or not: picking one later must not collide (产品问题 · 批次 B3).
+    func names(except id: UUID?) -> [String] {
+        accounts.filter { $0.id != id }.map(\.name)
+    }
+
     var liquidCash: Int64 {
         accounts.filter { $0.selected && $0.type.kind != .credit && $0.type.kind != .investment }.reduce(0) { $0 + ($1.amount ?? 0) }
     }
@@ -453,9 +458,8 @@ struct OnboardBalanceSheet: View {
     private func save(_ close: @escaping () -> Void) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let index = store.navigation.onboarding.accounts.firstIndex(where: { $0.id == accountID }) else { return }
-        // The other picked accounts are created together with this one: a name they use cannot be saved (B3 行内标注).
-        let others = store.navigation.onboarding.accounts.filter { $0.selected && $0.id != accountID }.map(\.name)
-        if let found = AccountFormCheck.nameProblem(clean, among: others) {
+        // Any other card may be picked and created with this one: a name it uses cannot be saved (B3 行内标注).
+        if let found = AccountFormCheck.nameProblem(clean, among: store.navigation.onboarding.names(except: accountID)) {
             problem = found.message; pulse &+= 1; nameA11yFocus = true
             #if os(iOS)
             AccessibilityNotification.Announcement("名称，" + found.message).post()

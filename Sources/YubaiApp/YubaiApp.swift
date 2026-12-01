@@ -319,9 +319,10 @@ struct RootView: View {
                 Task { await store.configureSync(); store.runCycleMaintenance() }
             }
             if newValue == .background && store.ledger.preferences.lockEnabled {
-                // The lock only covers the screen: an open 记一笔 and its draft wait underneath. A sheet
-                // that already saved was only animating away, so it goes now instead of coming back unsavable.
-                if store.entry.entrySheet?.didSave == true { store.entry.entrySheet = nil }
+                // The lock only covers the screen: an open 记一笔 and its draft wait underneath. A sheet that
+                // already saved or was already leaving was only animating away, so it goes now: after unlock it
+                // would come back unsavable, or reopen what the person had just closed. A cancelled draft is retained.
+                if let sheet = store.entry.entrySheet, sheet.didSave || sheet.leaving { store.entry.entrySheet = nil }
                 store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.navigation.warning = nil; store.ledger.locked = true
                 backgroundedAt = .now
             }
