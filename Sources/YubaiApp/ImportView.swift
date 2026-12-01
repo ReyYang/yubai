@@ -168,7 +168,7 @@ struct ImportView: View {
             }
         }
         .onChange(of: store.ledger.accounts.count) { _, _ in
-            if accountID == nil { accountID = store.ledger.accounts.last(where: { !$0.archived })?.id; refreshPreview() }
+            if accountID == nil { accountID = store.ledger.current.visibleAccounts.last(where: { !$0.archived })?.id; refreshPreview() }
         }
         .onChange(of: accountID) { _, _ in refreshPreview() }
         .onChange(of: accountMappings) { _, _ in refreshPreview() }
@@ -185,8 +185,8 @@ struct ImportView: View {
                 return
             }
             appeared = true
-            accountID = store.ledger.accounts.first { !$0.archived && ($0.kind == .cash || $0.kind == .bank) }?.id
-                ?? store.ledger.accounts.first { !$0.archived }?.id
+            accountID = store.ledger.current.visibleAccounts.first { !$0.archived && ($0.kind == .cash || $0.kind == .bank) }?.id
+                ?? store.ledger.current.visibleAccounts.first { !$0.archived }?.id
             #if DEBUG && targetEnvironment(simulator)
             if preview == nil && result == nil && data == nil, let url = UITestSupport.statementURL { store.navigation.importedURL = url }
             #endif
@@ -380,7 +380,7 @@ struct ImportView: View {
     private var accountPicker: some View {
         Picker("没写账户的记到", selection: $accountID) {
             Text("请选择账户").tag(UUID?.none)
-            ForEach(store.ledger.accounts.filter { !$0.archived }) { Text($0.name).tag(Optional($0.id)) }
+            ForEach(store.ledger.current.visibleAccounts.filter { !$0.archived }) { Text($0.name).tag(Optional($0.id)) }
         }.accessibilityIdentifier("importDefaultAccount")
     }
     private var screenshotOriginal: some View {
@@ -434,7 +434,7 @@ struct ImportView: View {
                         EntryFormRow(title: method) {
                             Picker(method, selection: Binding<UUID?>(get: { accountMappings[method] }, set: { accountMappings[method] = $0 })) {
                                 Text("请选择对应账户").tag(UUID?.none)
-                                ForEach(store.ledger.accounts.filter { !$0.archived }) { Text($0.name).tag(Optional($0.id)) }
+                                ForEach(store.ledger.current.visibleAccounts.filter { !$0.archived }) { Text($0.name).tag(Optional($0.id)) }
                             }.pickerStyle(.menu).labelsHidden().accessibilityIdentifier("mapping_" + method)
                         }
                     }

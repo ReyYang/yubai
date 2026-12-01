@@ -28,7 +28,7 @@ struct LedgerDerivedSnapshot: Sendable {
         }
         expires = expiry
         funds = Finance.funds(ledger, now: now)
-        entries = ledger.entries.sorted { $0.date > $1.date }
+        entries = EntryOrder.newestFirst(ledger.entries)
         entriesByID = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
         fixedMonth = FixedFlows.month(containing: now, in: ledger, asOf: now)
         formula = Finance.formula(ledger, now: now)

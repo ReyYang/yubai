@@ -77,6 +77,7 @@ enum HomeFixture: Equatable {
         var ledger = Ledger()
         ledger.accounts = [bank, credit, wallet, wechat, fund]
         ledger.preferences.onboardingComplete = true
+        ledger.preferences.hideAmounts = ProcessInfo.processInfo.environment["YUBAI_GALLERY_HIDE_AMOUNTS"] == "1"
         ledger.cycleAnchor = .payday
         ledger.updatedAt = now
         ledger.categories = ["吃饭", "购物", "交通", "买菜", "娱乐", "咖啡", "居住", "日用", "其他",

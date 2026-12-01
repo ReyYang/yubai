@@ -89,7 +89,7 @@ public enum Wishlist {
     }
     public static func candidates(for wish: WishItem, in ledger: Ledger, now: Date) -> [Entry] {
         let used = Set(ledger.wishlist.filter { $0.id != wish.id }.compactMap(\.boughtEntryID))
-        return ledger.activeEntries.filter { !used.contains($0.id) && matches(wish, entry: $0, now: now) }.sorted { $0.date > $1.date }
+        return EntryOrder.newestFirst(ledger.activeEntries.filter { !used.contains($0.id) && matches(wish, entry: $0, now: now) })
     }
     public static func markBought(_ wishID: UUID, entryID: UUID, in ledger: inout Ledger) throws {
         guard let i = ledger.wishlist.firstIndex(where: { $0.id == wishID && $0.status == .thinking }),

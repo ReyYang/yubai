@@ -48,6 +48,8 @@ extension AppStore {
         openEntrySheet()
     }
     func requestCaptureSheet(_ next: AppSheet) {
+        // A deep link or shortcut opening a sheet ends picking bills.
+        selection.end()
         if ledger.loadingLedger || ledger.locked { navigation.pendingQuickSheet = next }
         else {
             if ledger.accounts.isEmpty || !ledger.preferences.onboardingComplete { _ = update("开始记账", recordUndo: false, entryMotion: false, showToast: false) { FirstUse.prepareForEntry(&$0, now: Dates.now) } }

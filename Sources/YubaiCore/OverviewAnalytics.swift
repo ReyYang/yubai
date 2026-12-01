@@ -233,7 +233,7 @@ public enum OverviewAnalytics {
     }
 
     public static func assets(in ledger: Ledger, now: Date) -> OverviewAssetsSnapshot {
-        let balances = ledger.accounts.filter { !$0.archived }.map {
+        let balances = ledger.visibleAccounts.filter { !$0.archived }.map {
             OverviewAssetsSnapshot.Balance(account: $0, amount: Finance.balance($0, in: ledger, at: now))
         }
         return OverviewAssetsSnapshot(accounts: balances.filter { $0.account.kind != .investment },
@@ -276,7 +276,10 @@ public enum OverviewAnalytics {
                                      highlightIndex: highlight.map { dayCount(from: start, to: $0) },
                                      highlightLabel: highlight.flatMap { date in title.map { monthDay(date) + " " + $0 } },
                                      startLabel: monthDay(start), endLabel: "今天",
-                                     recentEntries: postings.reversed().filter { $0.date <= now }.map(\.entry))
+                                     recentEntries: postings.filter { $0.date <= now }
+                                         // The list order, read at the day each bill reaches this account.
+                                         .map { (EntryOrder.Key(day: Dates.day($0.date), recorded: $0.entry.recordedAt ?? $0.date, date: $0.date, id: $0.entry.id), $0.entry) }
+                                         .sorted { $0.0 > $1.0 }.map(\.1))
     }
 
     public static func changePercent(_ amount: Int64, previous: Int64) -> Double? {
@@ -441,9 +444,7 @@ public enum OverviewAnalytics {
     }
 
     private static func sortedEntries(_ entries: [Entry]) -> [Entry] {
-        entries.sorted {
-            ($0.date, $0.recordedAt ?? $0.date, $0.id.uuidString) > ($1.date, $1.recordedAt ?? $1.date, $1.id.uuidString)
-        }
+        EntryOrder.newestFirst(entries)
     }
 
     private static func contains(_ interval: DateInterval, _ date: Date) -> Bool {

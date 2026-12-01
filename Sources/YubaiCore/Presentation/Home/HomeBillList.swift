@@ -23,7 +23,7 @@ public struct HomeBillFilter: Equatable, Sendable {
     }
 }
 
-/// 首页's bills by day, newest first, with each day's net and where its rows start (for the entrance stagger).
+/// 首页's bills by day in `EntryOrder`, with each day's net and where its rows start (for the entrance stagger).
 public struct HomeBillList: Equatable, Sendable {
     public struct Day: Identifiable, Equatable, Sendable {
         public var id: Date { day }
@@ -45,15 +45,6 @@ public struct HomeBillList: Equatable, Sendable {
         }
     }
 
-    /// Newest first; bills on the same date by when they were recorded, then by id so the order never flickers.
-    public static func newestFirst(_ a: Entry, _ b: Entry) -> Bool {
-        // Same order as comparing (date, recorded, id) tuples; the id string is only built on a full tie.
-        if a.date != b.date { return a.date > b.date }
-        let recordedA = a.recordedAt ?? a.date, recordedB = b.recordedAt ?? b.date
-        if recordedA != recordedB { return recordedA > recordedB }
-        return a.id.uuidString > b.id.uuidString
-    }
-
     /// Bills dated up to `now`, not deleted, passing `filter` and `include` (a demo ledger's hidden sample rows).
     public init(ledger: Ledger, now: Date, filter: HomeBillFilter?, include: (Entry) -> Bool = { _ in true }) {
         let lookup = if filter?.category != nil || filter?.categories != nil {
@@ -61,12 +52,13 @@ public struct HomeBillList: Equatable, Sendable {
         } else {
             nil as [UUID: Entry]?
         }
-        let rows = ledger.activeEntries.filter { entry in
+        let kept = ledger.activeEntries.filter { entry in
             guard entry.date <= now, include(entry) else { return false }
             guard let filter else { return true }
             return filter.matches(entry) { ledger.normalizedCategory(for: entry, entriesByID: lookup).category }
-        }.sorted(by: Self.newestFirst)
-        // Rows are already newest first, so a day is a run of rows; the calendar is asked once per day, not per row.
+        }
+        let rows = EntryOrder.newestFirst(kept)
+        // Rows are sorted day-first, so a day is a run of rows; grouping asks the calendar once per day.
         var result: [Day] = []
         var offset = 0, start = 0
         var day = Date.distantFuture, dayEnd = Date.distantFuture
@@ -102,9 +94,12 @@ public struct HomeBillList: Equatable, Sendable {
 public extension Ledger {
     /// Bills marked 待报销 / 待 AA whose refunds so far (dated up to `now`) still fall short of what is owed back.
     func billsAwaitingRecovery(now: Date) -> Set<UUID> {
-        let recovered = Dictionary(grouping: activeEntries.filter { $0.nature == .refund && $0.date <= now }, by: \.relatedEntryID)
+        billsAwaitingRecovery(receipts: EntryRecovery.receiptsByBill(in: self, now: now))
+    }
+
+    internal func billsAwaitingRecovery(receipts: [UUID: [Entry]]) -> Set<UUID> {
         return Set(activeEntries.filter {
-            $0.pendingRecovery != nil && EntryRecovery.pendingAmount(for: $0) > (recovered[$0.id] ?? []).reduce(0) { $0 + $1.amount }
+            $0.pendingRecovery != nil && EntryRecovery.pendingAmount(for: $0) > (receipts[$0.id] ?? []).reduce(0) { $0 + $1.amount }
         }.map(\.id))
     }
 

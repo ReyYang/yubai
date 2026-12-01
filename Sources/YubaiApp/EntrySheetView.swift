@@ -83,7 +83,7 @@ struct EntrySheetOverlay: View {
                 }
             }
             .overlayPreferenceValue(EntryPillAnchors.self) { frames in
-                if let drawer = model.drawer, drawer.isPopover, let anchor = frames.drawn[drawer] {
+                if let drawer = model.drawer, drawer.isPopover, let anchor = frames.drawn[drawer.anchor] {
                     popover(drawer, anchor: anchor, pills: frames.hit, drawn: frames.drawn)
                         // Reduce Motion: switching lists replaces the content with a fade; position and width land at once.
                         .id(reduced ? drawer : nil)
@@ -223,6 +223,7 @@ struct EntrySheetOverlay: View {
         switch drawer {
         case .calendar: EntrySpec.calendarWidth
         case .more: DS.Size.menuW
+        case .lend: EntrySpec.lendListWidth
         default: EntrySpec.accountListWidth
         }
     }
@@ -238,6 +239,8 @@ struct EntrySheetOverlay: View {
             EntryAccountList(model: model, destination: drawer == .destination, firstFocus: $listFocus)
         case .more:
             EntryMoreList(model: model, firstFocus: $listFocus)
+        case .lend:
+            EntryLendList(model: model, firstFocus: $listFocus)
         default:
             EmptyView()
         }
@@ -364,6 +367,7 @@ struct EntrySheetView: View {
         .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.drawer == .purpose)
         .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.drawer == .split)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.exception == .split)
+        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.lendTo == nil)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.expression.isExpression)
     }
 
@@ -379,6 +383,10 @@ struct EntrySheetView: View {
                 .padding(.horizontal, DS.Space.s20)
             EntryEffectLineView(model: model)
                 .padding(.horizontal, DS.Space.s20)
+            if model.editingID != nil {
+                EntryBalanceLineView(model: model)
+                    .padding(.horizontal, DS.Space.s20)
+            }
             if model.draft.exception == .split {
                 EntryAACardView(model: model)
                     .padding(.horizontal, DS.Space.s20)
@@ -411,9 +419,13 @@ struct EntrySheetView: View {
                 .padding(.top, EntrySpec.routeTop)
                 .padding(.horizontal, DS.Space.s20)
         } else {
+            // Canvas Q-Lend: a lend takes no category; the row keeps its place so nothing below jumps.
             EntryCategoryRowView(model: model)
                 .padding(.top, EntrySpec.categoryTop)
                 .padding(.horizontal, EntrySpec.categoryInset)
+                .opacity(model.draft.lendTo == nil ? 1 : 0)
+                .allowsHitTesting(model.draft.lendTo == nil)
+                .accessibilityHidden(model.draft.lendTo != nil)
         }
     }
 }
@@ -748,6 +760,8 @@ struct EntryPill: View {
     var suffix: String? = nil
     var selected = false
     var chevron = false
+    /// Canvas Q-Day: a day other than today reads in accent-soft, so a backdated bill shows it.
+    var accent = false
     var label: String? = nil
     var anchor: EntryDrawer? = nil
     let hint: String
@@ -760,7 +774,8 @@ struct EntryPill: View {
                 if let title {
                     (Text(title) + Text(suffix ?? "").foregroundStyle(DS.Color.ink3))
                         .dsText(DS.Font.tPill).monospacedDigit()
-                        .foregroundStyle(DS.Color.ink2)
+                        .fontWeight(accent ? .semibold : nil)
+                        .foregroundStyle(accent ? DS.Color.ink : DS.Color.ink2)
                         .lineLimit(1)
                         .minimumScaleFactor(EntrySpec.amountMinimumScale)
                 }
@@ -768,7 +783,7 @@ struct EntryPill: View {
             }
             .padding(.horizontal, title == nil ? .zero : EntrySpec.pillInset)
             .frame(minWidth: title == nil ? EntrySpec.moreWidth : nil, minHeight: DS.Size.pillH)
-            .dsPill(selected ? DS.Color.selected : DS.Color.surface)
+            .dsPill(selected ? DS.Color.selected : accent ? DS.Color.accentSoft : DS.Color.surface)
             .modifier(EntryOptionalAnchor(drawer: anchor))
             .padding(.vertical, EntrySpec.pillHitInset)
             .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin)
@@ -839,7 +854,8 @@ private struct EntryPillsRowView: View {
                     .accessibilityIdentifier("entryAccountPill")
             }
             EntryPill(title: model.dayLabel, icon: .time, suffix: model.draft.repeatMonthly ? " · 每月" : nil,
-                      selected: model.drawer == .calendar, chevron: true, anchor: .calendar,
+                      selected: model.drawer == .calendar, chevron: true,
+                      accent: Dates.day(model.draft.date) != Dates.day(model.now), anchor: .calendar,
                       hint: model.drawer == .calendar ? "收起日历" : "选择日期和重复选项") { model.toggleDrawer(.calendar) }
                 .focused(calendarFocus, equals: .timePill)
                 .accessibilityFocused(pillFocus, equals: .calendar)
@@ -860,6 +876,7 @@ private struct EntryPillsRowView: View {
     }
 
     private var flagTitle: String? {
+        if model.draft.type == .expense, let person = model.draft.lendTo { return "借给" + person }
         if model.draft.type == .expense { return model.draft.exception?.title }
         if model.draft.type == .income && model.draft.incomeNextCycle { return EntryMoreList.nextCycle }
         return nil
@@ -935,11 +952,14 @@ private struct EntryMoreList: View {
             }]
         }
         let icons: [EntryException: DS.Icon] = [.reserve: .saveFirst, .reimbursement: .reimburse, .split: .split]
-        return EntryException.allCases.map { exception in
+        let flags = EntryException.allCases.map { exception in
             Option(id: exception.title, icon: icons[exception] ?? .more, selected: model.draft.exception == exception) {
                 model.choose(exception)
             }
         }
+        // Canvas Q-Lend: 借出 asks 借给谁 next; only a new bill can be a lend.
+        guard model.editingID == nil else { return flags }
+        return flags + [Option(id: "借出", icon: .acctReceivable, selected: model.draft.lendTo != nil) { model.drawer = .lend }]
     }
 
     var body: some View {
@@ -974,6 +994,58 @@ private struct EntryMoreList: View {
         .dsShadow(DS.Shadow.float)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("更多选项")
+    }
+}
+
+/// Canvas Q-Lend 借给谁: people lent to before with what they still owe, then a line for a new name.
+private struct EntryLendList: View {
+    @Bindable var model: EntrySheetViewModel
+    let firstFocus: AccessibilityFocusState<Bool>.Binding
+    @State private var name = ""
+
+    var body: some View {
+        let people = model.borrowers
+        VStack(spacing: .zero) {
+            Text("借给谁").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink3)
+                .padding(.horizontal, DS.Space.s16)
+                .frame(maxWidth: .infinity, minHeight: EntrySpec.lendHeader, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+                .dsAccessibilityFocus(firstFocus)
+            ForEach(people, id: \.name) { person in
+                Button { model.lend(to: person.name) } label: {
+                    HStack(spacing: DS.Space.s12) {
+                        Text(person.name).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink).lineLimit(1).dsFillWidth()
+                        if person.owed > 0 {
+                            Text(model.hidesAmounts ? "欠 ••••" : "欠 " + Money.text(person.owed, currency: false))
+                                .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3).fixedSize()
+                        }
+                    }
+                    .padding(.horizontal, DS.Space.s16)
+                    .frame(minHeight: EntrySpec.listRow)
+                    .overlay(alignment: .bottom) {
+                        DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
+                .accessibilityAddTraits(model.draft.lendTo == person.name ? .isSelected : [])
+                .accessibilityIdentifier("entryLend_" + person.name)
+            }
+            HStack(spacing: DS.Space.s8) {
+                DS.Icon.add.view(size: EntrySpec.checkIcon, color: DS.Color.accentInk)
+                // Never lent to anyone: only this line, ready to type.
+                DSInlineTextField(title: "新的人", text: $name, autoFocus: people.isEmpty, embedded: true,
+                                  font: DS.Font.tLabel) { model.lend(to: name) }
+                    .submitLabel(.done)
+                    .accessibilityIdentifier("entryLendNew")
+            }
+            .padding(.horizontal, DS.Space.s16)
+            .frame(minHeight: EntrySpec.listRow)
+        }
+        .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+        .dsShadow(DS.Shadow.float)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("借给谁")
     }
 }
 
@@ -1022,13 +1094,105 @@ private struct EntryEffectLineView: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: EntrySpec.effectHeight)
                     .transition(.opacity)
+            } else if let lend = model.lendEffect {
+                Text(lend.text(hidesAmounts: model.hidesAmounts))
+                    .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                    .lineLimit(1).minimumScaleFactor(EntrySpec.amountMinimumScale)
+                    .frame(maxWidth: .infinity, minHeight: EntrySpec.effectHeight)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("entryLendEffect")
             } else if let effect = model.effect {
                 DSEffectLine(effect: effect, hidesAmount: model.hidesAmounts)
                     .frame(minHeight: EntrySpec.effectHeight)
                     .transition(.opacity)
             }
         }
-        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity), value: model.effect != nil || model.depositedThisCycle != nil)
+        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity),
+                   value: model.effect != nil || model.depositedThisCycle != nil || model.lendEffect != nil)
+    }
+}
+
+/// B-Edit 记完余额: under the effect line, only while editing a saved bill. Reads `balanceAfter` alone,
+/// so typing an amount redraws this row and nothing else.
+private struct EntryBalanceLineView: View {
+    let model: EntrySheetViewModel
+
+    var body: some View {
+        let _ = EntryRenderDiagnostics.hit(.balanceLine)
+        BalanceAfterLine(lines: model.balanceAfter, hidden: model.hidesAmounts)
+    }
+}
+
+/// 记完余额 3,240.00 · 记完欠 1,280.00 · 记完 招商储蓄卡 2,240.00 · 余额宝 13,000.00, in the 副作用行 look
+/// (tSub, ink3, tabular digits, 30 high, centred). Numbers roll as the draft changes; another account
+/// crossfades the whole row. From AX1 a transfer takes one row per account.
+struct BalanceAfterLine: View {
+    let lines: [BalanceAfterEntry.Line]
+    let hidden: Bool
+    @Environment(\.dsReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if !lines.isEmpty {
+                rows
+                    .id(lines.map(\.accountID))
+                    .transition(.opacity.animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)))
+            }
+        }
+        .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
+        .frame(maxWidth: .infinity)
+        .animation(DSMotion.animation(.number, reduceMotion: reduced), value: lines.map(\.balance))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityIdentifier("entryBalanceAfter")
+    }
+
+    /// One Text per row: the words stay put, only changed digits roll, and at large sizes a row wraps
+    /// as one sentence. From AX1 a transfer gives each account its own row.
+    @ViewBuilder private var rows: some View {
+        if lines.count == 1, let line = lines.first {
+            row((line.owes && !hidden ? "记完欠 " : "记完余额 ") + text(line), value: line.balance)
+        } else if typeSize.isAccessibilitySize {
+            perAccount
+        } else {
+            // A transfer stays on one line while both balances fit; otherwise each account gets its own row,
+            // so the second balance is never cut off.
+            ViewThatFits(in: .horizontal) {
+                row("记完 " + lines.map { $0.accountName + " " + text($0) }.joined(separator: " · "),
+                    value: lines.first?.balance ?? 0)
+                perAccount
+            }
+        }
+    }
+
+    private var perAccount: some View {
+        VStack(spacing: .zero) {
+            ForEach(lines, id: \.accountID) { line in
+                row("记完 " + line.accountName + " " + text(line), value: line.balance)
+            }
+        }
+    }
+
+    private func row(_ words: String, value: Int64) -> some View {
+        Text(words)
+            .contentTransition(hidden ? .identity : .numericText(value: Double(value)))
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1).truncationMode(.tail)
+            .multilineTextAlignment(.center)
+            .frame(minHeight: EntrySpec.effectHeight)
+    }
+
+    /// A single owing card reads 记完欠 + what is owed; beside another account (还款) it keeps its sign.
+    private func text(_ line: BalanceAfterEntry.Line) -> String {
+        if hidden { return HomeDisplay.money(line.balance, hidden: true) }
+        if line.owes && lines.count == 1 { return Money.text(-line.balance, currency: false) }
+        return (line.balance < 0 ? "−" : "") + Money.text(abs(line.balance), currency: false)
+    }
+
+    private var spoken: String {
+        if hidden { return "记完余额，金额已隐藏" }
+        if lines.count == 1, let line = lines.first { return (line.owes ? "记完欠 " : "记完余额 ") + text(line) + " 元" }
+        return "记完 " + lines.map { $0.accountName + " " + text($0) + " 元" }.joined(separator: "，")
     }
 }
 

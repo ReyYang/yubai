@@ -7,6 +7,8 @@ public struct DSInlineTextField: View {
     public var autoFocus = true
     public var secure = false
     public var embedded = false
+    /// The embedded field's type; a pill by default, the big amount where a sheet asks for one sum.
+    public var font = DS.Font.tPill
     var previewCaretSize: CGSize?
     /// A quiet glyph before the text, e.g. 用途's pen.
     public var icon: DS.Icon? = nil
@@ -16,11 +18,11 @@ public struct DSInlineTextField: View {
     public var body: some View {
         Group {
             if embedded {
-                field.dsText(DS.Font.tPill)
+                field.dsText(font)
                     .overlay(alignment: .leading) {
                         if let previewCaretSize, !focused, !text.isEmpty {
                             HStack(spacing: DS.Space.s4) {
-                                Text(text).dsText(DS.Font.tPill).hidden()
+                                Text(text).dsText(font).hidden()
                                 Capsule(style: .continuous).fill(DS.Color.accent)
                                     .frame(width: previewCaretSize.width, height: previewCaretSize.height)
                             }
@@ -67,8 +69,9 @@ public struct DSInlineTextField: View {
             .focused($focused)
             .onSubmit(onSubmit)
     }
-    public init(title: String, text: Binding<String>, decimal: Bool = false, autoFocus: Bool = true, secure: Bool = false, embedded: Bool = false, previewCaretSize: CGSize? = nil, icon: DS.Icon? = nil, onSubmit: @escaping () -> Void = {}) {
+    public init(title: String, text: Binding<String>, decimal: Bool = false, autoFocus: Bool = true, secure: Bool = false, embedded: Bool = false, font: DS.TextStyle = DS.Font.tPill, previewCaretSize: CGSize? = nil, icon: DS.Icon? = nil, onSubmit: @escaping () -> Void = {}) {
         self.title = title
+        self.font = font
         self._text = text
         self.decimal = decimal
         self.autoFocus = autoFocus

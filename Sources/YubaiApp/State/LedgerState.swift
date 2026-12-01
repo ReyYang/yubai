@@ -62,6 +62,8 @@ import YubaiDesignSystem
     // Cache writes during rendering are unobserved; the revisions notify readers when their inputs change.
     @ObservationIgnored var cachedFunds: (value: Funds, at: Date, expires: Date, zone: TimeZone)?
     @ObservationIgnored var cachedEntries: [Entry]?
+    /// `EntryOrder` groups by day in this zone; another zone re-sorts.
+    @ObservationIgnored var cachedEntriesZone: TimeZone?
     struct CategoryLookupKey: Hashable {
         let name: String
         let income: Bool
@@ -92,6 +94,7 @@ import YubaiDesignSystem
     let pendingRecoverySlot = TimedSlot<Set<UUID>>()
     let homeBillListSlot = TimedSlot<HomeBillList>()
     let overviewAssetsSlot = TimedSlot<OverviewAssetsSnapshot>()
+    let pendingRecoveriesSlot = TimedSlot<PendingRecoveries>()
     let homeTasksSlot = TimedSlot<[HomeTask]>()
     let butlerSavedSlot = TimedSlot<Int64>()
     let homeHeroSlot = TimedSlot<HomeHero>()
@@ -183,6 +186,7 @@ import YubaiDesignSystem
             if lastRecordedEntry != last { lastRecordedEntry = last }
             let oldEntries = cachedEntries, oldPurposes = cachedManualPurposes
             cachedEntries = preparedDerived?.entries
+            cachedEntriesZone = preparedDerived?.zone
             cachedEntriesByID = preparedDerived?.entriesByID
             cachedAccountEntries = [:]; cachedManualPurposes = nil
             if let oldEntries, sortedEntriesValue() != oldEntries { entriesRevision &+= 1 }
@@ -209,6 +213,7 @@ import YubaiDesignSystem
         pendingRecoverySlot.clear()
         homeBillListSlot.clear()
         overviewAssetsSlot.clear()
+        pendingRecoveriesSlot.clear()
         cachedFilteredHomeBillList = nil
         cachedOverviewReviews = nil
         let oldFunds = cachedFunds?.value

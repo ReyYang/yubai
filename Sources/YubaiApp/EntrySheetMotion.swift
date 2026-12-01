@@ -215,7 +215,7 @@ struct EntrySheetPositionModifier: ViewModifier {
 
 @MainActor enum EntryRenderDiagnostics {
     enum Part: String, CaseIterable {
-        case sheetBody, amountBlock, caret, categoryRow, subRow, pillsRow, effectLine, keypad, scrim, sheetTransform, categoryPanel
+        case sheetBody, amountBlock, caret, categoryRow, subRow, pillsRow, effectLine, balanceLine, keypad, scrim, sheetTransform, categoryPanel
     }
 
     #if DEBUG
