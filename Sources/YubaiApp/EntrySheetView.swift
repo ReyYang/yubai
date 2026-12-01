@@ -70,13 +70,13 @@ struct EntrySheetOverlay: View {
                         .gesture(closeDrag { model.dismissCategoryPanel() })
                         .accessibilityHidden(true)
                         .ignoresSafeArea()
-                        .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                        .transition(AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                     EntryCategoryPanelView(model: model, safeBottom: bottom, maxHeight: maxHeight)
-                        .transition((reduced ? AnyTransition.opacity : .move(edge: .bottom)).animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                        .transition((reduced ? AnyTransition.opacity : .move(edge: .bottom)).passingTouchesWhenLeaving.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                 }
                 if model.managingCategories {
                     EntryCategoryManagerView(model: model, close: { model.managingCategories = false })
-                        .transition((reduced ? AnyTransition.opacity : .move(edge: .trailing)).animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                        .transition((reduced ? AnyTransition.opacity : .move(edge: .trailing)).passingTouchesWhenLeaving.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                         .zIndex(1)
                 }
             }
@@ -85,7 +85,8 @@ struct EntrySheetOverlay: View {
                     popover(drawer, anchor: anchor, pills: frames.hit, drawn: frames.drawn)
                         // Reduce Motion: switching lists replaces the content with a fade; position and width land at once.
                         .id(reduced ? drawer : nil)
-                        .transition(.opacity.animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
+                        // The whole-screen catcher stops taking taps as the list starts to fade (产品审计 4).
+                        .transition(AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)

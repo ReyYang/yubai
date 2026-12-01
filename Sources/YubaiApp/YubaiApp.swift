@@ -204,7 +204,7 @@ struct RootView: View {
                 if store.ledger.loadingLedger { ProgressView() }
                 else if store.ledger.locked { lockedView }
                 else if let failure = store.ledger.loadFailure { recoveryView(failure) }
-                else if store.ledger.needsOnboarding { OnboardView().transition(.opacity) }
+                else if store.ledger.needsOnboarding { OnboardView().transition(AnyTransition.opacity.passingTouchesWhenLeaving) }
                 else { mainContentWithInboxLifecycle }
             }
             .modifier(RootCoveredByOverlay())
@@ -255,7 +255,7 @@ struct RootView: View {
                     #else
                     .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
                     #endif
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
+                    .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
                 Toast(text: HomeButler.privacyText(toast, hidden: store.ledger.preferences.hideAmounts), onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } })
                     .id(store.navigation.toastRevision)
@@ -265,7 +265,7 @@ struct RootView: View {
                     #else
                     .padding(.bottom, YubaiSize.buttonHeight + YubaiSpace.gapSection)
                     #endif
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
+                    .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
             }
         }
         #if DEBUG && targetEnvironment(simulator)
