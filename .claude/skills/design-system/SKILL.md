@@ -102,8 +102,7 @@ DSButton(_ title: String, kind: DSButton.Kind = .primary, enabled: Bool = true,
          action: @escaping () -> Void) // .primary / .secondary / .text
 DSAlertCard(title: String, detail: String = "", value: String = "", tone: DSAlertCard.Tone = .warning,
             subtitle: String? = nil, onTap: () -> Void = {}) // .warning / .positive
-DSDonut(slices: [DSDonut.Slice], identifierPrefix: String = "overviewCategory_", showsShares: Bool = true,
-        hidesAmounts: Bool = false, onSelect: (String) -> Void = { _ in })
+DSDonut(slices: [DSDonut.Slice], identifierPrefix: String = "overviewCategory_", onSelect: (String) -> Void = { _ in })
 DSSubCalendar(days: [DSSubCalendar.Day], leadingEmptyDays: Int = 0, onSelect: (Int) -> Void = { _ in })
 DSSwitch(title: String, isOn: Binding<Bool>, showsTitle: Bool = true)
 ```

@@ -41,7 +41,6 @@ struct ReceiptCapturePage: View {
     @State private var preparing = false
     @State private var failure: String?
     @State private var photoPicker = false
-    @State private var filePicker = false
     @State private var photo: PhotosPickerItem?
     @State private var camera = false
     @State private var editingCategory: ReceiptCategorySelection?
@@ -65,20 +64,6 @@ struct ReceiptCapturePage: View {
             .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(YubaiSize.sheet792), .large])
             #endif
             .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images)
-            .fileImporter(isPresented: $filePicker, allowedContentTypes: [.image]) { result in
-                Task { @MainActor in
-                    do {
-                        let url = try result.get()
-                        let bytes = try await Task.detached(priority: .userInitiated) {
-                            let access = url.startAccessingSecurityScopedResource()
-                            defer { if access { url.stopAccessingSecurityScopedResource() } }
-                            guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= 50 * 1024 * 1024 else { throw YubaiError.invalid("图片请小于 50 MB。") }
-                            return try Data(contentsOf: url)
-                        }.value
-                        start(bytes)
-                    } catch { if (error as NSError).code != NSUserCancelledError { failure = error.localizedDescription } }
-                }
-            }
             .onChange(of: photo) { _, value in
                 guard let value, allowed else { return }
                 request?.cancel()

@@ -53,7 +53,7 @@ swift test --cache-path /tmp/yubai-swiftpm-cache \
 Mac／iPhone 待执行：
 
 - 首次在 Xcode 26 为 Yubai 与 YubaiWidgets 两个 target 都选同一 Personal Team，确认 Signing & Capabilities 中 App Groups 自动注册并关联 `group.app.yubai.personal`；失败时在 `Config/Local.xcconfig` 设 `YUBAI_APP_GROUP = NO`，重新构建后仅显示按钮。
-- Xcode 26 构建 iOS App＋Widget、macOS App；确认默认 iOS 两 target 均有 App Group entitlement，iCloud 开／关组合正确，Mac 不带 App Group 权限或编译条件且不构建／嵌入 Widget；Core／UI 测试 target 不受影响。
+- Xcode 26 构建 iOS App＋Widget；确认默认两 target 均有 App Group entitlement，iCloud 开／关组合正确；Core／UI 测试 target 不受影响。
 - 冷启动、App 已在前台、App 在后台、系统锁屏和 Face ID 账本锁下，执行单笔／多笔短句；缺金额追问；Siri snippet 的编辑、逐笔撤销和刷新；重启首次解锁前失败不得覆盖原文件。
 - 钱包自动化参数实际类型、通知同意／拒绝、点按／长按编辑与撤销；跨两分钟边界的重复付款、软删除后重触发、卡映射和商户分类编辑。
 - 当前截屏文件、剪贴板、已授权／受限相册、无权限、无可读截图；逐笔勾选、原图附件和导入核对；模糊图返回记一笔后仍能在导入入口找到原图。

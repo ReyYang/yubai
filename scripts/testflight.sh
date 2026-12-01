@@ -63,7 +63,7 @@ task_run="$task_root/build/testflight/$task_build"
 mkdir -p "$task_root/build/testflight"
 # Reserve the minute atomically: never reuse an archive/build number in this checkout.
 if ! mkdir "$task_run"; then
-  task_fail "无法创建 $task_run；若本分钟已运行过，请等下一个 UTC 分钟再试，保留旧归档和日志。两端一起上传请使用 all。"
+  task_fail "无法创建 $task_run；若本分钟已运行过，请等下一个 UTC 分钟再试，保留旧归档和日志。"
 fi
 task_finish() {
   local task_status=$?

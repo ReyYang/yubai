@@ -95,7 +95,7 @@ scripts/testflight.sh       # 默认只上传 iPhone / iPad 构建
 export ASC_KEY_ID='你的KeyID'
 export ASC_ISSUER_ID='你的IssuerUUID'
 export ASC_KEY_PATH='/私有目录/AuthKey_你的KeyID.p8'
-scripts/testflight.sh all
+scripts/testflight.sh ios
 ```
 
 三个变量必须同时设置；脚本将它们传给 archive 和 export 的 `-authenticationKeyPath`、`-authenticationKeyID`、`-authenticationKeyIssuerID`。私钥放在仓库外，不写入 xcconfig 或工程，不提交；`DEVELOPMENT_TEAM` 仍从本机配置读取。恢复 Apple ID 登录方式时，在终端取消这三个变量即可。

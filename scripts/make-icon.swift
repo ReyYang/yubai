@@ -26,9 +26,6 @@ func render(_ size: Int, opaque: Bool = false) throws -> Data {
 var images: [[String: String]] = []
 try render(1024, opaque: true).write(to: iconset.appendingPathComponent("Icon-1024.png"))
 images.append(["filename":"Icon-1024.png", "idiom":"universal", "platform":"ios", "size":"1024x1024"])
-for size in [16, 32, 128, 256, 512] {
-    for scale in [1, 2] { let name = "Icon-mac-\(size)@\(scale)x.png"; try render(size * scale).write(to: iconset.appendingPathComponent(name)); images.append(["filename":name,"idiom":"mac","size":"\(size)x\(size)","scale":"\(scale)x"]) }
-}
 let content: [String: Any] = ["images":images,"info":["author":"xcode","version":1]]
 try JSONSerialization.data(withJSONObject: content, options: .prettyPrinted).write(to: iconset.appendingPathComponent("Contents.json"))
 let assets = iconset.deletingLastPathComponent()

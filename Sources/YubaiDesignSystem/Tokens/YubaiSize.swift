@@ -30,7 +30,7 @@ public enum YubaiSize {
     static let entrySheetTransfer: CGFloat = 704
     public static let sheetCorner: CGFloat = 28
     public static let keypadHeight: CGFloat = 236
-    // Shared page, calendar and desktop geometry.
+    // Shared page and calendar geometry.
     public static let separator: CGFloat = 1
     public static let unknownDot: CGFloat = 6
     static let smallGlyph: CGFloat = 18
@@ -52,8 +52,6 @@ public enum YubaiSize {
     static let calendarWide: CGFloat = 750
     static let contentMedium: CGFloat = 760
     public static let contentMaximum: CGFloat = 1080
-    public static let desktopIdealWidth: CGFloat = 1240
-    public static let desktopIdealHeight: CGFloat = 850
     static let sheet300: CGFloat = 300
     public static let sheet440: CGFloat = 440
     static let sheet480: CGFloat = 480
