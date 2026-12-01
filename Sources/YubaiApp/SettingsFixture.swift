@@ -5,7 +5,7 @@ import YubaiDesignSystem
 /// Canvas data for the settings, account and first-open boards. Debug launch arguments only.
 enum SettingsFixture: Equatable {
     case main, mainEnd, cycle, recurring, categories, ai, aiKey, aiKeySaved, aiKeyDelete, hub
-    case accountAdd, accountEdit, saving, floor, subAdd, subIcon, export
+    case accountAdd, accountEdit, saving, subAdd, subIcon, export
     case quick, quickCards, quickMerchants
     case onboard(Int)
 
@@ -30,7 +30,6 @@ enum SettingsFixture: Equatable {
         case "account-add": return .accountAdd
         case "account-edit": return .accountEdit
         case "saving": return .saving
-        case "floor": return .floor
         case "sub-add": return .subAdd
         case "sub-icon": return .subIcon
         case "quick": return .quick
@@ -110,7 +109,6 @@ enum SettingsFixture: Equatable {
         Finance.enablePaydayConfirmation(&ledger, now: now)
         ledger.savingRule = .fixed(500_000)
         ledger.fixedSavings = 0
-        ledger.profile.floorAmount = 5_000_000
         let subscriptions: [(String, Int64, Int, UUID, String?)] = [
             ("超级猩猩", 30_000, 15, credit.id, nil), ("腾讯视频", 2_500, 12, alipay.id, nil), ("中国移动", 2_500, 1, wechat.id, nil),
             ("iCloud+", 2_100, 12, credit.id, "icloud"), ("网易云音乐", 1_500, 12, alipay.id, "netease-cloud-music"),
@@ -168,7 +166,6 @@ enum SettingsFixture: Equatable {
         case .accountAdd: seed.route = []; seed.sheet = .accountAdd(.debit, onboarding: false)
         case .accountEdit: seed.route = [.accountDetail(credit.id), .accountEdit(credit.id)]
         case .saving: seed.route = [.settings]; seed.sheet = .saving
-        case .floor: seed.route = [.settings]; seed.sheet = .floor
         case .subAdd:
             seed.route = [.settings, .recurring]; seed.sheet = .subAdd
             seed.draft = SubscriptionDraft(name: "Apple One", amount: 6_800, day: 12, yearly: false, slug: "apple")

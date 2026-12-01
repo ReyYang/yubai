@@ -73,9 +73,11 @@ struct ReviewView: View {
                     .foregroundStyle(DS.Color.accentInk).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                     .accessibilityLabel(OverviewDisplay.money(value.saved))
                     .accessibilityIdentifier("overviewSaved")
-                Text((value.savedDelta < 0 ? "少攒 " : "多攒 ") + OverviewDisplay.money(abs(value.savedDelta)))
-                    .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
-                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                if let delta = value.savedDelta {
+                    Text((delta < 0 ? "少攒 " : "多攒 ") + OverviewDisplay.money(abs(delta)))
+                        .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                }
             }
         }
     }
@@ -292,7 +294,7 @@ struct ReviewPeriodSheetOverlay: View {
 private struct ReviewUnsortedCard: View {
     let count: Int
     let period: OverviewPeriodChoice
-    /// Nil when nothing was spent.
+    /// Nil when nothing was spent this period.
     let share: Double?
     let organize: () -> Void
 

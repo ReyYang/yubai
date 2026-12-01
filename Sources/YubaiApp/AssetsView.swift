@@ -9,50 +9,35 @@ struct AssetsView: View {
         let _ = OverviewRenderCounts.hit("assetsBody")
         let data = store.ledger.overviewAssets
         VStack(alignment: .leading, spacing: DS.Space.s20) {
-            cash(data)
+            cash()
             accounts(data.accounts)
             if !data.investments.isEmpty { investments(data.investments) }
         }.padding(.top, OverviewSpec.totalsTop)
             .accessibilityElement(children: .contain).accessibilityIdentifier("assetsPage")
     }
 
-    private func cash(_ data: OverviewAssetsSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: .zero) {
+    /// Assets.dc.html: the cash every 还能花 starts from, and the one 存着 number held inside it.
+    private func cash() -> some View {
+        let funds = store.ledger.funds
+        let saved = funds.fixedSavingsTotal
+        return VStack(alignment: .leading, spacing: .zero) {
             Text("流动现金").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink2)
-            Text(OverviewDisplay.money(data.liquidCash, currency: true)).dsText(DS.Font.nHero)
+            Text(OverviewDisplay.money(funds.cash, currency: true)).dsText(DS.Font.nHero)
                 .foregroundStyle(DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 .padding(.top, OverviewSpec.headingGap)
-                .accessibilityLabel(OverviewDisplay.money(data.liquidCash, currency: true))
+                .accessibilityLabel(OverviewDisplay.money(funds.cash, currency: true))
                 .accessibilityIdentifier("overviewLiquidCash")
-            DSStackedBar(segments: [
-                .init(id: "floor", value: Double(data.floorAmount), color: DS.Color.accentInk),
-                .init(id: "reserve", value: Double(data.reserveAmount), color: DS.Color.chart3),
-            ], kind: .assets).padding(.top, OverviewSpec.assetsBarTop)
-            HStack(spacing: DS.Space.s12) {
-                cashLink("想一直留着", amount: data.floorAmount, total: data.liquidCash, color: DS.Color.accentInk,
-                         identifier: "overviewFloor") { store.present(.savingsFloor) }
-                cashLink("其余存着", amount: data.reserveAmount, total: data.liquidCash, color: DS.Color.chart3,
-                         identifier: "overviewReserve") { store.navigation.tabRouteRequest = .reserve }
-            }.padding(.top, DS.Space.s12)
+            Button { store.navigation.tabRouteRequest = .reserve } label: {
+                HStack(spacing: DS.Space.s8) {
+                    Text("存着").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
+                    Spacer(minLength: DS.Space.s8)
+                    Text(OverviewDisplay.money(saved)).dsText(DS.Font.nSpine).foregroundStyle(DS.Color.ink)
+                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                    DSIconView(icon: .chevron, size: HomeSpec.chevron, color: DS.Color.chevron)
+                }.frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                    .accessibilityElement(children: .combine)
+            }.dsPressStyle().padding(.top, DS.Space.s12).accessibilityIdentifier("overviewReserve")
         }.dsFillWidth()
-    }
-
-    private func cashLink(_ title: String, amount: Int64, total: Int64, color: Color,
-                          identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: OverviewSpec.headingGap) {
-                HStack(alignment: .firstTextBaseline, spacing: OverviewSpec.inlineGap) {
-                    DSOverviewSwatch(color: color, size: DS.Space.s8)
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] }
-                    Text(title)
-                    Text(OverviewDisplay.share(amount, of: total)).monospacedDigit()
-                }.dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
-                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-                Text(OverviewDisplay.money(amount)).dsText(DS.Font.tTitle).monospacedDigit()
-                    .foregroundStyle(DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-            }.frame(maxWidth: .infinity, minHeight: DS.Size.tapMin, alignment: .leading)
-                .contentShape(Rectangle()).accessibilityElement(children: .combine)
-        }.dsPressStyle().accessibilityIdentifier(identifier)
     }
 
     private func accounts(_ balances: [OverviewAssetsSnapshot.Balance]) -> some View {

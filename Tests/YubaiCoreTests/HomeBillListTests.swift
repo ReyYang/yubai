@@ -181,13 +181,39 @@ final class HomeBillListTests: XCTestCase {
         ])
     }
 
-    func testSearchMatchesNoteAndCategoryButNotAmount() {
+    func testSearchMatchesNoteCategoryAmountAndDay() {
         XCTAssertEqual(searchable.searchBills("加班", now: now, scope: nil).map(\.title), ["滴滴"])
         XCTAssertEqual(searchable.searchBills("餐饮", now: now, scope: nil).map(\.title), ["麦当劳"])
         XCTAssertEqual(searchable.searchBills("交通 回家", now: now, scope: nil).map(\.title), ["滴滴"])
-        // Amounts are not searched.
-        XCTAssertEqual(searchable.searchBills("35", now: now, scope: nil).map(\.title), [])
+        // A whole number finds that many yuan, not every amount that contains the digits.
+        XCTAssertEqual(searchable.searchBills("35", now: now, scope: nil).map(\.title), ["滴滴", "麦当劳"])
+        XCTAssertEqual(searchable.searchBills("35.00", now: now, scope: nil).map(\.title), ["滴滴", "麦当劳"])
+        XCTAssertEqual(searchable.searchBills("199", now: now, scope: nil).map(\.title), ["优衣库"])
+        XCTAssertEqual(searchable.searchBills("19", now: now, scope: nil).map(\.title), [])
+        XCTAssertEqual(searchable.searchBills("35 餐饮", now: now, scope: nil).map(\.title), ["麦当劳"])
+        XCTAssertEqual(searchable.searchBills("11月20日", now: now, scope: nil).map(\.title), ["优衣库"])
+        XCTAssertEqual(searchable.searchBills("11.29", now: now, scope: nil).map(\.title), ["麦当劳"])
         XCTAssertEqual(searchable.searchBills("   ", now: now, scope: nil).map(\.title), [])
+    }
+
+    func testSearchTermAmountAndDayRules() {
+        XCTAssertTrue(BillSearchTerm.matchesAmount("243.8", cents: 24_382))
+        XCTAssertTrue(BillSearchTerm.matchesAmount("243.82", cents: 24_382))
+        XCTAssertTrue(BillSearchTerm.matchesAmount("¥1,234", cents: 123_456))
+        XCTAssertTrue(BillSearchTerm.matchesAmount("−16.10", cents: 1_610))
+        XCTAssertTrue(BillSearchTerm.matchesAmount("0.5", cents: 50))
+        XCTAssertFalse(BillSearchTerm.matchesAmount("243.83", cents: 24_382))
+        XCTAssertFalse(BillSearchTerm.matchesAmount("24", cents: 24_382))
+        XCTAssertFalse(BillSearchTerm.matchesAmount("243.", cents: 24_382))
+        XCTAssertFalse(BillSearchTerm.matchesAmount("1.2.3", cents: 123))
+        XCTAssertFalse(BillSearchTerm.matchesAmount("午饭", cents: 1_610))
+        let day = Dates.parse("2026-11-28")!
+        for term in ["11月28日", "11月28", "11月28号", "11.28", "11-28", "11/28", "11月"] {
+            XCTAssertTrue(BillSearchTerm.matchesDay(term, date: day), term)
+        }
+        for term in ["11月27日", "12月", "28", "2026", "11.", "午饭"] {
+            XCTAssertFalse(BillSearchTerm.matchesDay(term, date: day), term)
+        }
     }
 
     func testSearchInsideADrillDown() {

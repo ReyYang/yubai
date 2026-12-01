@@ -106,7 +106,7 @@ struct ReviewDrillView: View {
             }
             if data.totalCount > 0 {
                 Button {
-                    store.navigation.tabRouteRequest = .overviewBills(Set(categories), data.window.interval, Set(data.entries.map(\.id)))
+                    store.navigation.tabRouteRequest = .filteredBills(categories: Set(categories), interval: data.window.interval, entryIDs: Set(data.entries.map(\.id)))
                 } label: {
                     HStack(spacing: DS.Space.s4) {
                         Text("看全部 \(data.totalCount.formatted()) 笔").dsText(DS.Font.tLabelStrong)

@@ -141,29 +141,6 @@ public enum SettingsSummary {
         return (shares.reduce(0, +), shares.count)
     }
 
-    /// Average spend per calendar month over the last `months` complete months that have spending.
-    public static func averageMonthlySpend(in ledger: Ledger, now: Date, months: Int = 3) -> Int64 {
-        let thisMonth = Dates.calendar.dateInterval(of: .month, for: now)!.start
-        var totals: [Int64] = []
-        for offset in 1...max(1, months) {
-            let start = Dates.addMonths(-offset, to: thisMonth), end = Dates.addMonths(-offset + 1, to: thisMonth)
-            let spent = ledger.entries.reduce(Int64(0)) { total, entry in
-                guard entry.deletedAt == nil, entry.nature == .expense, entry.date >= start, entry.date < end else { return total }
-                return total + entry.amount
-            }
-            if spent > 0 { totals.append(spent) }
-        }
-        guard !totals.isEmpty else { return 0 }
-        return totals.reduce(0, +) / Int64(totals.count)
-    }
-
-    /// 3 and 6 months of the average monthly spend, for the floor chips. Empty without spending.
-    public static func floorChips(in ledger: Ledger, now: Date) -> [Int64] {
-        let average = averageMonthlySpend(in: ledger, now: now)
-        guard average > 0 else { return [] }
-        return [min(Money.limit, average * 3), min(Money.limit, average * 6)]
-    }
-
     /// The monthly take-home pay: the salary plan's amount, else this cycle's income.
     public static func takeHome(in ledger: Ledger, now: Date) -> Int64 {
         if let plan = Finance.anchorPlan(in: ledger, now: now), plan.inflow { return plan.amount }
@@ -284,7 +261,7 @@ public enum Accounts {
 
 /// 首次打开: cycle day, 先攒, accounts and opening balances in one save.
 public enum Onboarding {
-    public static func finish(day: Int, takeHome: Int64, saving: Int64, floor: Int64?, accounts: [Accounts.Draft],
+    public static func finish(day: Int, takeHome: Int64, saving: Int64, accounts: [Accounts.Draft],
                               in ledger: inout Ledger, now: Date) throws {
         guard (0...Money.limit).contains(takeHome), (0...Money.limit).contains(saving) else { throw YubaiError.invalid("金额超出范围。") }
         var next = ledger
@@ -301,7 +278,6 @@ public enum Onboarding {
         }
         try CycleStart.set(day: day, weekendShift: next.preferences.shiftsWeekendPayday, in: &next, now: now)
         if saving > 0 { next.savingRule = .fixed(saving) }
-        if let floor { try Reserve.setFloor(floor, in: &next, now: now) }
         next.updatedAt = max(next.updatedAt, now)
         try next.validate()
         ledger = next

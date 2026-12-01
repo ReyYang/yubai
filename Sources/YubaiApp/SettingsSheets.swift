@@ -7,14 +7,13 @@ import UIKit
 
 /// Every settings, account and first-open sheet. One stable root host presents them.
 enum SettingsSheet: Hashable, Identifiable {
-    case cycle, saving, floor, appearance, export, apiKey(enabling: Bool), weeklyTime
+    case cycle, saving, appearance, export, apiKey(enabling: Bool), weeklyTime
     case subAdd, subIcon
     case addCategory(income: Bool), addSubcategory(category: String, income: Bool)
     case renameSubcategory(category: String, sub: String, income: Bool)
     case captureCard(String), captureMerchant(String), captureAddCard
     case accountAdd(AccountType?, onboarding: Bool)
     case accountName(UUID), accountType(UUID), accountLimit(UUID), accountDay(UUID, statement: Bool)
-    case onboardFloor
     var id: Self { self }
 }
 
@@ -80,8 +79,6 @@ struct SettingsSheetHost: View {
         switch sheet {
         case .cycle: CycleDaySheet()
         case .saving: SavingAmountSheet()
-        case .floor: FloorAmountSheet(onboarding: false)
-        case .onboardFloor: FloorAmountSheet(onboarding: true)
         case .appearance: AppearanceSheet()
         case .export: ExportSheet()
         case .apiKey(let enabling): APIKeySheet(enabling: enabling)
@@ -305,7 +302,7 @@ struct CyclePreview: View {
     }
 }
 
-// MARK: 先攒 / 想一直留着
+// MARK: 先攒
 
 struct SavingAmountSheet: View {
     @Environment(AppStore.self) private var store
@@ -348,45 +345,6 @@ struct SavingAmountSheet: View {
 
     private func text() -> String {
         SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText)
-    }
-
-    private func press(_ key: String) {
-        if replace { keypad.reset(); replace = false }
-        keypad.press(key)
-    }
-}
-
-struct FloorAmountSheet: View {
-    let onboarding: Bool
-    @Environment(AppStore.self) private var store
-    @State private var keypad = EntryKeypad()
-    @State private var replace = true
-    @State private var loaded = false
-
-    var body: some View {
-        let chips = SettingsSummary.floorChips(in: store.ledger.current, now: store.ledger.financialNow)
-        let amount = keypad.amount ?? 0
-        let titles = ["3 个月花销", "6 个月花销"]
-        SettingsSheetFrame(title: "想一直留着", identifier: "floorSheet") { close in
-            KeypadSheetLayout(cta: "完成", enabled: keypad.amount != nil, onKey: press, action: {
-                let value = keypad.amount ?? 0
-                if onboarding { store.navigation.onboarding.floor = value; close(); return }
-                if store.update("想一直留着", entryMotion: false, showToast: false, { try Reserve.setFloor(value, in: &$0, now: store.ledger.financialNow) }) { close() }
-            }) {
-                SettingsAmountBox(label: "想一直留着", value: SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(amount) : keypad.groupedText))
-                if !chips.isEmpty {
-                    let values = chips
-                    SettingsChips(chips: zip(titles, values).map { .init(id: $0.0, title: $0.0, selected: $0.1 == amount && $0.1 > 0) }) { id in
-                        if let index = titles.firstIndex(of: id), values.indices.contains(index) { keypad = EntryKeypad(amount: values[index]); replace = true }
-                    }.padding(.top, SettingsSpec.chipsTop)
-                }
-            }
-        }
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            keypad = EntryKeypad(amount: onboarding ? (store.navigation.onboarding.floor ?? 0) : (store.ledger.profile.floorAmount ?? 0))
-        }
     }
 
     private func press(_ key: String) {

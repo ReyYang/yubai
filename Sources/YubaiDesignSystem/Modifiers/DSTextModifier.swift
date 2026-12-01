@@ -5,14 +5,17 @@ import UIKit
 
 private struct DSTextModifier: ViewModifier {
     let style: DS.TextStyle
+    /// Largest Dynamic Type growth for this text, as a multiple of the token size; nil follows the system.
+    var maxScale: CGFloat? = nil
     #if os(iOS)
     @ScaledMetric private var scaledSize: CGFloat
     #else
     private let scaledSize: CGFloat
     #endif
 
-    init(_ style: DS.TextStyle) {
+    init(_ style: DS.TextStyle, maxScale: CGFloat? = nil) {
         self.style = style
+        self.maxScale = maxScale
         #if os(iOS)
         _scaledSize = ScaledMetric(wrappedValue: style.size, relativeTo: style.relativeTo)
         #else
@@ -21,6 +24,7 @@ private struct DSTextModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let scaledSize = maxScale.map { min(self.scaledSize, style.size * $0) } ?? self.scaledSize
         let scale = scaledSize / style.size
         let font = Font.system(size: scaledSize, weight: style.weight, design: style.design)
         // Native font line height already contains leading. Add only the missing
@@ -45,4 +49,6 @@ private struct DSTextModifier: ViewModifier {
 
 extension View {
     public func dsText(_ style: DS.TextStyle) -> some View { modifier(DSTextModifier(style)) }
+    /// The token style, growing with Dynamic Type only up to `maxScale` × its size (the hero number).
+    public func dsText(_ style: DS.TextStyle, maxScale: CGFloat) -> some View { modifier(DSTextModifier(style, maxScale: maxScale)) }
 }

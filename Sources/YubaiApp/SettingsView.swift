@@ -52,7 +52,7 @@ struct SettingsView: View {
         let summary = store.ledger.settingsSummary
         return SettingsHome.Input(
             cycleDay: CycleStart.day(in: ledger, now: now), savingTarget: summary.savingTarget,
-            floorAmount: store.ledger.profile.floorAmount, monthlyFixed: summary.monthlyFixed,
+            monthlyFixed: summary.monthlyFixed,
             expenseCategoryCount: ledger.orderedCategories(income: false).count,
             activeAccountCount: store.ledger.accounts.filter { !$0.archived }.count,
             quickCaptureRecent: store.ledger.quickCaptureStats.recent, cloudAIAvailable: cloudAI,

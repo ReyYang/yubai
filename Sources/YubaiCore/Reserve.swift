@@ -33,7 +33,7 @@ public enum Overspend {
         guard funds.spendable.offersFormula, funds.spendable.deficit > 0 else { return nil }
         let days = max(1, funds.horizonDays + 1), over = funds.spendable.deficit
         return Options(overBy: over, daysLeft: days, level: over, cushion: over,
-                       maxSaveLess: 0, maxFromReserve: max(0, funds.fixedSavingsTotal + funds.savingTarget), cycleStart: funds.cycleStart)
+                       maxSaveLess: 0, maxFromReserve: max(0, funds.fixedSavingsTotal), cycleStart: funds.cycleStart)
     }
     public static func preview(_ ledger: Ledger, source: CycleCover.Source, amount: Int64, now: Date) -> Preview {
         let funds = Finance.funds(ledger, now: now)
