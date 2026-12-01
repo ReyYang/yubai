@@ -74,6 +74,7 @@ struct HomeView: View {
         HomePage(ledger: store.ledger.current, now: store.ledger.financialNow, request: request, fixture: HomeFixture.current, scrollRequest: store.navigation.rootScrollRequest[.ledger, default: 0],
                  openBudget: { store.navigation.tabRouteRequest = .formula },
                  openSettings: { store.navigation.tabRouteRequest = .settings },
+                 openImport: { store.navigation.sheet = .imports },
                  openBill: { store.openBill($0) },
                  openAsk: { store.openAsk($0, send: true) },
                  openMenu: { store.navigation.billMenu = $0 },
@@ -103,6 +104,7 @@ private struct HomePage: View {
     let scrollRequest: Int
     let openBudget: () -> Void
     let openSettings: () -> Void
+    let openImport: () -> Void
     let openBill: (UUID) -> Void
     let openAsk: (String) -> Void
     let openMenu: (BillMenuRequest) -> Void
@@ -243,6 +245,14 @@ private struct HomePage: View {
                 .accessibilityIdentifier("entriesSearchTotal")
                 .homeRow()
         }
+        if preset == nil && ledger.activeEntries.isEmpty {
+            // An empty ledger: the count and one way in. Gone with the first entry.
+            DSDayHeader(title: "0 笔", total: "").accessibilityAddTraits(.isHeader).homeRow()
+            DSButton("导入账单", kind: .secondary, action: openImport)
+                .accessibilityIdentifier("homeImportBills")
+                .padding(.top, DS.Space.s8)
+                .homeRow()
+        }
         ForEach(groups.days) { day in
             Section {
                 // The day line is the section's first row, not its header, so it scrolls away like the canvas.
@@ -291,6 +301,9 @@ private struct HomePage: View {
         let amount = HomeDisplay.billAmount(entry, hidden: hide)
         let amountColor = entry.nature.inflow || entry.intoFixedSavings ? DS.Color.accentInk : DS.Color.ink
         let frames = frames
+        let spoken = BillSpeech.label([entry.displayTitle, category, account?.name,
+                                       hide ? nil : BillSpeech.amount(entry.amount, BillSpeech.direction(of: entry)),
+                                       tag?.title, HomeBillList.dayTitle(Dates.day(entry.date), now: now)])
         return HomeBillButton(onTap: {
             focused = false
             openBill(entry.id)
@@ -304,6 +317,7 @@ private struct HomePage: View {
                       amountColor: amountColor)
                 .contentShape(Rectangle())
         }
+            .accessibilityLabel(spoken)
             .accessibilityIdentifier("ledgerEntry_" + entry.id.uuidString)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.frames[entry.id] = $0 }
             .nativeSwipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -499,9 +513,17 @@ private struct HomeRunningDots: View {
 #Preview("首页") {
     let fixture = HomeFixture.home(.normal)
     HomePage(ledger: fixture.makeLedger().ledger, now: fixture.now, request: nil, fixture: fixture, scrollRequest: 0,
-             openBudget: {}, openSettings: {}, openBill: { _ in }, openAsk: { _ in },
+             openBudget: {}, openSettings: {}, openImport: {}, openBill: { _ in }, openAsk: { _ in },
              openMenu: { _ in }, deleteBill: { _ in }, menuAction: { _, _ in },
              recordSalary: {}, cover: { _ in })
         .safeAreaInset(edge: .bottom, spacing: .zero) { DSTabBar(selection: .constant(.home), onEntry: {}) }
+}
+
+#Preview("首页 · 空账本") {
+    let fixture = HomeFixture.home(.noBills)
+    HomePage(ledger: fixture.makeLedger().ledger, now: fixture.now, request: nil, fixture: fixture, scrollRequest: 0,
+             openBudget: {}, openSettings: {}, openImport: {}, openBill: { _ in }, openAsk: { _ in },
+             openMenu: { _ in }, deleteBill: { _ in }, menuAction: { _, _ in },
+             recordSalary: {}, cover: { _ in })
 }
 #endif

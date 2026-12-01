@@ -83,12 +83,12 @@ struct SavingsView: View {
         Card {
             VStack(alignment: .leading, spacing: YubaiSpace.gapGroup) {
                 Text("怎么存").yubaiFont(YubaiFont.rowTitle)
-                Segmented(choices: [(false, "固定金额"), (true, "每笔进账留几成")], selection: Binding(get: { sharing }, set: { value in
+                DSSegmented(choices: [(false, "固定金额"), (true, "每笔进账留几成")], selection: Binding(get: { sharing }, set: { value in
                     store.update("存钱") { ledger in
                         ledger.switchSavingMode(sharing: value)
                         if value { ledger.cycleAnchor = .calendarMonth }
                     }
-                }), identifier: { $0 ? "savingMode_share" : "savingMode_fixed" }).accessibilityIdentifier("savingMode")
+                }), width: nil, identifier: { $0 ? "savingMode_share" : "savingMode_fixed" }).accessibilityIdentifier("savingMode")
                 if sharing { EntryFormDivider(); shareChoices }
                 EntryFormDivider()
                 Text("每月从哪天算").yubaiFont(YubaiFont.rowTitle)
@@ -127,14 +127,14 @@ struct SavingsView: View {
         }
     }
     private var cycleAnchorControl: some View {
-        Segmented(choices: [(true, "发工资那天"), (false, "每月 1 号")], selection: Binding(get: { store.ledger.funds.cycleIsPayday }, set: { payday in
+        DSSegmented(choices: [(true, "发工资那天"), (false, "每月 1 号")], selection: Binding(get: { store.ledger.funds.cycleIsPayday }, set: { payday in
             if payday {
                 var monthly = store.ledger.current
                 monthly.plans.removeAll { $0.frequency != .monthly }
                 if Finance.nextPayday(in: monthly, now: Dates.now) == nil { store.navigation.settingsSheet = .cycle; return }
             }
             store.update("存钱") { $0.cycleAnchor = payday ? .payday : .calendarMonth }
-        }), identifier: { $0 ? "savingCycleAnchor_payday" : "savingCycleAnchor_month" }).accessibilityIdentifier("savingCycleAnchor")
+        }), width: nil, identifier: { $0 ? "savingCycleAnchor_payday" : "savingCycleAnchor_month" }).accessibilityIdentifier("savingCycleAnchor")
     }
 
     // MARK: 直接放进来的

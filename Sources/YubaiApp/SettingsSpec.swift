@@ -12,7 +12,6 @@ extension SettingsSpec {
     // design-v2 canvas Main.dc.html 快速记账 / 卡对应的账户 / 商户记到哪个分类
     static let quickCount = DS.TextStyle(size: 26, lineHeight: 30, weight: .semibold, tracking: 0, family: .text, relativeTo: .title2, monospacedDigit: true)
     static let quickRow: CGFloat = 60
-    static let searchHeight: CGFloat = 40
     static let pickerMaxHeight: CGFloat = 420
     static let row: CGFloat = 52 // canvas Settings.dc.html: settings rows, SettingsMore.dc.html: account edit rows
     static let groupGap: CGFloat = 22 // canvas Settings.dc.html: gap between cards and above the version

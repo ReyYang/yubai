@@ -11,8 +11,6 @@ public enum EntrySpec {
     public static let guessRing: CGFloat = 2 // SPEC §4
     static let routeIcon: CGFloat = 18 // SPEC §5
     public static let trailingPadding: CGFloat = 14 // SPEC §§5–6, 8
-    static let pillLeading: CGFloat = 11 // SPEC §6
-    static let iconOnlyPadding: CGFloat = 9 // SPEC §6
     public static let calendarWidth: CGFloat = 300 // canvas Entry.dc.html: calendar card width
     static let calendarHeader: CGFloat = 32 // canvas Entry.dc.html: calendar header
     static let calendarDay: CGFloat = 36 // canvas Entry.dc.html: calendar grid row
