@@ -111,7 +111,8 @@ public struct EntryRecovery: Equatable, Sendable {
         receipt.recordedAt = now
         receipt.relatedEntryID = original.id
         receipt.recoveryParticipantID = participantID
-        receipt.recoveryIntoReserve = original.date < Finance.cycle(in: ledger, now: now).start
+        // Keep the explicit marker so older receipts can still follow their stored routing.
+        receipt.recoveryIntoReserve = false
         // Reports already show the original's personal share. The cash entry
         // still credits the receiving account and reverses the full hold.
         if status.kind == .split, original.personalExpense != nil { receipt.personalExpense = 0 }
@@ -162,28 +163,17 @@ public struct EntryRecovery: Equatable, Sendable {
         ledger = next
     }
 
-    static func goesToReserve(_ receipt: Entry, original: Entry, cycleStart: @autoclosure () -> Date) -> Bool {
-        receipt.recoveryIntoReserve ?? (original.pendingRecovery != nil && original.date < cycleStart())
+    static func goesToReserve(_ receipt: Entry) -> Bool {
+        receipt.recoveryIntoReserve == true
     }
 
-    /// Classify at the receipt's cycle so an already-settled receipt does not
-    /// move into savings simply because another cycle has now begun.
     static func reserveReceipts(in ledger: Ledger, now: Date) -> [Entry] {
-        let candidates = ledger.entries.filter { $0.deletedAt == nil && $0.nature == .refund && $0.date <= now && $0.relatedEntryID != nil }
-        guard !candidates.isEmpty else { return [] }
-        let originalIDs = Set(candidates.compactMap(\.relatedEntryID))
-        let originals = Dictionary(uniqueKeysWithValues: ledger.entries.lazy
-            .filter { $0.deletedAt == nil && !$0.fromReserve && originalIDs.contains($0.id) }.map { ($0.id, $0) })
-        var starts: [Date: Date] = [:]
-        return candidates.filter { receipt in
-            guard let id = receipt.relatedEntryID, let original = originals[id] else { return false }
-            if let booked = receipt.recoveryIntoReserve { return booked }
-            guard original.pendingRecovery != nil else { return false }
-            let day = Dates.day(receipt.date)
-            let start = starts[day] ?? Finance.cycle(in: ledger, now: receipt.date).start
-            starts[day] = start
-            return goesToReserve(receipt, original: original, cycleStart: start)
+        let candidates = ledger.entries.filter {
+            $0.deletedAt == nil && $0.nature == .refund && $0.date <= now && goesToReserve($0)
         }
+        guard !candidates.isEmpty else { return [] }
+        let originals = Set(ledger.entries.lazy.filter { $0.deletedAt == nil && !$0.fromReserve && $0.nature == .expense }.map(\.id))
+        return candidates.filter { $0.relatedEntryID.map { originals.contains($0) } == true }
     }
 
     static func spendableAmount(_ entry: Entry, original: Entry, in ledger: Ledger) -> Int64 {

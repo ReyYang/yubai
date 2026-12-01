@@ -14,12 +14,12 @@ final class ReconcileTests: XCTestCase {
         var l = fixture(); let account = l.accounts[0].id
         let gap = try XCTUnwrap(Reconciliation.gap(in: l, now: now))
         XCTAssertEqual(gap.days, 3); XCTAssertEqual(gap.from, LedgerFixture.date("2026-11-18")); XCTAssertEqual(gap.through, Dates.day(now))
-        XCTAssertEqual(Finance.funds(l, now: now).available, 0)
+        XCTAssertEqual(Finance.funds(l, now: now).available, 170_400)
         let result = Reconciliation.preview(l, actual: [account: 880_200], now: now)
         XCTAssertEqual(result.missing, 41_200); XCTAssertEqual(result.from, gap.from)
         let added = try Reconciliation.apply(&l, actual: [account: 880_200], now: now)
         XCTAssertEqual(added.count, 1); XCTAssertEqual(Finance.balance(l.accounts[0], in: l, at: now), 880_200)
-        XCTAssertEqual(Finance.funds(l, now: now).available, 0)
+        XCTAssertEqual(Finance.funds(l, now: now).available, 129_200)
         let entry = l.entries.last!
         XCTAssertEqual(entry.title, "调整"); XCTAssertEqual(entry.source, "对余额"); XCTAssertEqual(entry.recordedAt, now)
         XCTAssertTrue(Classification.isPending(entry)); XCTAssertFalse(entry.isUnitemized); XCTAssertEqual(entry.date, now)

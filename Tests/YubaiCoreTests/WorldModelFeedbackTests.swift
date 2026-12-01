@@ -61,7 +61,7 @@ final class WorldModelFeedbackTests: XCTestCase {
             let plan = ledger.plans[0]
             ledger.paydayConfirmSince = d(threshold)
             let change = try manualSalary(in: ledger, now: now, subcategory: "工资")
-            XCTAssertEqual(try ManualBookkeeping.available(after: change, in: ledger, now: now), 1_078_000)
+            XCTAssertEqual(try ManualBookkeeping.available(after: change, in: ledger, now: now), 1_274_500)
             try change.apply(to: &ledger)
             let entry = try XCTUnwrap(ledger.entries.last)
             XCTAssertEqual(entry.planID, plan.id)
@@ -71,7 +71,8 @@ final class WorldModelFeedbackTests: XCTestCase {
             let before = Dates.addDays(-1, to: Dates.day(now))
             XCTAssertEqual(Finance.cycleInfo(in: ledger, now: before).end, before)
             XCTAssertEqual(ledger.savingHistory.last?.cycleEnd, before)
-            XCTAssertEqual(ledger.savingHistory.last?.leftover, 196_500)
+            XCTAssertEqual(ledger.savingHistory.last?.leftover, 0)
+            XCTAssertEqual(ledger.savingHistory.last?.unspent, 196_500)
             let breakdown = Finance.spendableBreakdown(ledger, now: now)
             XCTAssertEqual(breakdown.cycleStart, d(arrival))
             XCTAssertEqual(breakdown.cycleEnd, d("2026-12-14"))
@@ -162,7 +163,7 @@ final class WorldModelFeedbackTests: XCTestCase {
             XCTAssertEqual(salary.monthlyDay, 10)
             XCTAssertEqual(ledger.paydayConfirmSince, d("2026-12-10"))
             let breakdown = Finance.spendableBreakdown(ledger, now: now)
-            XCTAssertTrue(breakdown.offersFormula)
+            XCTAssertEqual(breakdown.state, .spentFallback)
             XCTAssertEqual(breakdown.available, 450_000)
             XCTAssertEqual(breakdown.cycleStart, nominal)
             XCTAssertEqual(breakdown.cycleEnd, d("2026-12-09"))
@@ -208,6 +209,7 @@ final class WorldModelFeedbackTests: XCTestCase {
     func testRefundReducesCategorySpendingAndWaterFill() throws {
         let now = d("2026-10-19 12:00")
         var ledger = salaryLedger()
+        ledger.accounts[0].anchorDate = d("2026-10-14")
         let account = ledger.accounts[0].id
         try ManualBookkeeping.change(amount: 48_000, nature: .expense, accountID: account,
                                      day: now, purpose: "聚餐", category: "餐饮", now: now).apply(to: &ledger)
@@ -238,7 +240,7 @@ final class WorldModelFeedbackTests: XCTestCase {
         XCTAssertEqual(ManualBookkeeping.defaultAccount(in: ledger, nature: .income)?.id, credit.id)
     }
 
-    func testReconciliationIgnoresCreditDebtAndKeepsAnUnchangedPreview() throws {
+    func testReconciliationPreservesCreditDebtAndAdjustsRawSpendable() throws {
         let now = d("2026-11-18 12:00")
         var ledger = salaryLedger()
         let account = ledger.accounts[0].id
@@ -246,28 +248,26 @@ final class WorldModelFeedbackTests: XCTestCase {
         let book = Finance.balance(ledger.accounts[0], in: ledger, at: now)
         let before = Finance.spendableBreakdown(ledger, now: now)
         let unchanged = Reconciliation.preview(ledger, actual: [account: book], now: now)
-        XCTAssertEqual(unchanged.floor, 0)
-        XCTAssertEqual(unchanged.spendableAfter, before)
+        XCTAssertEqual(unchanged.spendableAfter.rawR, before.rawR)
+        XCTAssertEqual(unchanged.spendableAfter.state, .deficit(amount: 260_500, bill: nil))
         let edited = Reconciliation.preview(ledger, actual: [account: book - 52_000], now: now)
         XCTAssertEqual(edited.missing, 52_000)
-        XCTAssertEqual(edited.floor, 52_000)
-        XCTAssertEqual(edited.spendableAfter.available, 144_500)
+        XCTAssertEqual(edited.spendableAfter.rawR, before.rawR - 52_000)
         try Reconciliation.apply(&ledger, actual: [account: book - 52_000], now: now)
-        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: now).available, 144_500)
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: now), edited.spendableAfter)
         let unchangedAfter = Reconciliation.preview(ledger, actual: [account: book - 52_000], now: now)
-        XCTAssertEqual(unchangedAfter.floor, 52_000)
-        XCTAssertEqual(unchangedAfter.spendableAfter.available, 144_500)
+        XCTAssertEqual(unchangedAfter.spendableAfter, edited.spendableAfter)
         XCTAssertFalse(unchangedAfter.changesSpendable)
     }
 
-    func testUnchangedCashBelowTheFormulaDoesNotIntroduceAFloor() throws {
+    func testUnchangedCashKeepsExistingDeficit() throws {
         let now = d("2026-11-18 12:00")
         var ledger = salaryLedger()
         ledger.accounts[0].anchorDate = now
-        ledger.accounts[0].anchorBalance = 50_000
-        let unchanged = Reconciliation.preview(ledger, actual: [ledger.accounts[0].id: 50_000], now: now)
-        XCTAssertEqual(unchanged.floor, 0)
-        XCTAssertEqual(unchanged.spendableAfter.available, 196_500)
+        ledger.accounts[0].anchorBalance = -50_000
+        let unchanged = Reconciliation.preview(ledger, actual: [ledger.accounts[0].id: -50_000], now: now)
+        XCTAssertEqual(unchanged.spendableAfter, Finance.spendableBreakdown(ledger, now: now))
+        XCTAssertGreaterThan(unchanged.spendableAfter.deficit, 0)
         XCTAssertFalse(unchanged.changesSpendable)
     }
 }

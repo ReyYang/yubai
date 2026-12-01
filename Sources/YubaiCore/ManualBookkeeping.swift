@@ -175,19 +175,19 @@ public enum ManualBookkeeping {
         return available(removing: original, adding: entry, in: ledger, now: now)
     }
     private static func validateFixedSavings(removing original: Entry?, adding entry: Entry, in ledger: Ledger, now: Date) throws {
-        if entry.fromReserve || original?.fromReserve == true {
-            var projected = ledger
-            projected.entries.removeAll { $0.id == original?.id }
-            projected.entries.append(entry)
-            guard projected.fixedSavingsTotal(now: now) >= 0 else { throw YubaiError.invalid("存着的钱不够。") }
-        }
-        guard entry.intoFixedSavings || original?.intoFixedSavings == true else { return }
-        // Isolated row validation cannot see the other earmarked income. Check
-        // the combined total too, just as the full save does, including future rows.
+        let checksSavingsLimit = entry.intoFixedSavings || original?.intoFixedSavings == true
+        guard entry.fromReserve || checksSavingsLimit else { return }
         var projected = ledger
         if let original, let index = projected.entries.firstIndex(where: { $0.id == original.id }) { projected.entries[index] = entry }
         else { projected.entries.append(entry) }
-        guard projected.fixedSavingsTotal(now: .distantFuture) <= Money.limit else { throw YubaiError.invalid("存下的钱的总额超出范围。") }
+        if entry.fromReserve, !projected.canFundReservePurchase(entry, now: now) {
+            throw YubaiError.invalid("存着的钱不够。")
+        }
+        // Isolated row validation cannot see the other earmarked income. Check
+        // the combined total too, just as the full save does, including future rows.
+        if checksSavingsLimit, projected.fixedSavingsTotal(now: .distantFuture) > Money.limit {
+            throw YubaiError.invalid("存着的总额超出范围。")
+        }
     }
     private static func available(removing original: Entry?, adding entry: Entry, in ledger: Ledger, now: Date) -> Int64 {
         var projected = ledger

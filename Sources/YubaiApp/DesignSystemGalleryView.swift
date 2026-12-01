@@ -186,13 +186,13 @@ struct DesignSystemGalleryView: View {
         case .alertCard:
             VStack(spacing: DS.Space.s12) {
                 DSAlertCard(title: "衣服比上期多 181%", detail: "", value: "899.00")
-                DSAlertCard(title: "上期留下", detail: "已转入机动余钱", value: "+1,204.30", tone: .positive)
+                DSAlertCard(title: "上期留下", detail: "已转入存着", value: "+1,204.30", tone: .positive)
             }.frame(maxWidth: HomeSpec.galleryContentWidth)
         case .segmented:
             DSSegmented(options: ["支出", "收入"], selection: $selectedSegment)
         case .floatingCard:
             VStack(alignment: .trailing, spacing: DS.Space.s20) {
-                DSFloatingCard(name: "换手机", amount: "−6,999.00", impact: "走机动余钱 · 还剩",
+                DSFloatingCard(name: "换手机", amount: "−6,999.00", impact: "从存着出 · 还剩",
                                metadata: "购物 · 今天 14:20 · 招行信用卡", effectValue: "1,421.00")
                     .frame(maxWidth: HomeSpec.galleryContentWidth, alignment: .leading)
                     .dsFillWidth()
@@ -475,7 +475,7 @@ struct DesignSystemGalleryView: View {
             specimen("EffectLine") { effectSpecimens }
         case .floatingCard:
             specimen("FloatingCard · Menu") {
-                DSFloatingCard(name: "换手机", amount: "−6,999.00", impact: "走机动余钱 · 还剩 1,421.00",
+                DSFloatingCard(name: "换手机", amount: "−6,999.00", impact: "从存着出 · 还剩 1,421.00",
                                metadata: "购物 · 今天 14:20 · 招行信用卡", showsMenu: menuShown,
                                onMore: { menuShown.toggle() })
                     .fixedSize(horizontal: false, vertical: true)
@@ -506,7 +506,7 @@ struct DesignSystemGalleryView: View {
             specimen("AlertCard") {
                 VStack(spacing: DS.Space.s12) {
                     DSAlertCard(title: "衣服比上期多 181%", detail: "", value: "899.00")
-                    DSAlertCard(title: "上期留下", detail: "已转入机动余钱", value: "+1,204.30", tone: .positive)
+                    DSAlertCard(title: "上期留下", detail: "已转入存着", value: "+1,204.30", tone: .positive)
                 }
             }
         case .donut:
@@ -705,7 +705,7 @@ private struct AskGallerySpecimen: View {
         case .verdictCard:
             VStack(spacing: DS.Space.s12) {
                 AskVerdictCard(word: "先别买", tone: .skip, change: ("还能花", "6,268.40", "4,969.40", false),
-                               reason: "购物只剩 182.00，买了要从机动余钱补 1,117.00",
+                               reason: "购物只剩 182.00，买了要从存着补 1,117.00",
                                expanders: [.init(id: "changes", title: "账上还有 2 项变化", rows: []), .init(id: "worth", title: "值不值 · 3 条", rows: [])])
                 AskVerdictCard(word: "建议延后", tone: .wait, change: ("购物还剩", "182.00", "超 717.00", true),
                                reason: "12.10 起购物有 1,500.00，现在的被子还能撑 17 天", remind: "12.10 提醒我")

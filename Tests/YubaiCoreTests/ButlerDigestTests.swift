@@ -70,7 +70,7 @@ final class ButlerDigestTests: XCTestCase {
         let digest = ButlerDigest.build(ledger, now: now)
         XCTAssertEqual(digest.recurringCharges.first?.id, ledger.plans.first?.id)
         XCTAssertEqual(digest.wishes.first?.amountCents, 860_000)
-        XCTAssertEqual(digest.saving.savedCents, 50_000); XCTAssertEqual(digest.profile.principles, ["吃上不省"])
+        XCTAssertEqual(digest.saving.savedCents, 52_000); XCTAssertEqual(digest.profile.principles, ["吃上不省"])
         XCTAssertEqual(digest.memories, ledger.memories)
     }
     func testOldMerchantOutsideBaselineIsNotCalledNewOrSentAsRawHistory() throws {
