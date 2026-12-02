@@ -38,7 +38,10 @@ final class AssistantTransportTests: XCTestCase {
             do {
                 _ = try await stub.send(ChatRequest(messages: [ChatMessage(role: .user, content: "你好")]))
                 XCTFail("HTTP failure must throw")
-            } catch { XCTAssertNil(error as? DeepSeekError) }
+            } catch {
+                // A refused key is its own typed failure (the settings fix it); nothing here is a model error.
+                if status == 401 { XCTAssertEqual(error as? DeepSeekError, .unauthorized) } else { XCTAssertNil(error as? DeepSeekError) }
+            }
         }
     }
     func testOpenAIEnvelopeAndNullContentToolResponse() async throws {

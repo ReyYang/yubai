@@ -199,7 +199,7 @@ struct FixedFlowEditor: View {
         .onChange(of: form.estimated) { _, estimated in if estimated { form.autoPay = false } }
         .onChange(of: form.frequency) { _, frequency in if frequency == .once { form.installments = nil } }
         // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it.
-        .onChange(of: store.ledger.locked) { _, locked in if locked { focus = nil } }
+        .onChange(of: store.ledger.locked) { _, locked in if locked { focus = nil; categoryPicker = nil } }
     }
 
     /// The consequence line: only an amount that changed has somewhere to go back to.

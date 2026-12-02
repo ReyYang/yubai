@@ -207,6 +207,8 @@ struct ReceiptCapturePage: View {
         .onChange(of: mergedNature) { _, _ in choices[-1] = nil }
         .onChange(of: unavailable) { _, reason in if reason != nil { request?.cancel(); reading = false; prepared = [] } }
         .onChange(of: store.ledger.current.id) { _, _ in request?.cancel(); close() }
+        // Kept alive under the lock (`RevealSheetHosts`): the category panel is the 记一笔 sheet's, which the lock closes.
+        .onChange(of: store.ledger.locked) { _, locked in if locked { categoryPicker = nil } }
         .onDisappear { request?.cancel() }
     }
 

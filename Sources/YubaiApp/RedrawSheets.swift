@@ -7,6 +7,7 @@ import YubaiDesignSystem
 /// dropped as the app locks (see the root's background handler).
 struct RevealSheetHosts: ViewModifier {
     @Environment(AppStore.self) private var store
+    @Environment(\.dsReduceMotion) private var reduced
 
     func body(content: Content) -> some View {
         let locked = store.ledger.locked
@@ -15,6 +16,8 @@ struct RevealSheetHosts: ViewModifier {
                 .opacity(locked ? 0 : 1)
                 .allowsHitTesting(!locked)
                 .accessibilityHidden(locked)
+                // With the lock's own fade, so unlocking does not pop the sheet in over it.
+                .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: locked)
         }
     }
 
