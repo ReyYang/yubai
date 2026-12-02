@@ -69,6 +69,8 @@ struct LetterTriageView: View {
                             .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)))
                   }
                 }
+                // The circles, 全部, 原文 and the switch: nothing of the coming bill acts while it crossfades in.
+                .modifier(CrossfadeGated(gate: gate, disables: true))
             }
             .scrollIndicators(.hidden)
             bottomBar
@@ -166,12 +168,14 @@ struct LetterTriageView: View {
     }
 
     private func select(_ name: String) {
+        guard gate.isOpen else { return }
         withAnimation(DSMotion.animation(.control, reduceMotion: reduced)) {
             choice = name == suggestion?.category ? suggestion : .init(category: name)
         }
     }
 
     private func openAll(_ entry: Entry) {
+        guard gate.isOpen else { return }
         allPicker = store.categoryPicker(for: entry) { picked in
             extra = picked.category
             withAnimation(DSMotion.animation(.control, reduceMotion: reduced)) { choice = picked }
@@ -193,8 +197,9 @@ struct LetterTriageView: View {
         guard gate.isOpen else { return }
         var next = index + 1
         while queue.indices.contains(next) && store.ledger.entriesByID[queue[next]].map(pending) != true { next += 1 }
-        if next >= queue.count { dismiss(); return }
+        // The gate shuts first, the last bill's page going away included: nothing acts on it while it leaves.
         gate.start()
+        if next >= queue.count { dismiss(); return }
         withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced)) { index = next }
     }
 

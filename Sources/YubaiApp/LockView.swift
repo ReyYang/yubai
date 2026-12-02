@@ -46,6 +46,7 @@ enum LockBiometry: Equatable {
 struct LockView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         let state = store.navigation.lockBiometry
@@ -76,6 +77,8 @@ struct LockView: View {
         .ignoresSafeArea()
         .accessibilityIdentifier("lockedPage")
         .onAppear { store.refreshLockBiometry() }
+        // Back from Settings (a lockout cleared, Face ID turned on): the buttons follow the phone again.
+        .onChange(of: phase) { _, now in if now == .active { store.refreshLockBiometry() } }
         .onChange(of: notice) { _, next in
             guard let next else { return }
             AccessibilityNotification.Announcement(next).post()

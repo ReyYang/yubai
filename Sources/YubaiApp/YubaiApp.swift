@@ -220,6 +220,8 @@ struct RootView: View {
                 else { mainContentWithInboxLifecycle }
             }
             .modifier(RootCoveredByOverlay())
+            // 恢复版本's confirm sheet when its page is gone (a lock took the pages down): the restore lives on.
+            RecoveryConfirmRootHost()
         }
         .environment(\.yubaiToastClearance, hasToast ? toastHeight : 0)
         .surfacePresentations()

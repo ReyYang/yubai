@@ -49,18 +49,22 @@ enum RecoveryVersionsText {
 
 /// 恢复版本 (canvas C1-Versions / -Confirm / -Restoring / -AX): the kept versions by day; a tap asks once, then
 /// restores and goes home.
+/// 恢复版本's confirm sheet state. The sheet is hosted by the page, or by the root when no page is up.
+struct VersionRestoreState {
+    let recovery: Recovery
+    var restoring = false
+    /// Why the last try did not work: shown in place of the consequence line, with 再试一次.
+    var failure: String?
+}
+
 struct RecoveryVersionsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var recoveries: [Recovery] = []
-    @State private var target: Recovery?
-
-    /// Decided by the ledger, not by the page that pushed this one: reached from 账本读不出来 directly or by
-    /// way of 从备份恢复, the unreadable file is what is kept.
-    private var entry: RecoveryVersionsEntry { store.ledger.loadFailure != nil ? .unreadable : .settings }
 
     var body: some View {
         let now = store.ledger.financialNow
+        let asking = store.navigation.versionRestore != nil
         let groups = Dictionary(grouping: recoveries) { Dates.calendar.startOfDay(for: $0.date) }
             .sorted { $0.key > $1.key }
         VStack(spacing: .zero) {
@@ -87,25 +91,31 @@ struct RecoveryVersionsView: View {
                 .padding(.top, DS.Space.s4).padding(.bottom, DS.Space.s28)
             }
             .scrollIndicators(.hidden)
+            // Until the confirm sheet has fully gone, no other row opens one.
+            .disabled(asking)
         }
         .background(DS.Color.bg.ignoresSafeArea())
         .overlay {
-            if let target {
-                RecoveryConfirmSheet(recovery: target, entry: entry, now: now) { self.target = nil }
+            if let state = store.navigation.versionRestore {
+                RecoveryConfirmSheet(recovery: state.recovery).id(state.recovery.id)
             }
         }
         // While the confirm sheet is up (and above all while it restores) the page cannot be swiped away,
         // nor can a system sheet holding it be pulled down: the sheet's state, a failure included, stays.
-        .dsEdgeSwipeBack(enabled: target == nil)
-        .interactiveDismissDisabled(target != nil)
+        .dsEdgeSwipeBack(enabled: !asking)
+        .interactiveDismissDisabled(asking)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
         .accessibilityIdentifier("recoveryVersions")
+        .onAppear { store.navigation.versionPagesShown += 1 }
+        .onDisappear { store.navigation.versionPagesShown -= 1 }
         .task {
             if let fixture = store.redrawFixture {
                 recoveries = fixture.recoveries
-                target = fixture.confirmTarget
+                if let target = fixture.confirmTarget {
+                    store.navigation.versionRestore = VersionRestoreState(recovery: target, restoring: fixture == .versionsRestoring)
+                }
                 return
             }
             let repository = store.sync.repository
@@ -118,7 +128,7 @@ struct RecoveryVersionsView: View {
     }
 
     private func row(_ recovery: Recovery, now: Date, separator: Bool) -> some View {
-        Button { target = recovery } label: {
+        Button { store.navigation.versionRestore = VersionRestoreState(recovery: recovery) } label: {
             HStack(spacing: DS.Space.s12) {
                 if typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: RedrawSpec.versionsAXGap) {
@@ -161,19 +171,36 @@ struct RecoveryVersionsView: View {
     }
 }
 
+/// The root's stand-in: a restore whose page went away (a lock takes the pages down) still shows its sheet,
+/// its spinner, or its failure with 再试一次.
+struct RecoveryConfirmRootHost: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        if !store.ledger.locked, store.navigation.versionPagesShown == 0, let state = store.navigation.versionRestore {
+            RecoveryConfirmSheet(recovery: state.recovery).id(state.recovery.id)
+        }
+    }
+}
+
 /// The confirm half sheet: one consequence line, then 恢复. While it restores nothing else takes a tap.
-private struct RecoveryConfirmSheet: View {
+struct RecoveryConfirmSheet: View {
     let recovery: Recovery
-    let entry: RecoveryVersionsEntry
-    let now: Date
-    let close: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var reduced
     @State private var motion = EntrySheetMotion(settled: RedrawFixture.current != nil)
-    @State private var restoring = RedrawFixture.current == .versionsRestoring
-    @State private var failure: String?
+
+    private var state: VersionRestoreState? {
+        guard let state = store.navigation.versionRestore, state.recovery.id == recovery.id else { return nil }
+        return state
+    }
+    private var restoring: Bool { state?.restoring == true }
+    /// Decided by the ledger, not by the page that led here: reached from 账本读不出来 directly or by way of
+    /// 从备份恢复, the unreadable file is what is kept.
+    private var entry: RecoveryVersionsEntry { store.ledger.loadFailure != nil ? .unreadable : .settings }
 
     var body: some View {
+        let failure = state?.failure
         ZStack(alignment: .bottom) {
             // While restoring the scrim still takes the touch (so 返回 underneath cannot), but does not close.
             EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismiss)
@@ -181,7 +208,7 @@ private struct RecoveryConfirmSheet: View {
             VStack(alignment: .leading, spacing: .zero) {
                 VStack(spacing: .zero) {
                     EntryGrabber()
-                    Text(RecoveryVersionsText.confirmTitle(recovery, now: now))
+                    Text(RecoveryVersionsText.confirmTitle(recovery, now: store.ledger.financialNow))
                         .dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink)
                         .accessibilityAddTraits(.isHeader)
                         .frame(maxWidth: .infinity, minHeight: RedrawSpec.confirmHeader, alignment: .leading)
@@ -191,9 +218,12 @@ private struct RecoveryConfirmSheet: View {
                 .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
                     .onChanged { if !restoring { motion.drag($0) } }
                     .onEnded { if !restoring { motion.release($0, reduced: reduced, onClose: close) } })
-                consequence
+                consequence(failure)
                     .padding(.horizontal, DS.Space.s20).padding(.bottom, DS.Space.s20)
-                RecoveryRestoreButton(title: failure == nil ? "恢复" : "再试一次", restoring: restoring, action: restore)
+                // Off while the ledger cannot take a restore at all (loading, another storage task, a write
+                // being recovered): no spin that comes straight back to 恢复.
+                RecoveryRestoreButton(title: failure == nil ? "恢复" : "再试一次", restoring: restoring,
+                                      enabled: store.ledgerEditable, action: restore)
                     .padding(.horizontal, DS.Space.s20)
             }
             // The content stops at the home indicator; the sheet's colour runs on under it.
@@ -209,7 +239,7 @@ private struct RecoveryConfirmSheet: View {
         .accessibilityIdentifier("recoveryConfirm")
     }
 
-    @ViewBuilder private var consequence: some View {
+    @ViewBuilder private func consequence(_ failure: String?) -> some View {
         if let failure {
             Text(failure).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.warnInk)
                 .fixedSize(horizontal: false, vertical: true)
@@ -220,6 +250,11 @@ private struct RecoveryConfirmSheet: View {
         }
     }
 
+    /// Clears only this sheet's own version: a sheet still leaving never clears a newer pick.
+    private func close() {
+        if store.navigation.versionRestore?.recovery.id == recovery.id { store.navigation.versionRestore = nil }
+    }
+
     private func dismiss() {
         guard !restoring else { return }
         motion.close(reduced: reduced, onClose: close)
@@ -227,15 +262,21 @@ private struct RecoveryConfirmSheet: View {
 
     private func restore() {
         guard !restoring, store.redrawFixture == nil else { return }
-        restoring = true
-        Task {
+        let id = recovery.id
+        store.navigation.versionRestore?.restoring = true
+        Task { @MainActor [store, reduced] in
             let outcome = await store.restoreVersion(recovery)
-            restoring = false
+            guard store.navigation.versionRestore?.recovery.id == id else { return }
             switch outcome {
-            case .restored: failure = nil
+            case .restored:
+                store.navigation.versionRestore = nil
             case .failed(let reason):
-                withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) { failure = reason }
-            case .notNow: break
+                store.navigation.versionRestore?.restoring = false
+                withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) {
+                    store.navigation.versionRestore?.failure = reason
+                }
+            case .notNow:
+                store.navigation.versionRestore?.restoring = false
             }
         }
     }
@@ -244,6 +285,7 @@ private struct RecoveryConfirmSheet: View {
 private struct RecoveryRestoreButton: View {
     let title: String
     let restoring: Bool
+    var enabled = true
     let action: () -> Void
 
     var body: some View {
@@ -254,11 +296,11 @@ private struct RecoveryRestoreButton: View {
             }
             .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
             .dsPill(DS.Color.accent)
-            .opacity(restoring ? RedrawSpec.disabledOpacity : 1)
+            .opacity(restoring || !enabled ? RedrawSpec.disabledOpacity : 1)
             .contentShape(Capsule(style: .continuous))
         }
         .dsPressStyle()
-        .disabled(restoring)
+        .disabled(restoring || !enabled)
         .accessibilityIdentifier("recoveryRestore")
     }
 }

@@ -108,7 +108,12 @@ struct EntrySheetOverlay: View {
             motion.settleIfDragging(reduced: reduced)
         }
         .onAppear { model.leaving = false }
-        .onChange(of: motion.settledForVoiceOver) { _, settled in if settled { firstFocus = true } }
+        .onChange(of: motion.settledForVoiceOver) { _, settled in
+            // Only onto this sheet as it is: not while it leaves, nor under a list, panel or manager on top of it.
+            guard settled, !motion.closing, model.drawer == nil, !model.managingCategories,
+                  !model.categoryPanel || model.categoryOnly else { return }
+            firstFocus = true
+        }
         .onChange(of: motion.closing) { _, closing in model.leaving = closing }
         .onChange(of: model.drawer == .calendar) { wasOpen, isOpen in
             if wasOpen && !isOpen { calendarFocus = .timePill }
@@ -379,8 +384,7 @@ struct EntrySheetView: View {
 
     private var form: some View {
         VStack(spacing: .zero) {
-            EntryTopHeaderView(model: model)
-                .accessibilityFocused(firstFocus)
+            EntryTopHeaderView(model: model, firstFocus: firstFocus)
             EntryAmountBlockView(model: model)
                 .padding(.top, EntrySpec.amountTop)
                 .padding(.horizontal, DS.Space.s20)
@@ -451,6 +455,8 @@ struct EntryGrabber: View {
 struct EntryTopHeaderView: View {
     static let tabs: [EntryType] = [.expense, .income, .transfer]
     let model: EntrySheetViewModel
+    /// VoiceOver: lands on the selected type, the sheet's first control (M42).
+    var firstFocus: AccessibilityFocusState<Bool>.Binding? = nil
     @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
@@ -478,6 +484,7 @@ struct EntryTopHeaderView: View {
                 .accessibilityHint("切换到\(type.title)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier("entryNature_" + type.rawValue)
+                .modifier(OptionalAccessibilityFocus(binding: selected ? firstFocus : nil))
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -1378,7 +1385,6 @@ struct EntryCategoryPanelView: View {
             HStack {
                 Text("分类").dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink)
                     .accessibilityAddTraits(.isHeader)
-                    .modifier(OptionalAccessibilityFocus(binding: titleFocus))
                 Spacer()
                 Button { model.managingCategories = true } label: {
                     HStack(spacing: DS.Space.s4) {
@@ -1406,6 +1412,8 @@ struct EntryCategoryPanelView: View {
                             ForEach(row) { category in
                                 EntryCategoryCircle(name: category.name, icon: category.entryIcon,
                                                     selected: model.draft.category == category.name) { pick(category) }
+                                    // VoiceOver: the panel's first circle, when the panel is the whole sheet (M42).
+                                    .modifier(OptionalAccessibilityFocus(binding: category.id == model.categories.first?.id ? titleFocus : nil))
                             }
                             ForEach(row.count..<EntrySpec.categoryColumns, id: \.self) { _ in
                                 Color.clear.frame(maxWidth: .infinity, maxHeight: DS.Stroke.hairline).accessibilityHidden(true)

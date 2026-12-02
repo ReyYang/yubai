@@ -285,7 +285,8 @@ extension AppStore {
     }
 
     /// 恢复版本: reads the kept version, writes it as the ledger, and only after the disk write has finished
-    /// adopts it and goes home. A failed read or write leaves everything as it was and says why.
+    /// adopts it and goes home. Runs as a storage operation (no edit, sync or shortcut can write in between),
+    /// after every pending write. A failed read or write leaves everything as it was and says why.
     func restoreVersion(_ recovery: Recovery) async -> VersionRestore {
         // A load, a storage operation or a write-failure recovery in progress: a moment, not a failure.
         guard !ledger.loadingLedger, !ledger.storageBusy, !ledger.recoveringWriteFailure else { return .notNow }
@@ -294,16 +295,25 @@ extension AppStore {
             navigation.error = nil
             return reason.map(VersionRestore.failed) ?? .notNow
         }
-        let revision = ledger.ledgerRevision, repository = sync.localRepository, location = sync.ledgerLocation
+        guard !sync.syncBusy, !sync.checkingCloudAvailability else { return .notNow }
+        ledger.storageBusy = true
+        defer { finishStorageOperation() }
+        await flushPersistence()
+        let revision = ledger.ledgerRevision, repository = sync.localRepository
+        // An unreadable ledger stopped sync setup before it learned the location: use the saved one, so an iCloud
+        // ledger's restore is marked for upload and the cloud copy cannot overwrite it later.
+        let unreadable = ledger.loadFailure != nil
+        let location = unreadable ? persistedLedgerLocation : sync.ledgerLocation
         do {
-            let restored = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try repository.readRecovery(recovery) }.value
-            guard ledger.ledgerRevision == revision else { throw YubaiError.invalid("账本刚有变化，请重试这一步。") }
-            try restored.validate()
             let saved: Ledger
             if isDesignFixture {
-                saved = restored
+                saved = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try repository.readRecovery(recovery) }.value
             } else {
-                saved = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) {
+                // `reset` runs even on a queue a failed save has shut (the very case that leaves a ledger unreadable),
+                // and reopens it once the restored ledger is on disk.
+                saved = try await ledger.ledgerWriter.reset {
+                    let restored = try repository.readRecovery(recovery)
+                    try restored.validate()
                     let wasPending = repository.hasPendingSync
                     if location == .iCloud { try repository.markPendingSync(true) }
                     do { return try repository.restoreBackup(restored) } catch {
@@ -312,13 +322,21 @@ extension AppStore {
                     }
                 }.value
             }
+            // Nothing should have changed the ledger meanwhile (storage was busy); if it did, the disk now holds the
+            // restored version and the app follows the disk.
+            if ledger.ledgerRevision != revision { ledger.persistenceEpoch &+= 1 }
             cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; navigation.billUndo = nil
             ledger.clearUndo(); navigation.toast = "已恢复到所选版本"; navigation.sheet = nil
-            if location == .iCloud, !isDesignFixture {
-                ledger.lastUploadedPersistenceRevision = ledger.ledgerRevision
-                sync.pendingUpload = saved; sync.pendingUploadPreservingRecovery = true
-                sync.pendingUploadRecoveryReason = "恢复版本"
-                Task { await synchronizeLedger() }
+            if !isDesignFixture, location == .iCloud {
+                if unreadable {
+                    // Sync was never set up: setting it up now finds the pending marker and uploads.
+                    Task { await configureSync() }
+                } else {
+                    ledger.lastUploadedPersistenceRevision = ledger.ledgerRevision
+                    sync.pendingUpload = saved; sync.pendingUploadPreservingRecovery = true
+                    sync.pendingUploadRecoveryReason = "恢复版本"
+                    Task { await synchronizeLedger() }
+                }
             }
             return .restored
         } catch { return .failed(error.localizedDescription) }

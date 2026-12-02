@@ -64,6 +64,9 @@ struct ContentFade {
         return ProcessInfo.processInfo.systemUptime - openedAt > EntrySpec.openingTapBlock
     }
     @ObservationIgnored private var dragOrigin: CGFloat?
+    /// The finger's travel before the sheet took the drag over (the 6 pt decision): not applied, so the sheet
+    /// starts from exactly where it was drawn and follows only what the finger does from then on.
+    @ObservationIgnored private var dragStartTranslation: CGFloat = 0
     @ObservationIgnored private var sealed = false
     @ObservationIgnored private var height: CGFloat = 0
     @ObservationIgnored private var started: Bool
@@ -180,12 +183,13 @@ struct ContentFade {
             if opacity != 1 { withAnimation(nil) { opacity = 1 } }
             let current = position(at: .now)
             dragOrigin = current
+            dragStartTranslation = value.translation.height
             offset = current
             flight = nil
             closing = false
             openedAt = nil
         }
-        let movement = (dragOrigin ?? 0) + value.translation.height
+        let movement = (dragOrigin ?? 0) + value.translation.height - dragStartTranslation
         // Spec-Gestures: 向下 1:1；向上橡皮筋 y = 40 × (1 − 1 / (1 + d / 120)).
         offset = movement >= 0 ? movement
             : -EntrySpec.rubberLimit * (1 - 1 / (1 + -movement / EntrySpec.rubberScale))
