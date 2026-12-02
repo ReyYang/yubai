@@ -202,18 +202,17 @@ extension RedrawFixture {
 
 /// canvas C1-Receipt-Reading's paper: eight grey lines on a 250 × 304 slip.
 private struct ReceiptFixturePaper: View {
-    private static let widths: [CGFloat] = [0.6, 0.8, 0.7, 0.85, 0.5, 0.75, 0.65, 0.4]
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            ForEach(Self.widths.indices, id: \.self) { index in
+        VStack(alignment: .leading, spacing: RedrawSpec.receiptFixtureLineGap) {
+            ForEach(RedrawSpec.receiptFixtureLines.indices, id: \.self) { index in
                 Capsule().fill(DS.Color.separator)
-                    .frame(width: 250 * Self.widths[index], height: 7)
+                    .frame(width: RedrawSpec.receiptFixtureWide * RedrawSpec.receiptFixtureLines[index],
+                           height: RedrawSpec.receiptFixtureLine)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: .zero)
         }
-        .padding(.top, 16).padding(.horizontal, 18)
-        .frame(width: 250, height: 304, alignment: .topLeading)
+        .padding(.top, RedrawSpec.receiptFixtureLineGap).padding(.horizontal, RedrawSpec.receiptFixtureInset)
+        .frame(width: RedrawSpec.receiptFixtureWide, height: RedrawSpec.receiptFixtureTall, alignment: .topLeading)
         .background(DS.Color.raised)
     }
 }

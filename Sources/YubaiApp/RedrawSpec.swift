@@ -68,7 +68,7 @@ enum RedrawSpec {
     /// Room under the form so its last row scrolls clear of the primary button. canvas C1-Plan
     static let planScrollBottom: CGFloat = 110
     /// The fade over the form above the primary button: its height, and where it turns solid. canvas C1-Plan
-    static let planFadeHeight: CGFloat = 120
+    static let planFadeExtent: CGFloat = 120
     static let planFadeSolid: CGFloat = 0.3
     /// Integer digits from which the amount drops from n-spine-lg to t-title. canvas C1-Spec 状态清单
     static let planAmountShrinkDigits = 9
@@ -94,10 +94,10 @@ enum RedrawSpec {
     /// The sheet's top sits this far above the safe area's top edge. canvas C1-Receipt (top 52)
     static let receiptAboveSafeArea: CGFloat = 10
     /// The photo card, the paper inside it, and the reading status' distance from its bottom. canvas C1-Receipt-Reading
-    static let receiptPhotoHeight: CGFloat = 360
+    static let receiptPhotoExtent: CGFloat = 360
     static let receiptPaperVertical: CGFloat = 28
     static let receiptPaperSide: CGFloat = 60
-    static let receiptPaperRadius: CGFloat = 6
+    static let receiptPaperCorner: CGFloat = 6
     static let receiptStatusBottom: CGFloat = 18
     /// The reading dots: size, the still frame's three levels, and seconds per breath (not drawn; an unhurried pulse).
     static let receiptDot: CGFloat = 8
@@ -107,6 +107,13 @@ enum RedrawSpec {
     static let receiptNoAIIcon: CGFloat = 40
     static let receiptNoAITop: CGFloat = 185
     /// The total block: gap between the total and its line, and its padding. canvas C1-Receipt
+    /// The fixture photo: a 250 × 304 slip, eight 7 pt lines 16 apart, 18 in from the sides. canvas C1-Receipt-Reading
+    static let receiptFixtureWide: CGFloat = 250
+    static let receiptFixtureTall: CGFloat = 304
+    static let receiptFixtureLines: [CGFloat] = [0.6, 0.8, 0.7, 0.85, 0.5, 0.75, 0.65, 0.4]
+    static let receiptFixtureLine: CGFloat = 7
+    static let receiptFixtureLineGap: CGFloat = 16
+    static let receiptFixtureInset: CGFloat = 18
     static let receiptTotalGap: CGFloat = 2
     /// Canvas 6, less the 2 pt the rounded 40 pt figure's line box runs taller than the drawn 46.
     static let receiptTotalTop: CGFloat = 4

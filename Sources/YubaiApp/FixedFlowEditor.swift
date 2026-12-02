@@ -153,7 +153,7 @@ struct FixedFlowEditor: View {
                 LinearGradient(stops: [.init(color: DS.Color.bg.opacity(0), location: 0),
                                        .init(color: DS.Color.bg, location: RedrawSpec.planFadeSolid)],
                                startPoint: .top, endPoint: .bottom)
-                    .frame(height: RedrawSpec.planFadeHeight)
+                    .frame(height: RedrawSpec.planFadeExtent)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 RevealPrimaryButton(title: planID == nil ? "加上" : "保存", enabled: canSave, identifier: "fixedFlowSave", action: save)
@@ -197,31 +197,17 @@ struct FixedFlowEditor: View {
                 .frame(width: DS.Size.iconTile, height: DS.Size.iconTile)
                 .background(filled ? DS.Color.accentSoft : DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
                 .accessibilityHidden(true)
-            TextField("名字", text: $form.title, prompt: Text("名字").foregroundStyle(DS.Color.ink3))
-                .dsText(DS.Font.tTitle).fontWeight(.regular)
-                .foregroundStyle(DS.Color.ink)
-                .tint(DS.Color.accent)
+            DSFormTextField(label: "名字", prompt: "名字", text: $form.title, font: DS.Font.tTitle, weight: .regular, identifier: "fixedFlowTitle")
                 .focused($focus, equals: .title)
                 .submitLabel(.next)
                 .onSubmit { focus = .amount }
-                .accessibilityIdentifier("fixedFlowTitle")
         }
         .padding(.horizontal, DS.Space.s16)
         .frame(minHeight: DS.Size.rowBill2)
         .overlay(alignment: .bottom) { separator(DS.Space.s16 + DS.Size.iconTile + DS.Space.s12) }
         row(title: "金额", height: DS.Size.rowBill2) {
-            TextField("金额", text: amountText, prompt: Text("0.00").foregroundStyle(DS.Color.ink3))
-                .dsText(amountFont)
-                .monospacedDigit()
-                .multilineTextAlignment(.trailing)
-                .lineLimit(1)
-                .foregroundStyle(DS.Color.ink)
-                .tint(DS.Color.accent)
+            DSFormTextField(label: "金额", prompt: "0.00", text: amountText, font: amountFont, amount: true, identifier: "fixedFlowAmount")
                 .focused($focus, equals: .amount)
-                #if os(iOS)
-                .keyboardType(.decimalPad)
-                #endif
-                .accessibilityIdentifier("fixedFlowAmount")
         }
     }
 

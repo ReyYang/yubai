@@ -227,7 +227,7 @@ struct ReceiptCapturePage: View {
                 DS.Color.surface
                 if let photo, let image = ReceiptPhotoImage.image(photo) {
                     image.resizable().scaledToFit()
-                        .clipShape(.rect(cornerRadius: RedrawSpec.receiptPaperRadius, style: .continuous))
+                        .clipShape(.rect(cornerRadius: RedrawSpec.receiptPaperCorner, style: .continuous))
                         .padding(.vertical, RedrawSpec.receiptPaperVertical)
                         .padding(.horizontal, RedrawSpec.receiptPaperSide)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -235,7 +235,7 @@ struct ReceiptCapturePage: View {
                 }
                 if phase == .reading { ReceiptReadingStatus().padding(.bottom, RedrawSpec.receiptStatusBottom) }
             }
-            .frame(height: RedrawSpec.receiptPhotoHeight)
+            .frame(height: RedrawSpec.receiptPhotoExtent)
             .clipShape(.rect(cornerRadius: DS.Radius.m, style: .continuous))
             if let failure { failureBar(failure) }
         }

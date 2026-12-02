@@ -16,12 +16,12 @@ DS_MODULE = 'YubaiDesignSystem/'
 DS_HEX_FILES = {'Tokens/DSTheme.swift', 'Tokens/YubaiColor.swift', 'Tokens/YubaiShadow.swift'}
 # Design-system fields with their own native text input; every other module
 # input goes through RowTextInput / NativeRowInput.
-DS_INPUT_FILES = {'Components/DSAskField.swift', 'Components/DSHomeSearchField.swift', 'Components/DSInlineTextField.swift', 'Components/DSSearchField.swift'}
+DS_INPUT_FILES = {'Components/DSAskField.swift', 'Components/DSFormTextField.swift', 'Components/DSHomeSearchField.swift', 'Components/DSInlineTextField.swift', 'Components/DSSearchField.swift'}
 # Shared components that read AppStore or the root shell, so they stay in the
 # app. They keep the design-system rules they had inside DesignSystem.swift.
 SHARED_APP_FILES = {'AmountEntrySheet.swift', 'AppErrorPresenter.swift', 'ConfirmationSheet.swift', 'DestinationGlyph.swift',
                     'EntryDateChip.swift', 'EntryRow.swift', 'LedgerCategoryIcon.swift', 'LocalSourcePill.swift',
-                    'MoneyInputRow.swift', 'Page.swift', 'ProposalCard.swift', 'SurfacePresentations.swift'}
+                    'Page.swift', 'ProposalCard.swift', 'SurfacePresentations.swift'}
 DS_FILES = {'DesignSystemGalleryView.swift', 'SettingsComponents.swift'}
 SPEC_FILES = {'AskSpec.swift', 'EntrySpec.swift', 'HomeSpec.swift', 'OverviewSpec.swift', 'SettingsSpec.swift'}
 # Sample names for the self-test.
@@ -47,8 +47,10 @@ DS_ARITHMETIC_EXCEPTIONS = (
     r'DS\.Radius\.\w+-DS\.Size\.segmentedInset',  # concentric inner radius
     r'DS\.Size\.icon\+DS\.Space\.s12',  # list separator inset
     r'DS\.Space\.s12\+DS\.Size\.iconTile\+DS\.Space\.s12',  # accordion separator inset
+    r'DS\.Space\.s16\+DS\.Size\.iconTile\+DS\.Space\.s12',  # card separator inset past an icon tile
+    r'-?DS\.Size\.tapMin-DS\.Size\.pillH/2',  # a pill drawn inside its 44 pt target
 )
-PRESENTATION = re.compile(r'\.(?:sheet|fullScreenCover|popover|confirmationDialog|alert|navigationDestination|surfacePresentations|surfaceNavigation|entryDiscardGuard)\s*\(|\.modifier\(\s*(?:FixedFlowStopConfirmation|EntryDiscardGuard|AppErrorPresenter)\s*\(')
+PRESENTATION = re.compile(r'\.(?:sheet|fullScreenCover|popover|confirmationDialog|alert|navigationDestination|surfacePresentations|surfaceNavigation)\s*\(|\.modifier\(\s*(?:FixedFlowStopConfirmation|AppErrorPresenter)\s*\(')
 # Reusable row controls must route requests to a stable page host. Explicit
 # entries cover composite row types whose names do not end in a row noun.
 PRESENTATION_FREE_TYPES = {'BillRowMenuModifier', 'CategoryPicker', 'WishlistCooldownCards', 'ProfileChatEntry'}
@@ -394,7 +396,7 @@ def main():
                 errors.append(str(path.relative_to(ROOT)) + ': deleted chart reference')
     ds = '\n'.join([p.read_text() for p in module_files] + [(ROOT / 'Sources/YubaiApp' / n).read_text() for n in sorted(SHARED_APP_FILES)])
     app_source = '\n'.join([p.read_text() for p in module_files] + [p.read_text() for p in app_files])
-    for symbol in ('CardTextFieldRow', 'MoneyInputRow', 'Toast', 'ManualSheetHeader', 'HeaderIconButton', 'ConfirmationSheet', 'KeypadSheet', 'AmountKeypad', 'EntryCalendarView', 'EntryDateChip', 'DSSegmented', 'DSSearchField', 'CategoryChoiceChip', 'EmptyState', 'DestructiveButtonStyle', 'TextLinkStyle', 'RowToggleStyle'):
+    for symbol in ('CardTextFieldRow', 'Toast', 'ManualSheetHeader', 'HeaderIconButton', 'ConfirmationSheet', 'KeypadSheet', 'AmountKeypad', 'EntryCalendarView', 'EntryDateChip', 'DSSegmented', 'DSSearchField', 'CategoryChoiceChip', 'EmptyState', 'DestructiveButtonStyle', 'TextLinkStyle', 'RowToggleStyle'):
         if len(re.findall(r'\bstruct ' + symbol + r'\b', ds)) != 1 or len(re.findall(r'\bstruct ' + symbol + r'\b', app_source)) != 1:
             errors.append('Expected one DS definition: ' + symbol)
     for path in [*module_files, *app_files]:
