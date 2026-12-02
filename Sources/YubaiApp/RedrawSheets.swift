@@ -108,9 +108,14 @@ struct RevealSheetContainer<Content: View>: View {
 struct RevealScrollTop: ViewModifier {
     @Binding var atTop: Bool
 
-    func body(content: Content) -> some View {
-        content.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 1 } action: { _, top in
-            atTop = top
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 1 } action: { _, top in
+                atTop = top
+            }
+        } else {
+            // macOS 14 cannot read the offset: never claim the top, so a drag always stays with the scroll.
+            content.onAppear { atTop = false }
         }
     }
 }
