@@ -298,11 +298,12 @@ struct AccountListSheet: View {
                     }
                     .padding(.bottom, geo.safeAreaInsets.bottom)
                 }
-                .frame(maxHeight: geo.size.height, alignment: .bottom)
+                // Painted on the list's own height: the frame below takes all the height offered.
                 .background {
                     UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
                         .fill(DS.Color.bg)
                 }
+                .frame(maxHeight: geo.size.height, alignment: .bottom)
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
                 .accessibilityAction(.escape, dismiss)

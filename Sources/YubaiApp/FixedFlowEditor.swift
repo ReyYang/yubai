@@ -352,7 +352,7 @@ struct FixedFlowEditor: View {
         }
         Button { focus = nil; pickingAccount = true } label: {
             row(title: form.inflow ? "收到哪里" : "从哪付") {
-                valueWithChevron(icon: account?.kind.icon ?? .acctDebit, text: store.ledger.accountName(form.accountID))
+                valueWithChevron(icon: account?.kind.icon, text: store.ledger.accountName(form.accountID))
             }
             .contentShape(Rectangle())
         }
@@ -438,9 +438,9 @@ struct FixedFlowEditor: View {
         .padding(.top, DS.Space.s4).padding(.horizontal, DS.Space.s12).padding(.bottom, DS.Space.s12)
     }
 
-    private func valueWithChevron(icon: DS.Icon, text: String) -> some View {
+    private func valueWithChevron(icon: DS.Icon?, text: String) -> some View {
         HStack(spacing: RedrawSpec.planValueGap) {
-            DSIconView(icon: icon, size: RedrawSpec.planRowIcon, color: DS.Color.ink3).accessibilityHidden(true)
+            if let icon { DSIconView(icon: icon, size: RedrawSpec.planRowIcon, color: DS.Color.ink3).accessibilityHidden(true) }
             Text(text).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1)
             DSIconView(icon: .chevron, size: RedrawSpec.planRowChevron, color: DS.Color.chevron).accessibilityHidden(true)
         }
