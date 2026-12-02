@@ -29,6 +29,9 @@ struct SpringFlight {
     /// position. The spring then drives the reveal edge, not the sheet; a grab or a close turns what is left
     /// of the reveal into a whole-sheet offset first, so the edge never jumps.
     private(set) var revealing = false
+    /// Opened by the reveal: only the content fades (in, or on a grab); the base stays opaque. Off for a
+    /// Reduce Motion / VoiceOver open and for a Reduce Motion close, where the whole sheet fades.
+    private(set) var contentFades = false
     /// Uptime when the opening spring started. For `EntrySpec.openingTapBlock` after that, a scrim tap is
     /// meant for the sheet still rising into place (tap recognised on lift included), so it must not
     /// close it (产品审计 42). Cleared once the user drags or the sheet closes.
@@ -69,6 +72,7 @@ struct SpringFlight {
         } else if reveals {
             offset = height
             revealing = true
+            contentFades = true
             openedAt = ProcessInfo.processInfo.systemUptime
             EntryRenderDiagnostics.mark("reveal")
             withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) { opacity = 1 }
@@ -166,6 +170,7 @@ struct SpringFlight {
         pendingCompletion = onClose
         if reduced {
             flight = nil
+            contentFades = false
             withAnimation(DSMotion.animation(.entrySheet, reduceMotion: reduced, property: .opacity)?.speed(EntrySpec.fadeSpeed)) { opacity = 0 }
             fadeTask = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(EntrySpec.reduceMotionDuration)) }
@@ -245,13 +250,13 @@ struct EntrySheetPositionModifier: ViewModifier {
             let y = motion.position(at: tick.date)
             let reveal = motion.revealOffset(at: tick.date)
             content
-                .opacity(base == nil ? 1 : motion.opacity)
+                .opacity(motion.contentFades ? motion.opacity : 1)
                 .modifier(EntryRevealMask(base: base, inset: reveal))
                 .offset(y: y)
                 .background(alignment: .bottom) {
                     if y < 0 { fill.frame(height: -y).allowsHitTesting(false) }
                 }
-                .opacity(base == nil ? motion.opacity : 1)
+                .opacity(motion.contentFades ? 1 : motion.opacity)
                 // A closing sheet is leaving: touches go to what it uncovers, not to the sheet (产品审计 4).
                 .allowsHitTesting(!motion.closing)
         }

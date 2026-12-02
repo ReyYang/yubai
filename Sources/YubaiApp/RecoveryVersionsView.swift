@@ -169,8 +169,8 @@ private struct RecoveryConfirmSheet: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
+            // While restoring the scrim still takes the touch (so 返回 underneath cannot), but does not close.
             EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismiss)
-                .allowsHitTesting(!restoring)
                 .ignoresSafeArea()
             VStack(alignment: .leading, spacing: .zero) {
                 VStack(spacing: .zero) {

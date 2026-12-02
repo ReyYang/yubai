@@ -60,7 +60,7 @@ public struct Recovery: Identifiable, Sendable {
     public var id: URL { url }; public var url: URL; public var date: Date; public var name: String
     public init(url: URL, date: Date, name: String) { self.url = url; self.date = date; self.name = name }
     /// The operation the version was kept before: the file name is `stamp-xxxxxxxx-reason` (older files may lack
-    /// the 8-character tag). The old 按对方分 label reads as today's 按商户整理.
+    /// the 8-character tag). The pre-rename merchant-sorting label reads as today's 按商户整理.
     public var reason: String {
         let parts = name.split(separator: "-", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
         var reason = name

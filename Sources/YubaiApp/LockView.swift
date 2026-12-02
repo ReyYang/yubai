@@ -53,9 +53,9 @@ struct LockView: View {
                 if let feedback {
                     LockAmberBar(text: biometry.name + (feedback == .lockedOut ? " 已锁定" : " 没认出来"))
                         .padding(.horizontal, DS.Space.s16)
-                        .transition(reduced ? AnyTransition.opacity
-                            : AnyTransition.offset(y: DS.Space.s28).combined(with: .opacity)
-                                .animation(DSMotion.animation(.popIn, reduceMotion: reduced, property: .opacity)))
+                        // Rises from space-28 below with bouncy; under Reduce Motion it only fades.
+                        .transition((reduced ? AnyTransition.opacity : AnyTransition.offset(y: DS.Space.s28).combined(with: .opacity))
+                            .animation(DSMotion.animation(.popIn, reduceMotion: reduced, property: .opacity)))
                 }
                 buttons(feedback: feedback, biometry: biometry)
                     .padding(.horizontal, DS.Space.s20)
