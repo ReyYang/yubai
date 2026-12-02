@@ -9,7 +9,8 @@ import YubaiDesignSystem
     static let shared = AppStore()
     let overviewFixture: OverviewFixture?
     let settingsFixture = SettingsFixture.current
-    var isDesignFixture: Bool { HomeFixture.current != nil || overviewFixture != nil || settingsFixture != nil }
+    let redrawFixture = RedrawFixture.current
+    var isDesignFixture: Bool { HomeFixture.current != nil || overviewFixture != nil || settingsFixture != nil || redrawFixture != nil }
 
     let ledger: LedgerState
     let sync: SyncState
@@ -21,7 +22,7 @@ import YubaiDesignSystem
     let selection = BillSelectionState()
 
     private static func fixtureNow(_ overviewFixture: OverviewFixture?) -> Date? {
-        overviewFixture?.now ?? SettingsFixture.current?.now ?? HomeFixture.current?.now
+        overviewFixture?.now ?? SettingsFixture.current?.now ?? HomeFixture.current?.now ?? RedrawFixture.current?.now
     }
     private static var onboardingFixture: Bool {
         if case .onboard = SettingsFixture.current { return true }
@@ -58,6 +59,21 @@ import YubaiDesignSystem
             overview.accountValuationInitial = seed.valuationAmount
             ledger.loadingLedger = false
             install(seed.ledger)
+            return
+        }
+        if let redrawFixture {
+            let seed = redrawFixture.makeLedger()
+            ledger.loadingLedger = false
+            install(seed.ledger)
+            if redrawFixture.isLock {
+                ledger.locked = true
+                navigation.lockFeedback = redrawFixture.lockFeedback
+                navigation.lockBiometry = redrawFixture.lockBiometry
+            } else if redrawFixture == .restore || redrawFixture.isVersions {
+                ledger.loadFailure = RedrawFixture.unreadableReason
+            } else if redrawFixture.isTriage {
+                navigation.tabRouteRequest = .triage(seed.triage)
+            }
             return
         }
         if let settingsFixture {

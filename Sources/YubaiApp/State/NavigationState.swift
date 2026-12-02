@@ -32,6 +32,15 @@ import YubaiCore
 
     // MARK: Messages
     var error: String?
+    /// The lock screen's amber bar after an unlock that did not work.
+    var lockFeedback: LockFeedback?
+    /// 恢复版本's confirm sheet: which version and how its restore is going. Kept here, not in the page, so a
+    /// lock (which takes the pages down) or the page going away loses neither a restore in flight nor its failure.
+    var versionRestore: VersionRestoreState?
+    /// How many 恢复版本 pages are up; with none, the root shows the confirm sheet itself.
+    var versionPagesShown = 0
+    /// What the phone's biometry allows right now (refreshed on the lock screen and after each try).
+    var lockBiometry = LockBiometryState(kind: .none)
     /// 出错的第二类：不丢数据也不要授权的失败，底部琥珀提示条。一次一条，新的替换旧的。
     var warning: WarningBar?
     var errorHosts: [UUID] = []

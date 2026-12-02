@@ -60,7 +60,6 @@ private struct AppErrorPresenter: ViewModifier {
                     }
                 }
                 #endif
-                if store.ledger.loadFailure != nil { Button("恢复账本") { store.navigation.error = nil; store.navigation.sheet = .history } }
                 Button("知道了", role: .cancel) { store.navigation.error = nil }
             } message: { Text(store.navigation.error ?? "") }
     }

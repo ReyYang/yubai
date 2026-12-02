@@ -68,7 +68,7 @@ struct TabNavigationLink<Content: View, Label: View>: View {
 }
 
 enum AppSheet: Identifiable {
-    case imports, backup, history, syncVersions, addEntry, addPlan
+    case imports, backup, syncVersions, addEntry, addPlan
     case editEntry(UUID), editPlan(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
     case ask(String)
     case frequentEntries
@@ -144,6 +144,7 @@ enum AppSheet: Identifiable {
         // A ledger boundary discards all tab NavigationPaths and pager state together.
         RootView().id(store.navigation.navigationRevision).environment(store).tint(YubaiColor.brandInk)
             .preferredColorScheme(rootColorScheme)
+            .modifier(RedrawFixtureTypeSize(size: store.redrawFixture?.typeSize))
     }
 }
 
@@ -151,7 +152,11 @@ enum AppSheet: Identifiable {
 private struct UnlockClearsWarning: ViewModifier {
     @Environment(AppStore.self) private var store
     func body(content: Content) -> some View {
-        content.onChange(of: store.ledger.locked) { _, locked in if !locked { store.navigation.warning = nil } }
+        content.onChange(of: store.ledger.locked) { _, locked in if !locked {
+            store.navigation.warning = nil; store.navigation.lockFeedback = nil
+            // A confirm sheet that was closing when the lock took it down stays closed.
+            if store.navigation.versionRestore?.closing == true { store.navigation.versionRestore = nil }
+        } }
     }
 }
 
@@ -208,12 +213,19 @@ struct RootView: View {
         ZStack {
             ZStack {
                 if store.ledger.loadingLedger { LedgerLoadingPlaceholder() }
-                else if store.ledger.locked { lockedView }
-                else if let failure = store.ledger.loadFailure { recoveryView(failure) }
+                else if store.ledger.locked {
+                    // Unlocking fades the lock away over the page as it was (an open 记一笔 included).
+                    LockView().zIndex(1)
+                        .transition(AnyTransition.opacity.passingTouchesWhenLeaving
+                            .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)))
+                }
+                else if let failure = store.ledger.loadFailure { LedgerUnreadableView(reason: failure) }
                 else if store.ledger.needsOnboarding { OnboardView().transition(AnyTransition.opacity.passingTouchesWhenLeaving) }
                 else { mainContentWithInboxLifecycle }
             }
             .modifier(RootCoveredByOverlay())
+            // 恢复版本's confirm sheet when its page is gone (a lock took the pages down): the restore lives on.
+            RecoveryConfirmRootHost()
         }
         .environment(\.yubaiToastClearance, hasToast ? toastHeight : 0)
         .surfacePresentations()
@@ -565,25 +577,9 @@ struct RootView: View {
         case .imports: ImportView()
         case .ask: EmptyView()
         case .backup: BackupView()
-        case .history: RecoveryVersionsView()
         case .syncVersions: SyncVersionsView()
         case .frequentEntries: FrequentEntriesView().manualSheetHeader("编辑常用", cancelTitle: "关闭", showsAction: false)
         }
-    }
-    var lockedView: some View {
-        VStack(spacing: YubaiSpace.space8) {
-            Spacer()
-            BrandMark(size: YubaiSize.tapMin * 2 + YubaiSpace.space8).accessibilityLabel("余白，账本已锁定")
-            Spacer()
-            Button("解锁") { Task { await store.unlock() } }.buttonStyle(PrimaryButtonStyle())
-            #if os(iOS)
-            Button("用手机密码") { Task { await store.unlock(useBiometrics: false) } }
-                .frame(minHeight: YubaiSize.tapMin).accessibilityHint("打开设备身份验证，可使用手机密码解锁")
-            #endif
-        }.padding(YubaiSpace.insetPage).accessibilityIdentifier("lockedPage")
-    }
-    func recoveryView(_ message: String) -> some View {
-        VStack(spacing: YubaiSpace.gapSection) { DSIconView(icon: .warning, size: YubaiFont.amountDisplay.size); Text("账本需要恢复").yubaiFont(YubaiFont.lead); Text(message).foregroundStyle(YubaiColor.labelSecondary); Button("查看本地恢复记录") { store.navigation.sheet = .history }; Button("从备份恢复") { store.navigation.sheet = .backup } }.padding(YubaiSpace.gapSection).frame(maxWidth: YubaiSize.sheetMinimumWidth)
     }
 }
 

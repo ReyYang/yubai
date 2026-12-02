@@ -76,6 +76,22 @@ extension AppStore {
         sync.syncMonitor = nil
         sync.locations = LedgerLocations(local: sync.localRepository, cloudDirectory: nil)
     }
+    /// `canEditLedger()` without its messages: whether an edit could start right now (to grey a button out).
+    var ledgerEditable: Bool {
+        !ledger.loadingLedger && !ledger.storageBusy && !ledger.recoveringWriteFailure && !ledger.locked
+            && sync.syncChoice == nil && !sync.switchingLedgerLocation && !sync.choosingSyncVersion
+    }
+    /// Whether 恢复版本 can run now: an editable ledger with no sync and no import organization going (an
+    /// organization checkpoint writes outside the storage lock and would land over the restore).
+    var restoreAvailable: Bool {
+        ledgerEditable && !sync.syncBusy && !sync.checkingCloudAvailability
+            && !organizer.organizingPendingImports && organizer.organizingBatchID == nil
+    }
+    /// Where the person keeps the ledger, as last saved. Unlike `sync.ledgerLocation` this is right even when
+    /// the local mirror could not be read and sync setup stopped early.
+    var persistedLedgerLocation: LedgerLocation {
+        UserDefaults.standard.string(forKey: locationKey).flatMap(LedgerLocation.init(rawValue:)) ?? .local
+    }
     func canEditLedger(allowLockedCapture: Bool = false) -> Bool {
         guard !ledger.loadingLedger, !ledger.storageBusy, !ledger.recoveringWriteFailure else { return false }
         guard !ledger.locked || allowLockedCapture else { navigation.error = "请先解锁账本。"; return false }

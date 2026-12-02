@@ -26,6 +26,8 @@ struct OnboardingAccount: Identifiable, Equatable {
         set { savingPad = newValue > 0 ? EntryKeypad(amount: newValue) : EntryKeypad() }
     }
     var focusSaving = false
+    /// M42: shut while one step crossfades into the next.
+    let gate = CrossfadeGate()
     var editing: UUID?
     var accounts: [OnboardingAccount] = [
         .init(type: .debit, name: "储蓄卡", selected: false), .init(type: .alipay, name: "支付宝", selected: false),
@@ -57,8 +59,6 @@ struct OnboardingAccount: Identifiable, Equatable {
 struct OnboardView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var reduced
-    @State private var forward = true
-
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("onboardBody")
@@ -71,17 +71,19 @@ struct OnboardView: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, SettingsSpec.titleSide).padding(.top, DS.Space.s20)
                     .contentTransition(.opacity)
-                Group {
-                    switch draft.step {
-                    case 1: OnboardPayday(draft: draft, now: store.ledger.financialNow)
-                    case 2: OnboardSaving(draft: draft)
-                    default: OnboardAccounts(draft: draft)
+                // M42: in place, no slide — the leaving and the coming step share one spot while they crossfade.
+                ZStack(alignment: .topLeading) {
+                    Group {
+                        switch draft.step {
+                        case 1: OnboardPayday(draft: draft, now: store.ledger.financialNow)
+                        case 2: OnboardSaving(draft: draft)
+                        default: OnboardAccounts(draft: draft)
+                        }
                     }
+                    .id(draft.step)
+                    .transition(AnyTransition.opacity.passingTouchesWhenLeaving
+                        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)))
                 }
-                .id(draft.step)
-                .transition((reduced ? AnyTransition.opacity : .asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
-                                                              removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
-                    .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
                 Spacer(minLength: .zero)
             }
             VStack(spacing: .zero) {
@@ -96,6 +98,8 @@ struct OnboardView: View {
                 }
             }
         }
+        // M42: the whole new step, its keypad included, takes no input of any kind while the steps crossfade.
+        .modifier(CrossfadeGated(gate: draft.gate, disables: true))
         .ignoresSafeArea(.container, edges: .bottom)
         .background(DS.Color.bg.ignoresSafeArea())
         .accessibilityElement(children: .contain)
@@ -118,6 +122,7 @@ struct OnboardView: View {
                     Capsule(style: .continuous).fill(index <= step ? DS.Color.accent : DS.Color.track).frame(height: SettingsSpec.progressHeight)
                 }
             }
+            .animation(DSMotion.animation(.control, reduceMotion: reduced), value: step)
             .padding(.trailing, SettingsSpec.progressTrailing)
             .accessibilityElement(children: .ignore).accessibilityLabel("第 \(step) 步，共 3 步")
         }
@@ -132,6 +137,7 @@ struct OnboardView: View {
     }
 
     private func next(_ draft: OnboardingDraft) {
+        guard draft.gate.isOpen else { return }
         guard draft.step == 3 else { move(to: draft.step + 1, draft); return }
         guard store.settingsFixture == nil else { return }
         let accounts = draft.accounts.filter(\.selected).map {
@@ -145,16 +151,17 @@ struct OnboardView: View {
 
     private func back() {
         let draft = store.navigation.onboarding
-        guard draft.step > 1 else { return }
+        guard draft.step > 1, draft.gate.isOpen else { return }
         move(to: draft.step - 1, draft)
     }
 
     private func move(to step: Int, _ draft: OnboardingDraft) {
-        forward = step > draft.step
-        withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { draft.step = step }
+        draft.gate.start()
+        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced)) { draft.step = step }
     }
 
     private func press(_ key: String, _ draft: OnboardingDraft) {
+        guard draft.gate.isOpen else { return }
         if draft.focusSaving { draft.savingPad.press(key) } else { draft.takeHomePad.press(key) }
     }
 }
@@ -170,7 +177,9 @@ private struct OnboardPayday: View {
         // Counts today and the last day, like 首页 (SpendableBreakdown.daysLeft).
         let left = days(Dates.day(now), cycle.end) + 1
         VStack(spacing: .zero) {
-            DSDayGrid(selection: draft.day, cellHeight: SettingsSpec.onboardDayCell, identifier: "onboardDay_") { draft.day = $0 }
+            DSDayGrid(selection: draft.day, cellHeight: SettingsSpec.onboardDayCell, identifier: "onboardDay_") { day in
+                if draft.gate.isOpen { draft.day = day }
+            }
             VStack(spacing: .zero) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("第一个周期").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
@@ -212,7 +221,7 @@ private struct OnboardSaving: View {
         let chips = SettingsSummary.savingChips(takeHome: draft.takeHome)
         let custom = draft.saving > 0 && !chips.contains(draft.saving)
         VStack(spacing: SettingsSpec.balanceTop) {
-            Button { draft.focusSaving = false } label: {
+            Button { if draft.gate.isOpen { draft.focusSaving = false } } label: {
                 HStack(alignment: .firstTextBaseline) {
                     Text("每月到手").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
                     Spacer(minLength: DS.Space.s8)
@@ -245,7 +254,10 @@ private struct OnboardSaving: View {
                 }
                 SettingsChips(chips: chips.map { .init(id: "\($0)", title: SettingsDisplay.cny($0), selected: $0 == draft.saving) }
                               + (custom ? [.init(id: "\(draft.saving)", title: SettingsDisplay.cny(draft.saving), selected: true)] : []),
-                              outlined: true) { id in draft.saving = Int64(id) ?? 0; draft.focusSaving = true }
+                              outlined: true) { id in
+                    guard draft.gate.isOpen else { return }
+                    draft.saving = Int64(id) ?? 0; draft.focusSaving = true
+                }
                     .padding(.top, SettingsSpec.chipsTop)
             }
             .padding(.horizontal, DS.Space.s16).padding(.vertical, SettingsSpec.amountVertical)
@@ -255,7 +267,7 @@ private struct OnboardSaving: View {
                     .strokeBorder(draft.focusSaving ? DS.Color.accent : DS.Color.separator, lineWidth: draft.focusSaving ? SettingsSpec.savingBorder : DS.Stroke.hairline)
             }
             .contentShape(Rectangle())
-            .onTapGesture { draft.focusSaving = true }
+            .onTapGesture { if draft.gate.isOpen { draft.focusSaving = true } }
         }
         .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s20)
     }
@@ -282,6 +294,7 @@ private struct OnboardAccounts: View {
                       spacing: SettingsSpec.accountGap) {
                 ForEach(draft.accounts) { account in tile(account) }
                 Button {
+                    guard draft.gate.isOpen else { return }
                     draft.editing = nil
                     store.navigation.settingsSheet = .accountAdd(.debit, onboarding: true)
                 } label: {
@@ -320,6 +333,7 @@ private struct OnboardAccounts: View {
     /// First tap selects; the next opens the balance: a new one through 添加账户, a filled one to change it.
     private func tile(_ account: OnboardingAccount) -> some View {
         Button {
+            guard draft.gate.isOpen else { return }
             if !account.selected, let index = draft.accounts.firstIndex(where: { $0.id == account.id }) {
                 withAnimation(DSMotion.animation(.control, reduceMotion: reduced)) { draft.accounts[index].selected = true }
             } else if account.amount == nil {

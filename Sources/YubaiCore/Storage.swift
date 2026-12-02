@@ -58,6 +58,16 @@ public enum LedgerCodec {
 }
 public struct Recovery: Identifiable, Sendable {
     public var id: URL { url }; public var url: URL; public var date: Date; public var name: String
+    public init(url: URL, date: Date, name: String) { self.url = url; self.date = date; self.name = name }
+    /// The operation the version was kept before: the file name is `stamp-xxxxxxxx-reason` (older files may lack
+    /// the 8-character tag). The pre-rename merchant-sorting label reads as today's 按商户整理.
+    public var reason: String {
+        let parts = name.split(separator: "-", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        var reason = name
+        if parts.count == 3, Int64(parts[0]) != nil, parts[1].count == 8 { reason = parts[2] }
+        else if parts.count >= 2, Int64(parts[0]) != nil { reason = parts.dropFirst().joined(separator: "-") }
+        return reason == "\u{6309}\u{5bf9}\u{65b9}\u{5206}" ? "按商户整理" : reason
+    }
 }
 public enum LedgerSyncError: Error { case changed }
 
