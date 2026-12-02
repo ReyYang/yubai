@@ -57,8 +57,6 @@ struct OnboardingAccount: Identifiable, Equatable {
 struct OnboardView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var reduced
-    @State private var forward = true
-
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("onboardBody")
@@ -79,13 +77,15 @@ struct OnboardView: View {
                     }
                 }
                 .id(draft.step)
-                .transition((reduced ? AnyTransition.opacity : .asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
-                                                              removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
-                    .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                // M42: in place, no slide — a tap never lands on a step still moving under the finger.
+                .transition(AnyTransition.opacity.passingTouchesWhenLeaving
+                    .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)))
                 Spacer(minLength: .zero)
             }
             VStack(spacing: .zero) {
                 DSButton(draft.step == 3 ? "开始用余白" : "下一步", enabled: canContinue(draft)) { next(draft) }
+                    // M42: ignores taps while the steps crossfade.
+                    .modifier(CrossfadeTapGuard(trigger: draft.step))
                     .accessibilityIdentifier("onboardNext")
                     .padding(.horizontal, DS.Space.s20)
                     .padding(.bottom, draft.step == 2 ? OverviewSpec.valuationApplyTop : SettingsSpec.buttonBottom)
@@ -118,6 +118,7 @@ struct OnboardView: View {
                     Capsule(style: .continuous).fill(index <= step ? DS.Color.accent : DS.Color.track).frame(height: SettingsSpec.progressHeight)
                 }
             }
+            .animation(DSMotion.animation(.control, reduceMotion: reduced), value: step)
             .padding(.trailing, SettingsSpec.progressTrailing)
             .accessibilityElement(children: .ignore).accessibilityLabel("第 \(step) 步，共 3 步")
         }
@@ -150,8 +151,7 @@ struct OnboardView: View {
     }
 
     private func move(to step: Int, _ draft: OnboardingDraft) {
-        forward = step > draft.step
-        withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { draft.step = step }
+        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced)) { draft.step = step }
     }
 
     private func press(_ key: String, _ draft: OnboardingDraft) {

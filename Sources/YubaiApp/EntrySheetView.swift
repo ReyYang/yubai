@@ -30,7 +30,7 @@ struct EntrySheetOverlay: View {
         self.model = model
         self.onClose = onClose
         self.onReceipt = onReceipt
-        _motion = State(initialValue: EntrySheetMotion(settled: model.settled))
+        _motion = State(initialValue: EntrySheetMotion(settled: model.settled, reveals: true))
         _displayedMonth = State(initialValue: DSCalendarPopover.initialMonth(for: model.draft.date, now: model.now))
     }
 
@@ -50,7 +50,7 @@ struct EntrySheetOverlay: View {
                 }
                 if model.categoryOnly {
                     EntryCategoryPanelView(model: model, safeBottom: bottom, maxHeight: maxHeight, confirm: save)
-                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, fill: DS.Color.bg))
+                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, fill: DS.Color.bg, base: DS.Color.bg))
                 } else {
                     EntrySheetView(model: model, safeBottom: bottom, maxHeight: maxHeight,
                                    calendarFocus: $calendarFocus, pillFocus: $pillFocus, formScroll: $formScroll,
@@ -62,7 +62,7 @@ struct EntrySheetOverlay: View {
                         // Always `.all`: switching the mask when a list closes rebuilds the gesture and swallows
                         // the next tap. `sheetDrag` already declines while a list is open.
                         .simultaneousGesture(sheetDrag, including: .all)
-                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose))
+                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, base: DS.Color.bg))
                         .accessibilityHidden(model.categoryPanel || model.drawer?.isPopover == true)
                 }
                 if model.categoryPanel && !model.categoryOnly {
