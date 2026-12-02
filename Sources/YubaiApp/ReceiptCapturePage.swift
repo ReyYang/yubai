@@ -163,7 +163,7 @@ struct ReceiptCapturePage: View {
                 sheet(atTop: atTop, bottom: bottom)
             }
             if pickingAccount {
-                AccountListSheet(title: nil, accounts: accounts, selected: accountID, pick: { accountID = $0 }, close: { pickingAccount = false })
+                AccountListSheet(title: nil, accounts: accounts, selected: accountID, pick: { if let id = $0 { accountID = id } }, close: { pickingAccount = false })
             }
             if let picker = categoryPicker {
                 EntrySheetOverlay(model: picker, onClose: { categoryPicker = nil }).id(picker.id)

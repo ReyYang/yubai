@@ -40,6 +40,73 @@ struct FixedFlowForm: Equatable {
     }
 }
 
+extension FixedFlowForm {
+    /// The form for `planID`, or a new one. 每月's day is the plan's own (`monthlyDay`, else its due date's day),
+    /// never the pending occurrence's, which a short month clamps.
+    static func load(planID: UUID?, in ledger: Ledger, now: Date) -> FixedFlowForm {
+        var form = FixedFlowForm()
+        if let planID, let plan = ledger.plans.first(where: { $0.id == planID }),
+           let edit = FixedFlows.edit(planID: planID, in: ledger, now: now) {
+            form.inflow = edit.inflow
+            form.title = edit.title
+            form.amount = Money.input(edit.amount)
+            form.frequency = edit.frequency
+            form.monthlyDay = plan.monthlyDay ?? Dates.calendar.component(.day, from: plan.dueDate)
+            form.firstDate = edit.date
+            form.accountID = edit.accountID
+            form.category = edit.category
+            form.autoPay = edit.autoPay
+            form.estimated = edit.estimated
+            form.intoFixedSavings = edit.intoFixedSavings
+            form.installments = edit.installments
+        } else {
+            form.monthlyDay = Dates.calendar.component(.day, from: now)
+            form.firstDate = Dates.day(now)
+            form.accountID = ManualBookkeeping.defaultAccount(in: ledger)?.id
+        }
+        return form
+    }
+
+    /// What saving writes, and the plan it writes; `change` is nil when an edit changes nothing.
+    /// Dates go to `FixedFlows.update` only when the user moved them, so a rename keeps the schedule as it was.
+    func saving(planID: UUID?, initial: FixedFlowForm, in ledger: Ledger, now: Date) throws -> (change: ChangeSet?, plan: Plan)? {
+        guard let draft else { return nil }
+        guard let planID else {
+            let plan = FixedFlows.newPlan(draft, now: now)
+            return (ChangeSet(source: "用户操作", reason: "加上固定收支", items: [.addPlan(plan)]), plan)
+        }
+        guard let old = ledger.plans.first(where: { $0.id == planID }) else { return nil }
+        let monthly = frequency == .monthly
+        let dayMoved = monthly && (initial.frequency != .monthly || monthlyDay != initial.monthlyDay)
+        do {
+            let change = try FixedFlows.update(planID: planID, title: draft.title, amount: draft.amount, frequency: frequency,
+                                               date: monthly ? initial.firstDate : firstDate, accountID: draft.accountID,
+                                               category: draft.category, installments: draft.installments, autoPay: draft.autoPay,
+                                               estimated: draft.estimated, in: ledger, now: now,
+                                               intoFixedSavings: draft.intoFixedSavings, monthlyDay: dayMoved ? monthlyDay : nil)
+            let plan = change.items.lazy.compactMap { item -> Plan? in
+                if case let .updatePlan(plan) = item { return plan }
+                return nil
+            }.first ?? old
+            return (change, plan)
+        } catch FixedFlowEditError.noChanges {
+            return (nil, old)
+        }
+    }
+
+    /// The salary 还能花 counts paydays from, with arrival confirmation on, is never paid automatically
+    /// (`FixedFlows.autoSettle` skips it): judged on the ledger this form would save, not the one it opened on.
+    func anchorLocked(planID: UUID?, initial: FixedFlowForm, in ledger: Ledger, now: Date) -> Bool {
+        guard inflow, frequency == .monthly, ledger.paydayConfirmSince != nil else { return false }
+        var probe = self; probe.autoPay = false
+        guard let saved = try? probe.saving(planID: planID, initial: initial, in: ledger, now: now) else { return false }
+        var preview = ledger
+        if let index = preview.plans.firstIndex(where: { $0.id == saved.plan.id }) { preview.plans[index] = saved.plan }
+        else { preview.plans.append(saved.plan) }
+        return Finance.anchorPlan(in: preview, now: now)?.id == saved.plan.id
+    }
+}
+
 /// The part of the form opened in place under its row.
 enum FixedFlowExpansion: Equatable {
     case otherFrequency, day
@@ -71,9 +138,8 @@ struct FixedFlowEditor: View {
         self.planID = planID
         self.close = close
         let fixture = RedrawFixture.current
-        var start = FixedFlowEditor.load(store: store, planID: planID)
-        let anchored = FixedFlowEditor.anchorLocked(start, planID: planID, store: store)
-        if anchored { start.autoPay = false }
+        var start = FixedFlowForm.load(planID: planID, in: store.ledger.current, now: store.ledger.financialNow)
+        if start.anchorLocked(planID: planID, initial: start, in: store.ledger.current, now: store.ledger.financialNow) { start.autoPay = false }
         initial = start
         var current = start
         fixture?.adjustPlanForm(&current)
@@ -89,9 +155,10 @@ struct FixedFlowEditor: View {
     private var canSave: Bool {
         form.draft != nil && (!form.autoPay || form.accountID != nil) && (planID == nil || dirty)
     }
-    /// The salary 还能花 counts paydays from, with arrival confirmation on: it is never paid automatically
-    /// (`FixedFlows.autoSettle` skips it), so 到日子自动记一笔 is off and cannot be turned on.
-    private var autoPayLocked: Bool { FixedFlowEditor.anchorLocked(form, planID: planID, store: store) }
+    /// 到日子自动记一笔 is off and cannot be turned on for the payday anchor (see `FixedFlowForm.anchorLocked`).
+    private var autoPayLocked: Bool {
+        form.anchorLocked(planID: planID, initial: initial, in: store.ledger.current, now: now)
+    }
     private var accounts: [Account] {
         store.ledger.current.visibleAccounts.filter { !$0.archived || $0.id == form.accountID }
     }
@@ -103,7 +170,9 @@ struct FixedFlowEditor: View {
             }
             if pickingAccount {
                 AccountListSheet(title: form.inflow ? "收到哪里" : "从哪付", accounts: accounts, selected: form.accountID,
-                                 pick: { form.accountID = $0 }, close: { pickingAccount = false })
+                                 unassigned: "不指定",
+                                 pick: { id in form.accountID = id; if id == nil { form.autoPay = false } },
+                                 close: { pickingAccount = false })
             }
             if let picker = categoryPicker {
                 EntrySheetOverlay(model: picker, onClose: { categoryPicker = nil }).id(picker.id)
@@ -126,6 +195,7 @@ struct FixedFlowEditor: View {
         }
         .onChange(of: autoPayLocked) { _, locked in if locked { form.autoPay = false } }
         .onChange(of: form.estimated) { _, estimated in if estimated { form.autoPay = false } }
+        .onChange(of: form.frequency) { _, frequency in if frequency == .once { form.installments = nil } }
     }
 
     /// The consequence line: only an amount that changed has somewhere to go back to.
@@ -202,6 +272,8 @@ struct FixedFlowEditor: View {
                 .focused($focus, equals: .title)
                 .submitLabel(.next)
                 .onSubmit { focus = .amount }
+                // A tap during the reveal would raise the keyboard with the sheet still moving.
+                .allowsHitTesting(motion.opened)
         }
         .padding(.horizontal, DS.Space.s16)
         .frame(minHeight: DS.Size.rowBill2)
@@ -209,6 +281,7 @@ struct FixedFlowEditor: View {
         row(title: "金额", height: DS.Size.rowBill2) {
             DSFormTextField(label: "金额", prompt: "0.00", text: amountText, font: amountFont, amount: true, identifier: "fixedFlowAmount")
                 .focused($focus, equals: .amount)
+                .allowsHitTesting(motion.opened)
         }
     }
 
@@ -295,7 +368,11 @@ struct FixedFlowEditor: View {
     private var account: Account? { store.ledger.current.accounts.first { $0.id == form.accountID } }
 
     private var dayText: String {
-        form.frequency == .monthly ? "\(form.monthlyDay) 号" : FixedFlowPresentation.monthDay(form.firstDate) + "起"
+        switch form.frequency {
+        case .monthly: "\(form.monthlyDay) 号"
+        case .once: FixedFlowPresentation.monthDay(form.firstDate)
+        default: FixedFlowPresentation.monthDay(form.firstDate) + "起"
+        }
     }
 
     private func frequencyChip(_ value: Frequency, title: String) -> some View {
@@ -395,7 +472,7 @@ struct FixedFlowEditor: View {
                     switchRow("到账放进存着", isOn: $form.intoFixedSavings, identifier: "fixedFlowIntoFixedSavings")
                         .overlay(alignment: .bottom) { separator(DS.Space.s16) }
                 }
-                row(title: "期数") { installmentsStepper }
+                if form.frequency != .once { row(title: "期数") { installmentsStepper } }
             }
             .transition(.opacity)
         }
@@ -494,23 +571,12 @@ struct FixedFlowEditor: View {
     }
 
     private func save() {
-        guard canSave, let draft = form.draft else { return }
-        let now = now
+        guard canSave else { return }
+        var saving = form
+        if autoPayLocked { saving.autoPay = false }
+        let now = now, planID = planID, initial = initial
         if store.update(planID == nil ? "加上固定收支" : "改固定收支", entryMotion: false, { ledger in
-            if let planID {
-                do {
-                    let date = form.frequency == .monthly ? initial.firstDate : form.firstDate
-                    let change = try FixedFlows.update(planID: planID, title: draft.title, amount: draft.amount, frequency: draft.frequency,
-                                                       date: date, accountID: draft.accountID, category: draft.category,
-                                                       installments: draft.installments, autoPay: draft.autoPay, estimated: draft.estimated,
-                                                       in: ledger, now: now, intoFixedSavings: draft.intoFixedSavings,
-                                                       monthlyDay: draft.monthlyDay)
-                    try change.apply(to: &ledger)
-                } catch FixedFlowEditError.noChanges { }
-            } else {
-                let plan = FixedFlows.newPlan(draft, now: now)
-                try ChangeSet(source: "用户操作", reason: "加上固定收支", items: [.addPlan(plan)]).apply(to: &ledger)
-            }
+            try saving.saving(planID: planID, initial: initial, in: ledger, now: now)?.change?.apply(to: &ledger)
         }) {
             focus = nil
             motion.close(reduced: reduced, sealed: true, onClose: close)
@@ -519,47 +585,10 @@ struct FixedFlowEditor: View {
 
     // MARK: Loading
 
-    static let otherFrequencies: [Frequency] = [.weekly, .fortnightly, .quarterly, .halfYearly]
+    static let otherFrequencies: [Frequency] = [.once, .weekly, .fortnightly, .quarterly, .halfYearly]
 
     static func defaultIncomeCategory(in store: AppStore) -> String {
         let names = FixedFlows.categories(inflow: true, in: store.ledger.current)
         return names.first { $0 == "其他收入" } ?? names.last ?? "其他收入"
-    }
-
-    private static func load(store: AppStore, planID: UUID?) -> FixedFlowForm {
-        let ledger = store.ledger.current, now = store.ledger.financialNow
-        var form = FixedFlowForm()
-        if let planID, let edit = FixedFlows.edit(planID: planID, in: ledger, now: now) {
-            form.inflow = edit.inflow
-            form.title = edit.title
-            form.amount = Money.input(edit.amount)
-            form.frequency = edit.frequency
-            form.monthlyDay = edit.monthlyDay ?? Dates.calendar.component(.day, from: edit.date)
-            form.firstDate = edit.date
-            form.accountID = edit.accountID
-            form.category = edit.category
-            form.autoPay = edit.autoPay
-            form.estimated = edit.estimated
-            form.intoFixedSavings = edit.intoFixedSavings
-            form.installments = edit.installments
-        } else {
-            form.monthlyDay = Dates.calendar.component(.day, from: now)
-            form.firstDate = Dates.day(now)
-            form.accountID = ManualBookkeeping.defaultAccount(in: ledger)?.id
-        }
-        return form
-    }
-
-    /// Whether this plan is (or, saved, would be) the payday anchor while arrival confirmation is on.
-    static func anchorLocked(_ form: FixedFlowForm, planID: UUID?, store: AppStore) -> Bool {
-        guard form.inflow, form.frequency == .monthly else { return false }
-        var ledger = store.ledger.current
-        guard ledger.paydayConfirmSince != nil else { return false }
-        let now = store.ledger.financialNow
-        if let planID { return Finance.anchorPlan(in: ledger, now: now)?.id == planID }
-        guard let draft = form.draft else { return false }
-        let plan = FixedFlows.newPlan(draft, now: now)
-        ledger.plans.append(plan)
-        return Finance.anchorPlan(in: ledger, now: now)?.id == plan.id
     }
 }

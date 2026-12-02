@@ -253,10 +253,17 @@ struct AccountListSheet: View {
     let title: String?
     let accounts: [Account]
     let selected: UUID?
-    let pick: (UUID) -> Void
+    /// A top row that picks no account (固定收支's 不指定); `nil` leaves it out.
+    var unassigned: String? = nil
+    let pick: (UUID?) -> Void
     let close: () -> Void
     @Environment(\.dsReduceMotion) private var reduced
     @State private var motion = EntrySheetMotion(settled: false)
+
+    private struct Choice: Identifiable { let id: UUID?; let icon: DS.Icon?; let name: String }
+    private var choices: [Choice] {
+        (unassigned.map { [Choice(id: nil, icon: nil, name: $0)] } ?? []) + accounts.map { Choice(id: $0.id, icon: $0.kind.icon, name: $0.name) }
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -294,14 +301,15 @@ struct AccountListSheet: View {
 
     private var list: some View {
         VStack(spacing: .zero) {
-            ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
-                Button { motion.close(reduced: reduced) { pick(account.id); close() } } label: {
+            let choices = choices
+            ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
+                Button { motion.close(reduced: reduced) { pick(choice.id); close() } } label: {
                     HStack(spacing: DS.Space.s12) {
-                        DSIconView(icon: account.kind.icon, size: DS.Size.icon, color: DS.Color.ink3)
-                        Text(account.name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink)
+                        if let icon = choice.icon { DSIconView(icon: icon, size: DS.Size.icon, color: DS.Color.ink3) }
+                        Text(choice.name).dsText(DS.Font.tBody).foregroundStyle(choice.id == nil ? DS.Color.ink2 : DS.Color.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: DS.Space.s8)
-                        if account.id == selected { DSIconView(icon: .done, size: DS.Size.icon, color: DS.Color.accent) }
+                        if choice.id == selected { DSIconView(icon: .done, size: DS.Size.icon, color: DS.Color.accent) }
                     }
                     .padding(.horizontal, DS.Space.s16)
                     .frame(minHeight: DS.Size.rowBill)
@@ -309,10 +317,10 @@ struct AccountListSheet: View {
                 }
                 .dsPressStyle()
                 .overlay(alignment: .bottom) {
-                    if index < accounts.count - 1 { DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16) }
+                    if index < choices.count - 1 { DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16) }
                 }
-                .accessibilityAddTraits(account.id == selected ? .isSelected : [])
-                .accessibilityIdentifier("accountListRow_" + account.name)
+                .accessibilityAddTraits(choice.id == selected ? .isSelected : [])
+                .accessibilityIdentifier("accountListRow_" + choice.name)
             }
         }
         .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
