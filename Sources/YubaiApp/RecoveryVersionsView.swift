@@ -53,6 +53,9 @@ enum RecoveryVersionsText {
 struct VersionRestoreState {
     let recovery: Recovery
     var restoring = false
+    /// The sheet has started to leave. Set at once, so a lock that takes the view down mid-close (and its
+    /// completion with it) does not bring the sheet back after unlock.
+    var closing = false
     /// Why the last try did not work: shown in place of the consequence line, with 再试一次.
     var failure: String?
 }
@@ -108,7 +111,11 @@ struct RecoveryVersionsView: View {
         .toolbar(.hidden, for: .navigationBar)
         #endif
         .accessibilityIdentifier("recoveryVersions")
-        .onAppear { store.navigation.versionPagesShown += 1 }
+        .onAppear {
+            store.navigation.versionPagesShown += 1
+            // A sheet that was leaving when its view went away does not come back.
+            if store.navigation.versionRestore?.closing == true { store.navigation.versionRestore = nil }
+        }
         .onDisappear { store.navigation.versionPagesShown -= 1 }
         .task {
             if let fixture = store.redrawFixture {
@@ -177,7 +184,7 @@ struct RecoveryConfirmRootHost: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        if !store.ledger.locked, store.navigation.versionPagesShown == 0, let state = store.navigation.versionRestore {
+        if !store.ledger.locked, store.navigation.versionPagesShown == 0, let state = store.navigation.versionRestore, !state.closing {
             RecoveryConfirmSheet(recovery: state.recovery).id(state.recovery.id)
         }
     }
@@ -217,13 +224,17 @@ struct RecoveryConfirmSheet: View {
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
                     .onChanged { if !restoring { motion.drag($0) } }
-                    .onEnded { if !restoring { motion.release($0, reduced: reduced, onClose: close) } })
+                    .onEnded { value in
+                        guard !restoring else { return }
+                        if motion.willDismiss(value) { store.navigation.versionRestore?.closing = true }
+                        motion.release(value, reduced: reduced, onClose: close)
+                    })
                 consequence(failure)
                     .padding(.horizontal, DS.Space.s20).padding(.bottom, DS.Space.s20)
                 // Off while the ledger cannot take a restore at all (loading, another storage task, a write
                 // being recovered): no spin that comes straight back to 恢复.
                 RecoveryRestoreButton(title: failure == nil ? "恢复" : "再试一次", restoring: restoring,
-                                      enabled: store.ledgerEditable, action: restore)
+                                      enabled: store.restoreAvailable, action: restore)
                     .padding(.horizontal, DS.Space.s20)
             }
             // The content stops at the home indicator; the sheet's colour runs on under it.
@@ -257,6 +268,7 @@ struct RecoveryConfirmSheet: View {
 
     private func dismiss() {
         guard !restoring else { return }
+        store.navigation.versionRestore?.closing = true
         motion.close(reduced: reduced, onClose: close)
     }
 

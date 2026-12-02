@@ -295,7 +295,7 @@ extension AppStore {
             navigation.error = nil
             return reason.map(VersionRestore.failed) ?? .notNow
         }
-        guard !sync.syncBusy, !sync.checkingCloudAvailability else { return .notNow }
+        guard restoreAvailable, organizer.execution == nil, !organizer.preparing else { return .notNow }
         ledger.storageBusy = true
         defer { finishStorageOperation() }
         await flushPersistence()
@@ -328,15 +328,13 @@ extension AppStore {
             cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; navigation.billUndo = nil
             ledger.clearUndo(); navigation.toast = "已恢复到所选版本"; navigation.sheet = nil
             if !isDesignFixture, location == .iCloud {
-                if unreadable {
-                    // Sync was never set up: setting it up now finds the pending marker and uploads.
-                    Task { await configureSync() }
-                } else {
-                    ledger.lastUploadedPersistenceRevision = ledger.ledgerRevision
-                    sync.pendingUpload = saved; sync.pendingUploadPreservingRecovery = true
-                    sync.pendingUploadRecoveryReason = "恢复版本"
-                    Task { await synchronizeLedger() }
-                }
+                // Set before storage is released (the deferred finish): no older pending upload can go out first
+                // and put the cloud's copy back over the restore.
+                ledger.lastUploadedPersistenceRevision = ledger.ledgerRevision
+                sync.pendingUpload = saved; sync.pendingUploadPreservingRecovery = true
+                sync.pendingUploadRecoveryReason = "恢复版本"
+                // Sync was never set up for an unreadable ledger: setting it up now uploads the pending restore.
+                Task { if unreadable { await configureSync() } else { await synchronizeLedger() } }
             }
             return .restored
         } catch { return .failed(error.localizedDescription) }

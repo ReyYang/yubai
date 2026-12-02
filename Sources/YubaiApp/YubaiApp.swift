@@ -152,7 +152,11 @@ enum AppSheet: Identifiable {
 private struct UnlockClearsWarning: ViewModifier {
     @Environment(AppStore.self) private var store
     func body(content: Content) -> some View {
-        content.onChange(of: store.ledger.locked) { _, locked in if !locked { store.navigation.warning = nil; store.navigation.lockFeedback = nil } }
+        content.onChange(of: store.ledger.locked) { _, locked in if !locked {
+            store.navigation.warning = nil; store.navigation.lockFeedback = nil
+            // A confirm sheet that was closing when the lock took it down stays closed.
+            if store.navigation.versionRestore?.closing == true { store.navigation.versionRestore = nil }
+        } }
     }
 }
 
