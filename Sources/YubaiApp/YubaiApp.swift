@@ -144,6 +144,7 @@ enum AppSheet: Identifiable {
         // A ledger boundary discards all tab NavigationPaths and pager state together.
         RootView().id(store.navigation.navigationRevision).environment(store).tint(YubaiColor.brandInk)
             .preferredColorScheme(rootColorScheme)
+            .modifier(RedrawFixtureTypeSize(size: store.redrawFixture?.typeSize))
     }
 }
 

@@ -33,10 +33,13 @@ enum RedrawSpec {
     /// Time column. canvas C1-Versions
     static let versionsTimeColumn: CGFloat = 48
     static let versionsChevron: CGFloat = 14
-    /// Two-line rows at accessibility sizes. canvas C1-Versions-AX
+    /// Two-line rows at accessibility sizes: the canvas draws 10 / 2 around 30 + 28 pt lines; iOS AX1 lines are taller,
+    /// so these keep the drawn 80 pt row. canvas C1-Versions-AX
     static let versionsChevronAX: CGFloat = 18
-    static let versionsAXGap: CGFloat = 2
-    static let versionsAXVertical: CGFloat = 10
+    static let versionsAXGap: CGFloat = 0
+    /// The day heading's 16 pt top, less the extra leading of its AX1 line. measured against canvas C1-Versions-AX
+    static let versionsHeaderTopAX: CGFloat = 14.3
+    static let versionsAXVertical: CGFloat = 7
     /// Confirm sheet's title row. canvas C1-Versions-Confirm
     static let confirmHeader: CGFloat = 52
     /// Restoring ring on the primary button. canvas C1-Versions-Restoring
@@ -54,6 +57,9 @@ enum RedrawSpec {
     /// Card's top and bottom padding. canvas C1-Triage
     static let triageCardTop: CGFloat = 18
     static let triageCardBottom: CGFloat = 6
+    /// The amount's line box, trimmed to where the canvas draws its digits. measured against canvas C1-Triage
+    static let triageAmountTrimTop: CGFloat = 0.7
+    static let triageAmountTrimBottom: CGFloat = 1.6
     /// 原文's chevron. canvas C1-Triage
     static let triageChevron: CGFloat = 16
     /// Side padding inside a pill button. canvas C1-Triage

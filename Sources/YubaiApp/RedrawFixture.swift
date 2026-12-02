@@ -77,7 +77,9 @@ enum RedrawFixture: String, CaseIterable {
         ledger.accounts = [bank]
         ledger.preferences.onboardingComplete = true
         ledger.updatedAt = now
-        ledger.categories = Self.categories.map { Category($0) } + [Category("其他支出"), Category("工资", income: true)]
+        // 医疗 has no name rule of its own; the board draws it with the 药箱.
+        ledger.categories = Self.categories.map { $0 == "医疗" ? Category($0, "cross.case") : Category($0) }
+            + [Category("其他支出"), Category("工资", income: true)]
         ledger.preferences.categoryOrder = Self.categories
         guard isTriage else { return (ledger, []) }
         var ids: [UUID] = []
@@ -91,5 +93,14 @@ enum RedrawFixture: String, CaseIterable {
             ids.append(entry.id)
         }
         return (ledger, ids)
+    }
+}
+
+/// The -AX boards: the whole app at the drawn type size.
+struct RedrawFixtureTypeSize: ViewModifier {
+    let size: DynamicTypeSize?
+
+    func body(content: Content) -> some View {
+        if let size { content.dynamicTypeSize(size) } else { content }
     }
 }

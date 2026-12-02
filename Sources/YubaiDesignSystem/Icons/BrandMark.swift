@@ -31,7 +31,9 @@ public struct BrandMark: View {
                     }
                 }
             }.offset(x: size * 13.4 / 24, y: size * 6.4 / 24)
-        }.frame(width: size, height: size).accessibilityElement(children: .ignore).accessibilityLabel("余白")
+        }
+        // Top-leading: the offsets above place each part on the 24 grid from the corner, as the SVG does.
+        .frame(width: size, height: size, alignment: .topLeading).accessibilityElement(children: .ignore).accessibilityLabel("余白")
     }
     public init(size: CGFloat = 43, background: Color = YubaiColor.canvas, jumpTrigger: Int = 0) {
         self.size = size

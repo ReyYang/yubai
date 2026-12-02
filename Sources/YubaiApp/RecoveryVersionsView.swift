@@ -61,7 +61,8 @@ struct RecoveryVersionsView: View {
         let groups = Dictionary(grouping: recoveries) { Dates.calendar.startOfDay(for: $0.date) }
             .sorted { $0.key > $1.key }
         VStack(spacing: .zero) {
-            OverviewNavigationBar(title: "恢复版本")
+            // The bar's title keeps its size at accessibility sizes, as the rows grow (canvas C1-Versions-AX).
+            OverviewNavigationBar(title: "恢复版本").dynamicTypeSize(...DynamicTypeSize.large)
             ScrollView {
                 VStack(alignment: .leading, spacing: .zero) {
                     ForEach(groups, id: \.key) { day, rows in
@@ -69,7 +70,8 @@ struct RecoveryVersionsView: View {
                             .dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink2)
                             .accessibilityAddTraits(.isHeader)
                             .padding(.horizontal, DS.Space.s20)
-                            .padding(.top, DS.Space.s16).padding(.bottom, RedrawSpec.versionsHeaderBottom)
+                            .padding(.top, typeSize.isAccessibilitySize ? RedrawSpec.versionsHeaderTopAX : DS.Space.s16)
+                            .padding(.bottom, RedrawSpec.versionsHeaderBottom)
                         VStack(spacing: .zero) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, recovery in
                                 row(recovery, now: now, separator: index < rows.count - 1)
@@ -144,7 +146,7 @@ struct RecoveryVersionsView: View {
 
     private func time(_ recovery: Recovery) -> some View {
         Text(RecoveryVersionsText.time(recovery.date)).dsText(DS.Font.tLabelStrong)
-            .fontDesign(.rounded).monospacedDigit().foregroundStyle(DS.Color.ink)
+            .foregroundStyle(DS.Color.ink)
     }
 
     private func operation(_ recovery: Recovery) -> some View {
@@ -188,15 +190,16 @@ private struct RecoveryConfirmSheet: View {
                 RecoveryRestoreButton(title: failure == nil ? "恢复" : "再试一次", restoring: restoring, action: restore)
                     .padding(.horizontal, DS.Space.s20)
             }
-            .safeAreaPadding(.bottom)
-            .background(DS.Color.bg)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
+            // The content stops at the home indicator; the sheet's colour runs on under it.
+            .background {
+                UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
+                    .fill(DS.Color.bg).ignoresSafeArea(edges: .bottom)
+            }
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape, dismiss)
             .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close))
         }
-        .ignoresSafeArea(.container, edges: .bottom)
         .accessibilityIdentifier("recoveryConfirm")
     }
 
