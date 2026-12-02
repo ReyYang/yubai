@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import AVFoundation
 import YubaiCore
 import YubaiDesignSystem
 #if os(iOS)
@@ -10,6 +11,8 @@ import UIKit
 struct ReceiptRequest: Equatable, Identifiable {
     let id = UUID()
     var imageData: Data?
+    /// Written already: only the close spring is left, so a lock drops the request instead of keeping it.
+    var saved = false
 }
 
 private struct ReceiptLine: Identifiable {
@@ -19,11 +22,11 @@ private struct ReceiptLine: Identifiable {
 }
 
 /// What went wrong, by what fixes it: the photo's problems are fixed by 重拍, the request's by 再试一次
-/// with the same photo.
+/// with the same photo, the AI settings' (a key the service refuses, a model it does not have) by 去设置.
 enum ReceiptFailure: Error, Equatable {
-    case photo(String), request(String)
+    case photo(String), request(String), setup(String)
 
-    var reason: String { switch self { case .photo(let text), .request(let text): text } }
+    var reason: String { switch self { case .photo(let text), .request(let text), .setup(let text): text } }
 }
 
 /// The camera (or the photo library) comes up full screen first; the sheet is revealed once there is a photo.
@@ -61,6 +64,12 @@ struct ReceiptCaptureFlow: View {
             .ignoresSafeArea()
         }
         #endif
+        // The camera is presented above everything, the lock included: it goes, and with no photo yet so does the flow.
+        .onChange(of: store.ledger.locked) { _, locked in
+            guard locked, capturing else { return }
+            capturing = false
+            if photo == nil { close() }
+        }
     }
 }
 
@@ -77,7 +86,10 @@ struct ReceiptCapturePage: View {
     @State private var selected = Set<Int>()
     @State private var choices: [Int: CategoryAssignment] = [:]
     @State private var shop = ""
-    @State private var shopHint: CategoryAssignment?
+    /// The shop's guessed category for a merged entry, by the direction of the rows merged.
+    @State private var shopHints: [Nature: CategoryAssignment] = [:]
+    /// The photo `lines` were read from: a retake that fails leaves both as they were.
+    @State private var draftPhoto: Data?
     @State private var mode = ReceiptEntryMode.separate
     @State private var accountID: UUID?
     @State private var prepared: [EntryDraft] = []
@@ -92,6 +104,7 @@ struct ReceiptCapturePage: View {
     @State private var categoryPicker: EntrySheetViewModel?
     @State private var pickingAccount = false
     @State private var confirmingDiscard = false
+    @State private var confirmingRetake = false
     private let fixture = RedrawFixture.current
 
     init(store: AppStore, photo: Data?, retake: @escaping () -> Void, close: @escaping () -> Void) {
@@ -108,7 +121,8 @@ struct ReceiptCapturePage: View {
             })
             _selected = State(initialValue: seed.selected)
             _mode = State(initialValue: seed.mode)
-            _shopHint = State(initialValue: .init(category: seed.shopCategory))
+            _shopHints = State(initialValue: [.expense: .init(category: seed.shopCategory)])
+            _draftPhoto = State(initialValue: seed.lines.isEmpty ? nil : photo)
             _reading = State(initialValue: seed.reading)
             _failure = State(initialValue: seed.failure)
         }
@@ -144,15 +158,18 @@ struct ReceiptCapturePage: View {
             + ":\(accountID?.uuidString ?? ""):\(store.ledger.ledgerRevision):\(recognitionID):" + assignments
     }
     private var canSave: Bool {
-        unavailable == nil && !reading && !preparing && failure == nil && account != nil
-            && preparedKey == selectionKey && !prepared.isEmpty
+        phase == .review && !preparing && account != nil && preparedKey == selectionKey && !prepared.isEmpty
     }
+    /// The direction of the rows a merged entry is made of.
+    private var mergedNature: Nature { checked.first?.draft.nature ?? .expense }
+    private var mergedHint: CategoryAssignment? { shopHints[mergedNature] }
 
     private enum Phase: Equatable { case unavailable, reading, failed, review }
+    /// A failure with rows already read (a retake that did not work) stays on the review, over those rows.
     private var phase: Phase {
         if unavailable != nil { return .unavailable }
-        if failure != nil { return .failed }
-        if reading || lines.isEmpty { return .reading }
+        if reading { return .reading }
+        if lines.isEmpty { return failure != nil ? .failed : .reading }
         return .review
     }
 
@@ -172,6 +189,10 @@ struct ReceiptCapturePage: View {
                 RevealDiscardSheet(title: "不保存改动？", consequence: nil, keep: { confirmingDiscard = false },
                                    leave: { confirmingDiscard = false; motion.close(reduced: reduced, onClose: close) })
             }
+            if confirmingRetake {
+                RevealDiscardSheet(title: "重拍？", consequence: "勾选和分类会清空。", leaveTitle: "重拍",
+                                   keep: { confirmingRetake = false }, leave: { confirmingRetake = false; retake() })
+            }
         }
         .task {
             guard fixture == nil, let photo, lines.isEmpty, !reading else { return }
@@ -182,6 +203,8 @@ struct ReceiptCapturePage: View {
         // Worked out once the reveal has settled, so the sheet's content is not drawn again while it opens.
         .task(id: motion.opened ? selectionKey : "") { if motion.opened { await prepare() } }
         .onChange(of: canMerge) { _, can in if !can && mode == .merged { mode = .separate } }
+        // A category picked for expenses does not carry over to merging income.
+        .onChange(of: mergedNature) { _, _ in choices[-1] = nil }
         .onChange(of: unavailable) { _, reason in if reason != nil { request?.cancel(); reading = false; prepared = [] } }
         .onChange(of: store.ledger.current.id) { _, _ in request?.cancel(); close() }
         .onDisappear { request?.cancel() }
@@ -210,7 +233,7 @@ struct ReceiptCapturePage: View {
     }
 
     private var retakeButton: some View {
-        Button(action: retake) {
+        Button(action: requestRetake) {
             Text("重拍").dsText(DS.Font.tLabelStrong).foregroundStyle(reading ? DS.Color.ink3 : DS.Color.accentInk)
                 .padding(.horizontal, DS.Space.s12)
                 .frame(minHeight: DS.Size.tapMin)
@@ -252,7 +275,11 @@ struct ReceiptCapturePage: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: DS.Space.s8)
             Button {
-                if case .photo = failure { retake() } else if let photo { start(photo) }
+                switch failure {
+                case .photo: requestRetake()
+                case .setup: openSettings()
+                case .request: if let photo { start(photo) }
+                }
             } label: {
                 Text(failureAction(failure)).dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.warnStrong)
                     .padding(.horizontal, DS.Space.s12)
@@ -271,8 +298,11 @@ struct ReceiptCapturePage: View {
     }
 
     private func failureAction(_ failure: ReceiptFailure) -> String {
-        if case .photo = failure { return "重拍" }
-        return "再试一次"
+        switch failure {
+        case .photo: "重拍"
+        case .setup: "去设置"
+        case .request: "再试一次"
+        }
     }
 
     private var unavailableBlock: some View {
@@ -301,6 +331,9 @@ struct ReceiptCapturePage: View {
 
     private func review(atTop: Binding<Bool>, bottom: CGFloat) -> some View {
         VStack(spacing: .zero) {
+            if let failure {
+                failureBar(failure).padding(.top, DS.Space.s4).padding(.horizontal, DS.Space.s16).transition(.opacity)
+            }
             VStack(alignment: .leading, spacing: RedrawSpec.receiptTotalGap) {
                 Text(Money.text(total, currency: false)).dsText(DS.Font.nHero).foregroundStyle(DS.Color.ink)
                     .contentTransition(.numericText())
@@ -313,8 +346,7 @@ struct ReceiptCapturePage: View {
             .padding(.horizontal, DS.Space.s20)
             .padding(.top, RedrawSpec.receiptTotalTop).padding(.bottom, RedrawSpec.receiptTotalBottom)
             .animation(DSMotion.animation(.number, reduceMotion: reduced), value: total)
-            ZStack(alignment: .bottom) {
-                ScrollView {
+            ScrollView {
                     VStack(spacing: DS.Space.s12) {
                         rows
                         if mode == .merged { mergedCategory }
@@ -324,14 +356,15 @@ struct ReceiptCapturePage: View {
                             .padding(.vertical, typeSize.isAccessibilitySize ? .zero : -(DS.Size.tapMin - DS.Size.pillH) / 2)
                     }
                     .padding(.horizontal, DS.Space.s16)
-                    .padding(.bottom, RedrawSpec.receiptScrollBottom)
+                    .padding(.bottom, DS.Space.s12)
                     .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: mode)
                 }
                 .scrollIndicators(.hidden)
                 .modifier(RevealScrollTop(atTop: atTop))
-                footer.padding(.bottom, bottom).background(DS.Color.bg)
-            }
+                // The footer's own height (Home area included) is what the scroll keeps clear, whatever the type size.
+                .safeAreaInset(edge: .bottom, spacing: .zero) { footer.padding(.bottom, bottom).background(DS.Color.bg) }
         }
+        .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: failure)
     }
 
     private var summary: String {
@@ -403,8 +436,8 @@ struct ReceiptCapturePage: View {
     }
 
     private var mergedCategory: some View {
-        let assignment = choices[-1] ?? shopHint
-        let nature = checked.first?.draft.nature ?? .expense
+        let assignment = choices[-1] ?? mergedHint
+        let nature = mergedNature
         let glyph = icon(assignment?.category, income: nature.categoryIncome)
         return Button { pickCategory(id: -1, nature: nature, title: shop, current: assignment) } label: {
             HStack(spacing: DS.Space.s8) {
@@ -433,7 +466,8 @@ struct ReceiptCapturePage: View {
     private var footer: some View {
         VStack(spacing: .zero) {
             Group {
-                if let availableAfter {
+                // Only a result for what is checked now: never the last account's or selection's while it recomputes.
+                if let availableAfter, preparedKey == selectionKey {
                     Text(availableAfter < 0 ? "记完超支 \(Money.text(-availableAfter, currency: false))"
                                             : "记完还能花 \(Money.text(availableAfter, currency: false))")
                         .dsText(DS.Font.tSub).monospacedDigit()
@@ -471,6 +505,11 @@ struct ReceiptCapturePage: View {
 
     // MARK: Actions
 
+    /// 重拍 with checks or categories changed asks first: a new photo's rows replace them.
+    private func requestRetake() {
+        if dirty { confirmingRetake = true } else { retake() }
+    }
+
     private func toggle(_ id: Int) {
         if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
     }
@@ -497,7 +536,8 @@ struct ReceiptCapturePage: View {
     }
 
     @MainActor private func recognize(_ data: Data) async {
-        reading = true; failure = nil; prepared = []
+        // The rows on screen and what they prepared stay until a new read replaces them.
+        reading = true; failure = nil
         let ledger = store.ledger.current
         defer { if !Task.isCancelled { reading = false } }
         do {
@@ -505,25 +545,28 @@ struct ReceiptCapturePage: View {
             let receipt: ReceiptCandidate
             do { receipt = try await Task.detached(priority: .userInitiated) { try ReceiptReader.recognize(data) }.value }
             catch { throw ReceiptFailure.photo("没认出金额") }
+            // Text but no amounts: nothing the AI returns could match the photo, so it is not asked.
+            guard !receipt.amounts.isEmpty else { throw ReceiptFailure.photo("没认出金额") }
             try Task.checkCancellation()
             guard let transport = store.assistantTransport(for: ledger, feature: .receiptRecognition) else { throw ReceiptFailure.request("没连上 AI") }
             let recognized: RecognizedReceipt
             do {
                 recognized = try await ReceiptRecognition.read(receipt, transport: transport, redactor: Redactor(ledger: ledger),
                                                                categories: ledger.categories, now: Dates.now)
-            } catch let error as YubaiError {
-                throw ReceiptCapturePage.classify(error)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                throw ReceiptFailure.request("没连上 AI")
+                throw ReceiptCapturePage.classify(error)
             }
             try Task.checkCancellation()
             guard store.ledger.current.id == ledger.id, !store.ledger.locked, unavailable == nil else {
                 throw ReceiptFailure.request("账本或设置刚变过")
             }
-            recognitionID = UUID(); shop = recognized.shop; choices = [:]; mode = .separate
-            shopHint = CategoryGuesser.guess(recognized.shop, nature: recognized.lines.first?.nature ?? .expense, in: ledger)
+            recognitionID = UUID(); shop = recognized.shop; choices = [:]; mode = .separate; draftPhoto = data
+            shopHints = [:]
+            for nature in Set(recognized.lines.map(\.nature)) {
+                shopHints[nature] = CategoryGuesser.guess(recognized.shop, nature: nature, in: ledger)
+            }
             lines = recognized.lines.enumerated().map { index, draft in
                 let assignment = recognized.assignments[index]
                 let choice = assignment.flatMap { SubcategoryClassifier.valid($0, in: ledger, nature: draft.nature) ? $0 : nil }
@@ -539,13 +582,33 @@ struct ReceiptCapturePage: View {
         }
     }
 
-    /// The recogniser's own reasons are about the photo; anything else is the request.
-    static func classify(_ error: YubaiError) -> ReceiptFailure {
-        switch error.localizedDescription {
-        case "没认出金额": .photo("没认出金额")
-        case "请核对金额和日期。": .photo("金额对不上原图")
-        default: .request("没连上 AI")
+    /// By type, not by message: the read's own reasons are the photo's, a refused key or a missing model are
+    /// the settings', anything else is the request's.
+    static func classify(_ error: Error) -> ReceiptFailure {
+        if let error = error as? ReceiptReadError {
+            return switch error {
+            case .noAmounts: .photo("没认出金额")
+            case .mismatch: .photo("金额对不上原图")
+            }
         }
+        if let error = error as? DeepSeekError {
+            switch error {
+            case .unauthorized: return .setup("AI 密钥用不了")
+            case .modelUnavailable: return .setup("模型用不了")
+            default: break
+            }
+        }
+        return .request("没连上 AI")
+    }
+
+    /// 记完还能花 (negative: 超支) after saving `drafts` exactly as 记下 would, fixed flows it links included;
+    /// nil while the balance it would start from is unknown.
+    nonisolated static func availableAfter(_ drafts: [EntryDraft], in ledger: Ledger, now: Date) throws -> Int64? {
+        var preview = ledger
+        try QuickCapture.record(drafts, in: &preview, source: "截图记", withoutOpeningApp: false, now: now)
+        let period = Finance.spendableBreakdown(preview, now: now)
+        if case .spentFallback = period.state { return nil }
+        return period.rawR
     }
 
     @MainActor private func prepare() async {
@@ -558,20 +621,24 @@ struct ReceiptCapturePage: View {
             var drafts = try ReceiptTextParser.entryDrafts(from: checked.map(\.draft), shopName: shop, mode: mode,
                                                          in: store.ledger.current, accountID: accountID)
             for index in drafts.indices {
+                // A pick replaces the whole assignment: a new main category never keeps the guessed subcategory.
                 let choice = choices[mode == .merged ? -1 : checked[index].id]
-                let hint = mode == .merged ? shopHint : checked[index].hint
-                drafts[index].category = choice?.category ?? hint?.category ?? drafts[index].category
-                drafts[index].subcategory = choice?.subcategory ?? hint?.subcategory ?? drafts[index].subcategory
+                let assignment = choice ?? (mode == .merged ? mergedHint : checked[index].hint)
+                if let assignment {
+                    drafts[index].category = assignment.category
+                    drafts[index].subcategory = assignment.subcategory
+                }
                 drafts[index].categoryUserEdited = choice != nil
             }
             let ledger = store.ledger.current, revision = store.ledger.ledgerRevision, key = selectionKey, now = store.ledger.financialNow
-            let change = ChangeSet(source: "截图记", reason: "记下", items: drafts.map { .addEntry($0) })
             let after: Int64?
             if drafts.isEmpty { after = nil }
             else if let before = fixture?.receiptAvailableBefore {
                 after = before - drafts.reduce(Int64(0)) { $0 + ($1.nature.inflow ? -$1.amount : $1.amount) }
             } else {
-                after = try? await Task.detached(priority: .userInitiated) { try ManualBookkeeping.available(after: change, in: ledger, now: now) }.value
+                after = (try? await Task.detached(priority: .userInitiated) {
+                    try ReceiptCapturePage.availableAfter(drafts, in: ledger, now: now)
+                }.value) ?? nil
             }
             guard !Task.isCancelled, preparationID == runID, revision == store.ledger.ledgerRevision, key == selectionKey else { return }
             prepared = drafts; availableAfter = after; preparedKey = key
@@ -582,7 +649,7 @@ struct ReceiptCapturePage: View {
 
     private func save() {
         guard canSave, fixture == nil else { return }
-        let drafts = prepared, bytes = photo
+        let drafts = prepared, bytes = draftPhoto
         if store.update("拍小票", { ledger in
             let ids = try QuickCapture.record(drafts, in: &ledger, source: "截图记", withoutOpeningApp: false)
             if let bytes {
@@ -594,6 +661,7 @@ struct ReceiptCapturePage: View {
             }
         }) {
             store.setEntrySaveToast("已记下 \(drafts.count) 笔")
+            store.navigation.receipt?.saved = true
             motion.close(reduced: reduced, sealed: true, onClose: close)
         }
     }
@@ -649,14 +717,17 @@ enum ReceiptPhotoImage {
 }
 
 #if os(iOS)
-/// The camera when the phone has one, else the photo library; `nil` when the person backs out.
+/// The camera when the phone has one and may use it, else the photo library; `nil` when the person backs out.
 private struct ReceiptPhotoSource: UIViewControllerRepresentable {
     let finish: (Data?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
 
     func makeUIViewController(context: Context) -> UIViewController {
-        if UIImagePickerController.isSourceTypeAvailable(.camera), Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") != nil {
+        // Denied or restricted, the camera would only show a black screen: the library instead.
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        if UIImagePickerController.isSourceTypeAvailable(.camera), Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") != nil,
+           status != .denied, status != .restricted {
             let controller = UIImagePickerController()
             controller.sourceType = .camera
             controller.delegate = context.coordinator

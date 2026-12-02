@@ -6,6 +6,8 @@ import YubaiDesignSystem
 struct FixedFlowEditorRequest: Equatable, Identifiable {
     let id = UUID()
     var planID: UUID?
+    /// Written already: only the close spring is left, so a lock drops the request instead of keeping it.
+    var saved = false
 }
 
 /// What 加固定收支 / 改固定收支 holds while open. An edit is unsaved while it differs from where it started.
@@ -196,6 +198,8 @@ struct FixedFlowEditor: View {
         .onChange(of: autoPayLocked) { _, locked in if locked { form.autoPay = false } }
         .onChange(of: form.estimated) { _, estimated in if estimated { form.autoPay = false } }
         .onChange(of: form.frequency) { _, frequency in if frequency == .once { form.installments = nil } }
+        // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it.
+        .onChange(of: store.ledger.locked) { _, locked in if locked { focus = nil } }
     }
 
     /// The consequence line: only an amount that changed has somewhere to go back to.
@@ -579,6 +583,7 @@ struct FixedFlowEditor: View {
             try saving.saving(planID: planID, initial: initial, in: ledger, now: now)?.change?.apply(to: &ledger)
         }) {
             focus = nil
+            store.navigation.fixedFlowEditor?.saved = true
             motion.close(reduced: reduced, sealed: true, onClose: close)
         }
     }

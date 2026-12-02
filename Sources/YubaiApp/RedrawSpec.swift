@@ -118,8 +118,6 @@ enum RedrawSpec {
     /// Canvas 6, less the 2 pt the rounded 40 pt figure's line box runs taller than the drawn 46.
     static let receiptTotalTop: CGFloat = 4
     static let receiptTotalBottom: CGFloat = 14
-    /// Room under the rows for the fixed footer (30 + 34 + 12 + 50) and a gap. canvas C1-Receipt
-    static let receiptScrollBottom: CGFloat = 138
     /// A row's checkbox glyph, its category line, and an unchecked row. canvas C1-Receipt / -Picked
     static let receiptCheck: CGFloat = 24
     static let receiptCategoryLine: CGFloat = 22

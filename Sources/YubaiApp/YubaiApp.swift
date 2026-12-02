@@ -308,6 +308,9 @@ struct RootView: View {
                 // already saved or was already leaving was only animating away, so it goes now: after unlock it
                 // would come back unsavable, or reopen what the person had just closed. A cancelled draft is retained.
                 if let sheet = store.entry.entrySheet, sheet.didSave || sheet.leaving { store.entry.entrySheet = nil }
+                // 固定收支 and 拍小票 stay under the lock with their drafts (`RevealSheetHosts`), unless already saved.
+                if store.navigation.fixedFlowEditor?.saved == true { store.navigation.fixedFlowEditor = nil }
+                if store.navigation.receipt?.saved == true { store.navigation.receipt = nil }
                 store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.navigation.warning = nil; store.ledger.locked = true
                 backgroundedAt = .now
             }
@@ -315,6 +318,7 @@ struct RootView: View {
                 backgroundedAt = nil
                 if left.duration(to: .now) >= EntrySpec.draftLifetime {
                     store.entry.entrySheet = nil; store.entry.retainedEntryDraft = nil
+                    store.navigation.fixedFlowEditor = nil; store.navigation.receipt = nil
                 }
             }
         }

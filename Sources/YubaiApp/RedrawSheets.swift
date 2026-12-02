@@ -2,21 +2,31 @@ import SwiftUI
 import YubaiCore
 import YubaiDesignSystem
 
-/// The root's reveal sheets: 加固定收支 / 改固定收支 and 拍小票. Gone while the app is locked.
+/// The root's reveal sheets: 加固定收支 / 改固定收支 and 拍小票. The lock hides them without taking them down,
+/// so after unlocking the draft is as it was and the sheet does not reveal again; one that already saved is
+/// dropped as the app locks (see the root's background handler).
 struct RevealSheetHosts: ViewModifier {
     @Environment(AppStore.self) private var store
 
     func body(content: Content) -> some View {
-        content.overlay {
-            if !store.ledger.locked, let request = store.navigation.fixedFlowEditor {
+        let locked = store.ledger.locked
+        return content.overlay {
+            Group { sheets }
+                .opacity(locked ? 0 : 1)
+                .allowsHitTesting(!locked)
+                .accessibilityHidden(locked)
+        }
+    }
+
+    @ViewBuilder private var sheets: some View {
+        ZStack {
+            if let request = store.navigation.fixedFlowEditor {
                 FixedFlowEditor(store: store, planID: request.planID, close: {
                     if store.navigation.fixedFlowEditor?.id == request.id { store.navigation.fixedFlowEditor = nil }
                 })
                 .id(request.id)
             }
-        }
-        .overlay {
-            if !store.ledger.locked, let request = store.navigation.receipt {
+            if let request = store.navigation.receipt {
                 ReceiptCaptureFlow(store: store, request: request, close: {
                     if store.navigation.receipt?.id == request.id { store.navigation.receipt = nil }
                 })
@@ -181,6 +191,8 @@ struct RevealPrimaryButton: View {
 struct RevealDiscardSheet: View {
     let title: String
     let consequence: String?
+    /// What the warning button does: 不保存, or 重拍 for a retake that replaces the rows.
+    var leaveTitle = "不保存"
     /// 继续改: the editor stays as it was.
     let keep: () -> Void
     /// 不保存: the editor closes without writing.
@@ -235,7 +247,7 @@ struct RevealDiscardSheet: View {
         .dsPressStyle()
         .accessibilityIdentifier("discardKeep")
         Button(action: leave) {
-            Text("不保存").dsText(DS.Font.tTitle).foregroundStyle(DS.Color.warnStrong)
+            Text(leaveTitle).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.warnStrong)
                 .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
                 .dsPill(DS.Color.warnSoft)
                 .contentShape(Capsule(style: .continuous))
