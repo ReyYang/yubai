@@ -162,7 +162,7 @@ public struct FixedFlowDraft: Equatable, Sendable {
     public var title: String; public var amount: Int64; public var frequency: Frequency
     /// Monthly plans: the day of month chosen on the 1–31 grid. Other frequencies: ignored.
     public var monthlyDay: Int?
-    /// Non-monthly plans: the first date chosen on the calendar. Monthly plans: ignored.
+    /// The first date chosen on the calendar. Monthly plans use it only when `monthlyDay` is nil.
     public var firstDate: Date
     public var inflow: Bool; public var category: String; public var accountID: UUID?
     public var installments: Int?; public var autoPay: Bool; public var estimated: Bool; public var intoFixedSavings: Bool

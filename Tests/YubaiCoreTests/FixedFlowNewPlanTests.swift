@@ -65,3 +65,22 @@ final class FixedFlowNewPlanTests: XCTestCase {
         XCTAssertEqual(dates(later, count: 2), ["2027-01-31", "2027-02-28"])
     }
 }
+
+final class FixedFlowPaydayCutoffTests: XCTestCase {
+    private func d(_ value: String) -> Date { Dates.parse(value)! }
+
+    func testMovingTheSalaryAnchorEarlierOnTheSameDayPullsTheConfirmCutoff() throws {
+        var ledger = Ledger()
+        ledger.accounts = [Account(name: "Bank", balance: 1_000_000, at: d("2026-11-01"))]
+        ledger.cycleAnchor = .payday; ledger.paydayConfirmSince = d("2027-01-15")
+        var salary = FixedFlows.newPlan(FixedFlowDraft(title: "工资", amount: 800_000, frequency: .monthly, firstDate: d("2027-01-15"),
+                                                       inflow: true, category: "工资奖金"), now: d("2026-12-01"))
+        salary.accountID = ledger.accounts[0].id
+        ledger.plans = [salary]
+        XCTAssertEqual(salary.monthlyDay, 15)
+        var moved = salary; moved.dueDate = d("2026-12-15")
+        var change = ChangeSet(source: "用户操作", reason: "改账单", items: [.updatePlan(moved)]); change.createdAt = d("2026-12-01 09:00")
+        try change.apply(to: &ledger)
+        XCTAssertEqual(ledger.paydayConfirmSince, d("2026-12-15"))
+    }
+}
