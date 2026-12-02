@@ -61,6 +61,34 @@ enum RedrawSpec {
     static let triageChevron: CGFloat = 16
     /// Side padding inside a pill button. canvas C1-Triage
     static let buttonSide: CGFloat = 22
+
+    // MARK: 固定收支 (第二轮)
+    /// The form starts this far below the sheet's top (grabber and title row above). canvas C1-Plan
+    static let planContentTop: CGFloat = 57
+    /// Room under the form so its last row scrolls clear of the primary button. canvas C1-Plan
+    static let planScrollBottom: CGFloat = 110
+    /// The fade over the form above the primary button: its height, and where it turns solid. canvas C1-Plan
+    static let planFadeHeight: CGFloat = 120
+    static let planFadeSolid: CGFloat = 0.3
+    /// Integer digits from which the amount drops from n-spine-lg to t-title. canvas C1-Spec 状态清单
+    static let planAmountShrinkDigits = 9
+    /// Characters the amount field takes (11 integer digits, the point, two decimals). Money.limit
+    static let planAmountInputLimit = 14
+    /// Gap between the frequency chips, and 其他's chevron. canvas C1-Plan
+    static let planChipGap: CGFloat = 6
+    static let planChipChevron: CGFloat = 14
+    /// A row value's icon, its gap to the text, and the trailing chevron. canvas C1-Plan-Filled
+    static let planRowIcon: CGFloat = 18
+    static let planValueGap: CGFloat = 6
+    static let planRowChevron: CGFloat = 14
+    /// 更多's chevron, also the stepper's − / + glyphs. canvas C1-Plan-Filled-More
+    static let planMoreChevron: CGFloat = 16
+    /// The stepper's value column. canvas C1-Plan-Filled-More
+    static let planStepperValue: CGFloat = 56
+    /// Highest 期数 the stepper goes to (the old editor's bound).
+    static let planInstallmentsMax = 2400
+    /// Day grid columns. canvas C1-Plan-Day
+    static let planDayColumns = 7
 }
 
 /// `-YubaiLogRedrawRenderCounts`: how often the redrawn pages' bodies run (batch C1 per-frame check).

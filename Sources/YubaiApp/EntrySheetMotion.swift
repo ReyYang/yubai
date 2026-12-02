@@ -54,6 +54,9 @@ struct ContentFade {
     private(set) var contentFade: ContentFade?
     /// Set once a Reduce Motion / VoiceOver open has settled: VoiceOver focus goes to the sheet's first control.
     private(set) var settledForVoiceOver = false
+    /// The opening has settled (spring finished, or the Reduce Motion / VoiceOver fade). A field that brings up
+    /// the keyboard focuses only then, so the keyboard does not rise with the reveal.
+    private(set) var opened = false
     /// Uptime when the opening spring started. For `EntrySpec.openingTapBlock` after that, a scrim tap is
     /// meant for the sheet still rising into place (tap recognised on lift included), so it must not
     /// close it (产品审计 42). Cleared once the user drags or the sheet closes.
@@ -79,6 +82,7 @@ struct ContentFade {
         started = settled
         self.reveals = reveals
         opacity = settled ? 1 : 0
+        opened = settled
     }
 
     /// Something moves this frame: the timelines sample only then.
@@ -95,6 +99,7 @@ struct ContentFade {
             withAnimation(reduced ? fade?.speed(EntrySpec.fadeSpeed) : fade, completionCriteria: .logicallyComplete) {
                 opacity = 1
             } completion: { [weak self] in
+                self?.opened = true
                 if voiceOver { self?.settledForVoiceOver = true }
             }
         } else if reveals {
@@ -202,9 +207,10 @@ struct ContentFade {
         dragOrigin != nil && (offset > EntrySpec.dismissDistance || value.velocity.height > EntrySpec.dismissVelocity)
     }
 
-    func release(_ value: DragGesture.Value, reduced: Bool, onClose: @escaping () -> Void) {
+    /// `canClose` false (unsaved changes): a pull past the threshold springs back like a short one.
+    func release(_ value: DragGesture.Value, reduced: Bool, canClose: Bool = true, onClose: @escaping () -> Void) {
         guard dragOrigin != nil else { return }
-        let dismiss = willDismiss(value)
+        let dismiss = canClose && willDismiss(value)
         dragOrigin = nil
         let speed = value.velocity.height
         if dismiss {
@@ -260,7 +266,7 @@ struct ContentFade {
         offset = current.target
         flight = nil
         revealing = false
-        if closing { completeClose(fallback: onClose) }
+        if closing { completeClose(fallback: onClose) } else { opened = true }
     }
 
     private func completeClose(fallback: () -> Void = {}) {

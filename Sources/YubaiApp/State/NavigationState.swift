@@ -22,6 +22,8 @@ import YubaiCore
     var sheet: AppSheet?
     var sheetSource: String?
     var settingsSheet: SettingsSheet?
+    /// 加固定收支 / 改固定收支: the self-drawn reveal sheet over the root.
+    var fixedFlowEditor: FixedFlowEditorRequest?
     var pendingQuickSheet: AppSheet?
     var pendingSavingPage = false
     var pendingOpenURL: URL?

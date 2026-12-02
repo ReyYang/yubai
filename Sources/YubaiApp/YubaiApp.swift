@@ -68,8 +68,8 @@ struct TabNavigationLink<Content: View, Label: View>: View {
 }
 
 enum AppSheet: Identifiable {
-    case imports, backup, syncVersions, addEntry, addPlan
-    case editEntry(UUID), editPlan(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
+    case imports, backup, syncVersions, addEntry
+    case editEntry(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
     case ask(String)
     case frequentEntries
     var id: String { String(describing: self) }
@@ -360,6 +360,7 @@ struct RootView: View {
                 .id(model.id)
             }
         }
+        .modifier(RevealSheetHosts())
         .overlay {
             if !store.ledger.locked {
                 if let selection = store.overview.reviewPeriodSheet {
@@ -572,8 +573,6 @@ struct RootView: View {
         case .addEntry, .prefilledEntry, .editEntry: EmptyView()
         case .screenshotCapture(let data): ScreenshotCaptureView(imageData: data)
         case .screenshotReview(let data): ScreenshotCaptureView(imageData: data)
-        case .addPlan: FixedFlowEditor()
-        case .editPlan(let id): FixedFlowEditor(planID: id)
         case .imports: ImportView()
         case .ask: EmptyView()
         case .backup: BackupView()

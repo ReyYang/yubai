@@ -1,0 +1,310 @@
+import SwiftUI
+import YubaiCore
+import YubaiDesignSystem
+
+/// The root's reveal sheets: 加固定收支 / 改固定收支 and 拍小票. Gone while the app is locked.
+struct RevealSheetHosts: ViewModifier {
+    @Environment(AppStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if !store.ledger.locked, let request = store.navigation.fixedFlowEditor {
+                FixedFlowEditor(store: store, planID: request.planID, close: {
+                    if store.navigation.fixedFlowEditor?.id == request.id { store.navigation.fixedFlowEditor = nil }
+                })
+                .id(request.id)
+            }
+        }
+    }
+}
+
+/// 旧页面重画 · 第二轮: the full-height self-drawn sheet 加固定收支 and 拍小票 open in. It opens by the M42 reveal
+/// (base revealed from the bottom, content fading in place) with #147's scrim block, follows the finger 1:1 once
+/// the content is scrolled to its top and the pull is past 6 pt, and with unsaved changes springs back and asks.
+struct RevealSheetContainer<Content: View>: View {
+    let motion: EntrySheetMotion
+    /// The sheet's top below the safe area's top edge (negative: above it).
+    var top: CGFloat = .zero
+    /// Unsaved changes: closing asks first.
+    let dirty: Bool
+    let askDiscard: () -> Void
+    /// The sheet took a drag over: the keyboard goes down first.
+    var onDragStart: () -> Void = {}
+    /// The close spring has finished.
+    let onClose: () -> Void
+    /// The content gets whether its scroll is at the top to keep updated, and the bottom safe area it pads for.
+    @ViewBuilder let content: (Binding<Bool>, CGFloat) -> Content
+    @Environment(\.dsReduceMotion) private var reduced
+    @State private var atTop = true
+    /// nil until a drag decides; true once the sheet took it over, false when it stays with the content.
+    @State private var dragOwned: Bool?
+    /// Goes false however the drag ends, including when the system cancels it without `onEnded`.
+    @GestureState private var dragging = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let bottom = geo.safeAreaInsets.bottom
+            ZStack(alignment: .bottom) {
+                EntryScrimView(motion: motion, color: DS.Color.scrim, close: requestClose)
+                    .ignoresSafeArea()
+                content($atTop, bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    // Once the sheet owns the drag, the control under the finger lets go and the form stops scrolling.
+                    .disabled(dragOwned == true)
+                    .simultaneousGesture(drag, including: .all)
+                    .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose,
+                                                         base: DS.Color.bg, scrimTap: requestClose))
+                    .padding(.top, geo.safeAreaInsets.top + top)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape, requestClose)
+            }
+            .ignoresSafeArea(.container, edges: [.top, .bottom])
+        }
+        // The keyboard rises over the sheet; the sheet itself never moves for it.
+        .ignoresSafeArea(.keyboard)
+        .onChange(of: dragging) { _, active in
+            guard !active else { return }
+            // Cleared after the touch is fully over, so the control under the finger stays off through its release.
+            dragOwned = nil
+            motion.settleIfDragging(reduced: reduced)
+        }
+    }
+
+    /// The scrim, 关闭 and VoiceOver's escape: with unsaved changes ask first.
+    func requestClose() {
+        if dirty { askDiscard() } else { motion.close(reduced: reduced, onClose: onClose) }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
+            .updating($dragging) { _, state, _ in state = true }
+            .onChanged { value in
+                if dragOwned == nil {
+                    let vertical = abs(value.translation.height) > abs(value.translation.width)
+                    dragOwned = vertical && value.translation.height > 0 && atTop
+                    if dragOwned == true { onDragStart() }
+                }
+                if dragOwned == true { motion.drag(value) }
+            }
+            .onEnded { value in
+                guard dragOwned == true else { return }
+                let wouldClose = motion.willDismiss(value)
+                motion.release(value, reduced: reduced, canClose: !dirty, onClose: onClose)
+                if wouldClose && dirty { askDiscard() }
+            }
+    }
+}
+
+/// Keeps a sheet's `atTop` current: only a scroll resting at its top lets a downward pull move the sheet.
+struct RevealScrollTop: ViewModifier {
+    @Binding var atTop: Bool
+
+    func body(content: Content) -> some View {
+        content.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 1 } action: { _, top in
+            atTop = top
+        }
+    }
+}
+
+/// The sheets' title row: grabber, then the title at 20 and an optional trailing control. canvas C1-Plan / C1-Receipt
+struct RevealSheetHeader<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        VStack(spacing: .zero) {
+            EntryGrabber()
+            HStack(spacing: DS.Space.s8) {
+                Text(title).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: .zero)
+                trailing()
+            }
+            .frame(height: RedrawSpec.confirmHeader)
+            .padding(.leading, DS.Space.s20).padding(.trailing, DS.Space.s8)
+        }
+    }
+}
+
+/// 关闭 in a sheet's title row: the 20 pt cross in a 44 pt target.
+struct RevealSheetCloseButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            DSIconView(icon: .close, size: DS.Size.icon, color: DS.Color.ink2)
+                .frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
+                .contentShape(Rectangle())
+        }
+        .dsPressStyle()
+        .accessibilityLabel("关闭")
+    }
+}
+
+/// The sheets' primary pill: full width, 50 high, dimmed while it cannot act.
+struct RevealPrimaryButton: View {
+    let title: String
+    var enabled = true
+    var identifier = ""
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.onAccent).lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
+                .dsPill(DS.Color.accent)
+                .opacity(enabled ? 1 : RedrawSpec.disabledOpacity)
+                .contentShape(Capsule(style: .continuous))
+        }
+        .dsPressStyle()
+        .disabled(!enabled)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// 不保存改动？: a half sheet over the editor with one consequence line, 继续改 and 不保存. canvas C1-Plan-Discard
+struct RevealDiscardSheet: View {
+    let title: String
+    let consequence: String?
+    /// 继续改: the editor stays as it was.
+    let keep: () -> Void
+    /// 不保存: the editor closes without writing.
+    let leave: () -> Void
+    @Environment(\.dsReduceMotion) private var reduced
+    @State private var motion = EntrySheetMotion(settled: RedrawFixture.current != nil)
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismissKeep).ignoresSafeArea()
+                VStack(alignment: .leading, spacing: .zero) {
+                    RevealSheetHeader(title: title) { EmptyView() }
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
+                            .onChanged { motion.drag($0) }
+                            .onEnded { motion.release($0, reduced: reduced, onClose: keep) })
+                    if let consequence {
+                        Text(consequence).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, DS.Space.s20).padding(.bottom, DS.Space.s20)
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: DS.Space.s12) { buttons }
+                        VStack(spacing: DS.Space.s12) { buttons }
+                    }
+                    .padding(.horizontal, DS.Space.s20)
+                    .padding(.bottom, geo.safeAreaInsets.bottom)
+                }
+                .background {
+                    UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
+                        .fill(DS.Color.bg)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape, dismissKeep)
+                .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: keep))
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .ignoresSafeArea(.keyboard)
+        .accessibilityIdentifier("discardSheet")
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button(action: dismissKeep) {
+            Text("继续改").dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink)
+                .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
+                .dsPill(DS.Color.surface)
+                .contentShape(Capsule(style: .continuous))
+        }
+        .dsPressStyle()
+        .accessibilityIdentifier("discardKeep")
+        Button(action: leave) {
+            Text("不保存").dsText(DS.Font.tTitle).foregroundStyle(DS.Color.warnStrong)
+                .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
+                .dsPill(DS.Color.warnSoft)
+                .contentShape(Capsule(style: .continuous))
+        }
+        .dsPressStyle()
+        .accessibilityIdentifier("discardLeave")
+    }
+
+    private func dismissKeep() { motion.close(reduced: reduced, onClose: keep) }
+}
+
+/// Which account: a half sheet listing the usable accounts, the chosen one ticked. Shared by 加固定收支 (从哪付 /
+/// 收到哪里) and 拍小票's account pill.
+struct AccountListSheet: View {
+    let title: String?
+    let accounts: [Account]
+    let selected: UUID?
+    let pick: (UUID) -> Void
+    let close: () -> Void
+    @Environment(\.dsReduceMotion) private var reduced
+    @State private var motion = EntrySheetMotion(settled: false)
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismiss).ignoresSafeArea()
+                VStack(spacing: .zero) {
+                    Group {
+                        if let title { RevealSheetHeader(title: title) { EmptyView() } } else { EntryGrabber().padding(.bottom, DS.Space.s12) }
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
+                        .onChanged { motion.drag($0) }
+                        .onEnded { motion.release($0, reduced: reduced, onClose: close) })
+                    ViewThatFits(in: .vertical) {
+                        list
+                        ScrollView { list }.scrollIndicators(.hidden)
+                    }
+                    .padding(.bottom, geo.safeAreaInsets.bottom)
+                }
+                .frame(maxHeight: geo.size.height, alignment: .bottom)
+                .background {
+                    UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
+                        .fill(DS.Color.bg)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape, dismiss)
+                .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close))
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .ignoresSafeArea(.keyboard)
+        .accessibilityIdentifier("accountListSheet")
+    }
+
+    private var list: some View {
+        VStack(spacing: .zero) {
+            ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
+                Button { motion.close(reduced: reduced) { pick(account.id); close() } } label: {
+                    HStack(spacing: DS.Space.s12) {
+                        DSIconView(icon: account.kind.icon, size: DS.Size.icon, color: DS.Color.ink3)
+                        Text(account.name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: DS.Space.s8)
+                        if account.id == selected { DSIconView(icon: .done, size: DS.Size.icon, color: DS.Color.accent) }
+                    }
+                    .padding(.horizontal, DS.Space.s16)
+                    .frame(minHeight: DS.Size.rowBill)
+                    .contentShape(Rectangle())
+                }
+                .dsPressStyle()
+                .overlay(alignment: .bottom) {
+                    if index < accounts.count - 1 { DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16) }
+                }
+                .accessibilityAddTraits(account.id == selected ? .isSelected : [])
+                .accessibilityIdentifier("accountListRow_" + account.name)
+            }
+        }
+        .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+        .padding(.horizontal, DS.Space.s16)
+    }
+
+    private func dismiss() { motion.close(reduced: reduced, onClose: close) }
+}

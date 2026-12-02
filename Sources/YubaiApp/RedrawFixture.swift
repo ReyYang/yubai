@@ -9,6 +9,8 @@ enum RedrawFixture: String, CaseIterable {
     case versions = "Versions", versionsConfirm = "Versions-Confirm", versionsRestoring = "Versions-Restoring", versionsAX = "Versions-AX"
     case triage = "Triage", triageSource = "Triage-Source", triageCoffee = "Triage-Coffee", triageNone = "Triage-None"
     case triageLast = "Triage-Last", triageDark = "Triage-Dark"
+    case plan = "Plan", planFilled = "Plan-Filled", planFilledMore = "Plan-Filled-More", planDay = "Plan-Day"
+    case planIncome = "Plan-Income", planIncomeMore = "Plan-Income-More", planEdit = "Plan-Edit", planDiscard = "Plan-Discard"
 
     static let current: RedrawFixture? = {
         #if DEBUG
@@ -24,6 +26,7 @@ enum RedrawFixture: String, CaseIterable {
     var isLock: Bool { [.lock, .lockFail, .lockLocked, .lockDark].contains(self) }
     var isVersions: Bool { [.versions, .versionsConfirm, .versionsRestoring, .versionsAX].contains(self) }
     var isTriage: Bool { [.triage, .triageSource, .triageCoffee, .triageNone, .triageLast, .triageDark].contains(self) }
+    var isPlan: Bool { rawValue.hasPrefix("Plan") }
 
     var lockFeedback: LockFeedback? { self == .lockFail ? .notRecognized : nil }
     /// The boards draw a Face ID phone; -Locked and -Dark after the sensor locked out.
@@ -75,8 +78,9 @@ enum RedrawFixture: String, CaseIterable {
         ledger.updatedAt = now
         // 医疗 has no name rule of its own; the board draws it with the 药箱.
         ledger.categories = Self.categories.map { $0 == "医疗" ? Category($0, "cross.case") : Category($0) }
-            + [Category("其他支出"), Category("工资", income: true)]
+            + [Category("其他支出"), Category("工资", income: true), Category("其他收入", income: true)]
         ledger.preferences.categoryOrder = Self.categories
+        if isPlan { seedPlans(&ledger, bank: bank.id) }
         guard isTriage else { return (ledger, []) }
         var ids: [UUID] = []
         for _ in 0..<29 {
@@ -90,6 +94,56 @@ enum RedrawFixture: String, CaseIterable {
         }
         return (ledger, ids)
     }
+}
+
+// MARK: 固定收支 (第二轮)
+
+extension RedrawFixture {
+    /// C1-Plan-Edit's 房租: every quarter from 3月15日, paid automatically from 招行储蓄卡.
+    static let editedPlanID = UUID(uuidString: "C1C1C1C1-0000-4000-8000-000000000001")!
+
+    var opensPlanEditor: Bool { isPlan }
+    var editsPlan: Bool { self == .planEdit || self == .planDiscard }
+
+    fileprivate func seedPlans(_ ledger: inout Ledger, bank: UUID) {
+        if editsPlan {
+            var plan = Plan(title: "房租", amount: 420_000, dueDate: Dates.parse("2027-03-15")!, frequency: .quarterly, category: "居住")
+            plan.id = Self.editedPlanID
+            plan.accountID = bank
+            plan.autoPay = true
+            plan.autoPaySince = Dates.parse("2026-11-01")
+            ledger.plans = [plan]
+        }
+        // Arrival confirmation is on: a monthly salary saved here becomes the payday anchor (C1-Plan-Income-More).
+        if self == .planIncomeMore { ledger.paydayConfirmSince = Dates.parse("2026-12-15") }
+    }
+
+    /// What the board shows typed in or picked, over the form as it opens.
+    func adjustPlanForm(_ form: inout FixedFlowForm) {
+        guard isPlan else { return }
+        if !editsPlan { form.monthlyDay = 15 }
+        switch self {
+        case .planFilled, .planFilledMore, .planDay:
+            form.title = "房租"; form.amount = "4200"; form.category = "居住"
+            if self == .planFilledMore { form.autoPay = true }
+        case .planIncome, .planIncomeMore:
+            form.inflow = true; form.title = "工资"; form.amount = "15000"; form.category = "工资"
+            if self == .planIncomeMore { form.intoFixedSavings = true }
+        case .planEdit, .planDiscard:
+            form.amount = "4500"
+        default: break
+        }
+    }
+
+    var planMoreOpen: Bool? {
+        switch self {
+        case .planFilledMore, .planIncomeMore, .planEdit, .planDiscard: true
+        case .plan, .planFilled, .planDay, .planIncome: false
+        default: nil
+        }
+    }
+
+    var planExpansion: FixedFlowExpansion? { self == .planDay ? .day : nil }
 }
 
 /// The -AX boards: the whole app at the drawn type size.
