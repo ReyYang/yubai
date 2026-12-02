@@ -168,7 +168,10 @@ struct ContentFade {
         return Double(1 - min(1, y / min(height, EntrySpec.scrimFadeDistance)))
     }
 
-    func drag(_ value: DragGesture.Value) {
+    func drag(_ value: DragGesture.Value) { drag(translation: value.translation.height) }
+
+    /// The finger's vertical travel since it went down; the first call is the takeover.
+    func drag(translation: CGFloat) {
         guard !sealed else { return }
         if dragOrigin == nil {
             EntryRenderDiagnostics.mark("drag")
@@ -183,13 +186,13 @@ struct ContentFade {
             if opacity != 1 { withAnimation(nil) { opacity = 1 } }
             let current = position(at: .now)
             dragOrigin = current
-            dragStartTranslation = value.translation.height
+            dragStartTranslation = translation
             offset = current
             flight = nil
             closing = false
             openedAt = nil
         }
-        let movement = (dragOrigin ?? 0) + value.translation.height - dragStartTranslation
+        let movement = (dragOrigin ?? 0) + translation - dragStartTranslation
         // Spec-Gestures: 向下 1:1；向上橡皮筋 y = 40 × (1 − 1 / (1 + d / 120)).
         offset = movement >= 0 ? movement
             : -EntrySpec.rubberLimit * (1 - 1 / (1 + -movement / EntrySpec.rubberScale))
