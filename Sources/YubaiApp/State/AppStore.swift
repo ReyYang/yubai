@@ -68,6 +68,7 @@ import YubaiDesignSystem
             if redrawFixture.isLock {
                 ledger.locked = true
                 navigation.lockFeedback = redrawFixture.lockFeedback
+                navigation.lockBiometry = redrawFixture.lockBiometry
             } else if redrawFixture == .restore || redrawFixture.isVersions {
                 ledger.loadFailure = RedrawFixture.unreadableReason
             } else if redrawFixture.isTriage {

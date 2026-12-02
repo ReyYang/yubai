@@ -82,23 +82,36 @@ enum RedrawSpec {
     }
 }
 
-/// M42: after `trigger` changes, the control ignores taps for `RedrawSpec.crossfadeGuard`, so a quick
-/// second tap cannot act on content that is still crossfading in. Only this modifier re-evaluates.
-struct CrossfadeTapGuard<Trigger: Equatable>: ViewModifier {
-    let trigger: Trigger
-    @State private var blocked = false
-    @State private var release: Task<Void, Never>?
+/// M42: while one item or step crossfades into the next (`RedrawSpec.crossfadeGuard`), nothing acts on it.
+/// Started in the same change that swaps the content, so no frame takes a tap early; `isOpen` is what actions
+/// check (VoiceOver and keyboard activation do not hit-test).
+@MainActor @Observable final class CrossfadeGate {
+    private(set) var blocked = false
+    @ObservationIgnored private var deadline: TimeInterval = 0
+    @ObservationIgnored private var release: Task<Void, Never>?
+
+    var isOpen: Bool { ProcessInfo.processInfo.systemUptime >= deadline }
+
+    func start() {
+        deadline = ProcessInfo.processInfo.systemUptime + RedrawSpec.crossfadeGuard
+        blocked = true
+        release?.cancel()
+        release = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(RedrawSpec.crossfadeGuard)) } catch { return }
+            self?.blocked = false
+        }
+    }
+}
+
+/// Applies a `CrossfadeGate`: no touch while it is shut, and (`disables`) controls off for VoiceOver and
+/// keyboards too. Only this modifier re-evaluates when the gate opens or shuts.
+struct CrossfadeGated: ViewModifier {
+    let gate: CrossfadeGate
+    var disables = false
 
     func body(content: Content) -> some View {
         content
-            .allowsHitTesting(!blocked)
-            .onChange(of: trigger) { _, _ in
-                blocked = true
-                release?.cancel()
-                release = Task {
-                    do { try await Task.sleep(for: .seconds(RedrawSpec.crossfadeGuard)) } catch { return }
-                    blocked = false
-                }
-            }
+            .allowsHitTesting(!gate.blocked)
+            .disabled(disables && gate.blocked)
     }
 }

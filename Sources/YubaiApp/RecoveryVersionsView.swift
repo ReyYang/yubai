@@ -50,11 +50,14 @@ enum RecoveryVersionsText {
 /// 恢复版本 (canvas C1-Versions / -Confirm / -Restoring / -AX): the kept versions by day; a tap asks once, then
 /// restores and goes home.
 struct RecoveryVersionsView: View {
-    let entry: RecoveryVersionsEntry
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var recoveries: [Recovery] = []
     @State private var target: Recovery?
+
+    /// Decided by the ledger, not by the page that pushed this one: reached from 账本读不出来 directly or by
+    /// way of 从备份恢复, the unreadable file is what is kept.
+    private var entry: RecoveryVersionsEntry { store.ledger.loadFailure != nil ? .unreadable : .settings }
 
     var body: some View {
         let now = store.ledger.financialNow
@@ -91,7 +94,10 @@ struct RecoveryVersionsView: View {
                 RecoveryConfirmSheet(recovery: target, entry: entry, now: now) { self.target = nil }
             }
         }
-        .dsEdgeSwipeBack()
+        // While the confirm sheet is up (and above all while it restores) the page cannot be swiped away,
+        // nor can a system sheet holding it be pulled down: the sheet's state, a failure included, stays.
+        .dsEdgeSwipeBack(enabled: target == nil)
+        .interactiveDismissDisabled(target != nil)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
@@ -223,9 +229,14 @@ private struct RecoveryConfirmSheet: View {
         guard !restoring, store.redrawFixture == nil else { return }
         restoring = true
         Task {
-            let error = await store.restoreVersion(recovery)
+            let outcome = await store.restoreVersion(recovery)
             restoring = false
-            withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) { failure = error }
+            switch outcome {
+            case .restored: failure = nil
+            case .failed(let reason):
+                withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) { failure = reason }
+            case .notNow: break
+            }
         }
     }
 }

@@ -23,6 +23,8 @@ struct EntrySheetOverlay: View {
     @AccessibilityFocusState private var pillFocus: EntryDrawer?
     /// VoiceOver: the first item of the open list.
     @AccessibilityFocusState private var listFocus: Bool
+    /// VoiceOver: the sheet's first control, once a VoiceOver / Reduce Motion open has settled (M42).
+    @AccessibilityFocusState private var firstFocus: Bool
     /// Only the largest type sizes scroll the form; there a drag belongs to the scroll unless it is at the top.
     @State private var formScroll = EntryFormScroll()
 
@@ -49,11 +51,12 @@ struct EntrySheetOverlay: View {
                         .accessibilityHidden(true)
                 }
                 if model.categoryOnly {
-                    EntryCategoryPanelView(model: model, safeBottom: bottom, maxHeight: maxHeight, confirm: save)
-                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, fill: DS.Color.bg, base: DS.Color.bg))
+                    EntryCategoryPanelView(model: model, safeBottom: bottom, maxHeight: maxHeight, confirm: save, titleFocus: $firstFocus)
+                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, fill: DS.Color.bg,
+                                                             base: DS.Color.bg, scrimTap: cancel))
                 } else {
                     EntrySheetView(model: model, safeBottom: bottom, maxHeight: maxHeight,
-                                   calendarFocus: $calendarFocus, pillFocus: $pillFocus, formScroll: $formScroll,
+                                   calendarFocus: $calendarFocus, pillFocus: $pillFocus, firstFocus: $firstFocus, formScroll: $formScroll,
                                    save: save, receipt: onReceipt)
                         // Once the sheet owns the drag, the key under the finger lets go and the form stops scrolling.
                         // Applied outside the sheet's body, so only the controls see it; the drag below stays live.
@@ -62,7 +65,7 @@ struct EntrySheetOverlay: View {
                         // Always `.all`: switching the mask when a list closes rebuilds the gesture and swallows
                         // the next tap. `sheetDrag` already declines while a list is open.
                         .simultaneousGesture(sheetDrag, including: .all)
-                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, base: DS.Color.bg))
+                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, base: DS.Color.bg, scrimTap: cancel))
                         .accessibilityHidden(model.categoryPanel || model.drawer?.isPopover == true)
                 }
                 if model.categoryPanel && !model.categoryOnly {
@@ -105,6 +108,7 @@ struct EntrySheetOverlay: View {
             motion.settleIfDragging(reduced: reduced)
         }
         .onAppear { model.leaving = false }
+        .onChange(of: motion.settledForVoiceOver) { _, settled in if settled { firstFocus = true } }
         .onChange(of: motion.closing) { _, closing in model.leaving = closing }
         .onChange(of: model.drawer == .calendar) { wasOpen, isOpen in
             if wasOpen && !isOpen { calendarFocus = .timePill }
@@ -336,6 +340,7 @@ struct EntrySheetView: View {
     let maxHeight: CGFloat
     let calendarFocus: FocusState<EntryCalendarFocus?>.Binding
     let pillFocus: AccessibilityFocusState<EntryDrawer?>.Binding
+    let firstFocus: AccessibilityFocusState<Bool>.Binding
     @Binding var formScroll: EntryFormScroll
     let save: () -> Void
     let receipt: () -> Void
@@ -375,6 +380,7 @@ struct EntrySheetView: View {
     private var form: some View {
         VStack(spacing: .zero) {
             EntryTopHeaderView(model: model)
+                .accessibilityFocused(firstFocus)
             EntryAmountBlockView(model: model)
                 .padding(.top, EntrySpec.amountTop)
                 .padding(.horizontal, DS.Space.s20)
@@ -1356,6 +1362,8 @@ struct EntryCategoryPanelView: View {
     let safeBottom: CGFloat
     let maxHeight: CGFloat
     var confirm: (() -> Void)? = nil
+    /// VoiceOver: the panel's title, when the panel is the whole sheet (M42).
+    var titleFocus: AccessibilityFocusState<Bool>.Binding? = nil
     @Environment(\.dsReduceMotion) private var reduced
     /// The circles are scrolled to the top: a pull down there closes the panel rather than scrolling.
     @State private var scroll = EntryFormScroll()
@@ -1370,6 +1378,7 @@ struct EntryCategoryPanelView: View {
             HStack {
                 Text("分类").dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink)
                     .accessibilityAddTraits(.isHeader)
+                    .modifier(OptionalAccessibilityFocus(binding: titleFocus))
                 Spacer()
                 Button { model.managingCategories = true } label: {
                     HStack(spacing: DS.Space.s4) {
@@ -1485,5 +1494,14 @@ extension YubaiCore.Category {
     /// This category's icon in the open ledger: its pick, else what its name or symbol means, else the tag.
     var entryIcon: DS.Icon {
         CategoryIcons.current[DS.Icon.CategoryKey(name: name, income: income)] ?? DS.Icon(ledgerCategory: self)
+    }
+}
+
+/// `.accessibilityFocused` for a binding that may not be there.
+private struct OptionalAccessibilityFocus: ViewModifier {
+    let binding: AccessibilityFocusState<Bool>.Binding?
+
+    func body(content: Content) -> some View {
+        if let binding { content.accessibilityFocused(binding) } else { content }
     }
 }

@@ -25,13 +25,9 @@ enum RedrawFixture: String, CaseIterable {
     var isVersions: Bool { [.versions, .versionsConfirm, .versionsRestoring, .versionsAX].contains(self) }
     var isTriage: Bool { [.triage, .triageSource, .triageCoffee, .triageNone, .triageLast, .triageDark].contains(self) }
 
-    var lockFeedback: LockFeedback? {
-        switch self {
-        case .lockFail: .notRecognized
-        case .lockLocked, .lockDark: .lockedOut
-        default: nil
-        }
-    }
+    var lockFeedback: LockFeedback? { self == .lockFail ? .notRecognized : nil }
+    /// The boards draw a Face ID phone; -Locked and -Dark after the sensor locked out.
+    var lockBiometry: LockBiometryState { LockBiometryState(kind: .face, lockedOut: self == .lockLocked || self == .lockDark) }
 
     var typeSize: DynamicTypeSize? { self == .versionsAX ? .accessibility1 : nil }
 

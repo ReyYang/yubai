@@ -223,11 +223,12 @@ extension AppStore {
     }
 
     /// 整理分类's 全部: 记一笔's all-categories panel for `entry`, handing the pick back instead of saving.
-    func pickCategory(for entry: Entry, pick: @escaping (CategoryAssignment) -> Void) {
+    /// The caller hosts it, so it shows above the page even inside a system sheet.
+    func categoryPicker(for entry: Entry, pick: @escaping (CategoryAssignment) -> Void) -> EntrySheetViewModel {
         let model = EntrySheetViewModel(store: self, prefill: QuickEntryPrefill(copying: entry, date: entry.date, keepLink: true),
                                         editingID: entry.id, categoryOnly: true)
         model.onPick = pick
-        self.entry.entrySheet = model
+        return model
     }
 
     func closeEntrySheet(_ id: UUID) {
@@ -274,23 +275,53 @@ extension AppStore {
         do { let saved = try persist(restored, reason: "恢复前", restoring: true); cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; ledger.undoLedger = nil; ledger.undoLabel = nil; navigation.billUndo = nil; navigation.toast = "账本已恢复，原账本已保留"; return true }
         catch { self.navigation.error = error.localizedDescription; return false }
     }
-    /// 恢复版本: reads the kept version, writes it as the ledger and goes home. Returns why it did not work,
-    /// for the confirm sheet to show in place; nil once the ledger is back.
-    func restoreVersion(_ recovery: Recovery) async -> String? {
+    enum VersionRestore: Equatable {
+        /// Written to disk and adopted; the app is home.
+        case restored
+        /// Did not happen, with the reason to show in place of the consequence line.
+        case failed(String)
+        /// The ledger is busy loading or writing for a moment: nothing happened, nothing to report.
+        case notNow
+    }
+
+    /// 恢复版本: reads the kept version, writes it as the ledger, and only after the disk write has finished
+    /// adopts it and goes home. A failed read or write leaves everything as it was and says why.
+    func restoreVersion(_ recovery: Recovery) async -> VersionRestore {
+        // A load, a storage operation or a write-failure recovery in progress: a moment, not a failure.
+        guard !ledger.loadingLedger, !ledger.storageBusy, !ledger.recoveringWriteFailure else { return .notNow }
         guard canEditLedger() else {
             let reason = navigation.error
             navigation.error = nil
-            return reason ?? ""
+            return reason.map(VersionRestore.failed) ?? .notNow
         }
-        let revision = ledger.ledgerRevision, repository = sync.localRepository
+        let revision = ledger.ledgerRevision, repository = sync.localRepository, location = sync.ledgerLocation
         do {
             let restored = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try repository.readRecovery(recovery) }.value
             guard ledger.ledgerRevision == revision else { throw YubaiError.invalid("账本刚有变化，请重试这一步。") }
-            let saved = try persist(restored, reason: "恢复版本", restoring: true)
+            try restored.validate()
+            let saved: Ledger
+            if isDesignFixture {
+                saved = restored
+            } else {
+                saved = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) {
+                    let wasPending = repository.hasPendingSync
+                    if location == .iCloud { try repository.markPendingSync(true) }
+                    do { return try repository.restoreBackup(restored) } catch {
+                        if !wasPending { try? repository.markPendingSync(false) }
+                        throw error
+                    }
+                }.value
+            }
             cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; navigation.billUndo = nil
             ledger.clearUndo(); navigation.toast = "已恢复到所选版本"; navigation.sheet = nil
-            return nil
-        } catch { return error.localizedDescription }
+            if location == .iCloud, !isDesignFixture {
+                ledger.lastUploadedPersistenceRevision = ledger.ledgerRevision
+                sync.pendingUpload = saved; sync.pendingUploadPreservingRecovery = true
+                sync.pendingUploadRecoveryReason = "恢复版本"
+                Task { await synchronizeLedger() }
+            }
+            return .restored
+        } catch { return .failed(error.localizedDescription) }
     }
     func adoptPersistedPayloads(_ next: Ledger) { setLedger(next) }
     func adoptSyncedLedger(_ next: Ledger) {
@@ -379,6 +410,7 @@ extension AppStore {
     }
     /// A tap on 解锁 (`useBiometrics`) or 用手机密码. The lock screen's amber bar goes away on the tap and comes
     /// back only for what the person can act on (canvas C1-Lock-Fail / -Locked); a cancel shows nothing.
+    /// The biometry state is read again after every try, so a lockout stays shown past a cancelled passcode prompt.
     func unlock(useBiometrics: Bool = true) async {
         navigation.lockFeedback = nil
         let context = LAContext()
@@ -387,7 +419,7 @@ extension AppStore {
         var failure: NSError?
         let available = context.canEvaluatePolicy(policy, error: &failure)
         if useBiometrics, !available, failure?.code == LAError.biometryLockout.rawValue {
-            navigation.lockFeedback = .lockedOut
+            refreshLockBiometry()
             return
         }
         do {
@@ -396,19 +428,27 @@ extension AppStore {
             }
         } catch let error as LAError {
             switch error.code {
-            case .userFallback: await unlock(useBiometrics: false)
+            case .userFallback: await unlock(useBiometrics: false); return
+            // No biometry after all (for one, 不允许 on the first Face ID prompt): the phone passcode instead.
+            case .biometryNotAvailable, .biometryNotEnrolled:
+                refreshLockBiometry()
+                if useBiometrics { await unlock(useBiometrics: false); return }
+                navigation.error = "未能解锁。可以重试 Face ID、Touch ID 或设备密码。"
             case .passcodeNotSet:
                 // The notice bar would offer 撤销 for whatever was changed before the lock; it must not.
                 ledger.locked = false; ledger.clearUndo(); navigation.toast = Self.noPasscodeNotice
-            case .userCancel, .systemCancel, .appCancel: break
+            case .userCancel, .systemCancel, .appCancel, .biometryLockout: break
             case .authenticationFailed: navigation.lockFeedback = .notRecognized
-            case .biometryLockout: navigation.lockFeedback = .lockedOut
             default: navigation.error = "未能解锁。可以重试 Face ID、Touch ID 或设备密码。"
             }
         } catch { navigation.error = "未能解锁。可以重试 Face ID、Touch ID 或设备密码。" }
+        refreshLockBiometry()
     }
-    /// The fixture boards draw the Face ID phone; otherwise the phone says.
-    var lockBiometry: LockBiometry { redrawFixture?.isLock == true ? .face : LockBiometry.current }
+    /// The fixture boards keep the drawn Face ID phone; otherwise the phone says.
+    func refreshLockBiometry() {
+        let next = redrawFixture?.isLock == true ? redrawFixture!.lockBiometry : LockBiometryState.read()
+        if navigation.lockBiometry != next { navigation.lockBiometry = next }
+    }
     static let noPasscodeNotice = "手机没设密码，账本锁已关"
     /// Without a phone passcode the ledger lock protects nothing and would keep the ledger shut for good, so
     /// it counts as off (owner 2026-12-01). Nothing is written: the preference comes back by itself once the

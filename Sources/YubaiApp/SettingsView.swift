@@ -230,7 +230,7 @@ struct BackupView: View {
                 VStack(spacing: YubaiSpace.none) {
                     NavigationLink { RecentlyDeletedView() } label: { SettingsRow(title: "最近删除", detail: "\(store.ledger.settingsSummary.recentlyDeletedCount.formatted()) 笔") }.accessibilityIdentifier("recentlyDeleted")
                     EntryFormDivider()
-                    NavigationLink { RecoveryVersionsView(entry: .settings) } label: { SettingsRow(title: "恢复版本") }.accessibilityIdentifier("openRecoveryVersions")
+                    NavigationLink { RecoveryVersionsView() } label: { SettingsRow(title: "恢复版本") }.accessibilityIdentifier("openRecoveryVersions")
                     EntryFormDivider()
                     NavigationLink { Form { LedgerSyncSection() }.editorForm().navigationTitle("账本位置").yubaiNavigation() } label: { SettingsRow(title: "账本位置") }.accessibilityIdentifier("openLedgerLocation")
                 }

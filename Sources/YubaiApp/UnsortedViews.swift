@@ -33,6 +33,10 @@ struct LetterTriageView: View {
     @State private var extra: String?
     @State private var rememberParty = true
     @State private var showsSource = false
+    /// M42: shut while the next bill crossfades in; both buttons wait for it.
+    @State private var gate = CrossfadeGate()
+    /// 全部: 记一笔's all-categories panel, hosted on this page so it shows above whatever presents it.
+    @State private var allPicker: EntrySheetViewModel?
     private var entry: Entry? {
         guard queue.indices.contains(index), let row = store.ledger.entriesByID[queue[index]], row.deletedAt == nil else { return nil }
         return row
@@ -51,7 +55,9 @@ struct LetterTriageView: View {
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "整理", counter: total > 0 ? ("\(min(index + 1, total)) / \(total)", "第 \(min(index + 1, total)) 笔，共 \(total) 笔") : nil)
             ScrollView {
-                if let entry {
+                // One spot for the leaving and the coming bill: they crossfade in place.
+                ZStack(alignment: .top) {
+                  if let entry {
                     TriageCard(entry: entry, account: store.ledger.accountName(entry.accountID),
                                cells: cells(entry), selection: selection.category, guess: suggestion?.category,
                                showsSource: $showsSource, rememberParty: $rememberParty, party: party(entry),
@@ -61,6 +67,7 @@ struct LetterTriageView: View {
                         // M42: the next bill crossfades in place; the leaving one takes no touch.
                         .transition(AnyTransition.opacity.passingTouchesWhenLeaving
                             .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)))
+                  }
                 }
             }
             .scrollIndicators(.hidden)
@@ -71,6 +78,12 @@ struct LetterTriageView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+        .overlay {
+            if let allPicker {
+                EntrySheetOverlay(model: allPicker, onClose: { self.allPicker = nil })
+                    .id(allPicker.id)
+            }
+        }
         .accessibilityIdentifier("letterTriage")
         .onAppear {
             guard total == 0 else { return }
@@ -99,13 +112,15 @@ struct LetterTriageView: View {
     }
 
     private var bottomBar: some View {
-        let title = hasSelection ? Classification.displayCategory(selection.category) + (isLast ? "，完成" : "，下一笔") : "下一笔"
+        // The category may be long; the action after it always shows (「…，下一笔」).
+        let name = hasSelection ? Classification.displayCategory(selection.category) : nil
+        let action = name == nil ? "下一笔" : (isLast ? "完成" : "下一笔")
         let enabled = hasSelection && entry != nil
         return Group {
             if typeSize.isAccessibilitySize {
-                VStack(spacing: DS.Space.s12) { primary(title, enabled: enabled); skip }
+                VStack(spacing: DS.Space.s12) { primary(name, action, enabled: enabled); skip }
             } else {
-                HStack(spacing: DS.Space.s12) { skip; primary(title, enabled: enabled) }
+                HStack(spacing: DS.Space.s12) { skip; primary(name, action, enabled: enabled) }
             }
         }
         .padding(.horizontal, DS.Space.s20)
@@ -121,13 +136,21 @@ struct LetterTriageView: View {
                 .contentShape(Capsule(style: .continuous))
         }
         .dsPressStyle()
-        .modifier(CrossfadeTapGuard(trigger: entry?.id))
+        .modifier(CrossfadeGated(gate: gate, disables: true))
         .accessibilityIdentifier("skipLetterEntry")
     }
 
-    private func primary(_ title: String, enabled: Bool) -> some View {
+    private func primary(_ name: String?, _ action: String, enabled: Bool) -> some View {
         Button { save() } label: {
-            Text(title).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.onAccent).lineLimit(1)
+            HStack(spacing: .zero) {
+                if let name {
+                    Text(name).lineLimit(1).truncationMode(.tail)
+                    Text("，" + action).lineLimit(1).fixedSize()
+                } else {
+                    Text(action).lineLimit(1)
+                }
+            }
+            .dsText(DS.Font.tTitle).foregroundStyle(DS.Color.onAccent)
                 .padding(.horizontal, RedrawSpec.buttonSide)
                 .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
                 .dsPill(DS.Color.accent)
@@ -137,7 +160,8 @@ struct LetterTriageView: View {
         .dsPressStyle()
         .disabled(!enabled)
         // M42: while the next bill crossfades in, a second tap cannot sort it unseen.
-        .modifier(CrossfadeTapGuard(trigger: entry?.id))
+        .modifier(CrossfadeGated(gate: gate, disables: true))
+        .accessibilityLabel(name.map { $0 + "，" + action } ?? action)
         .accessibilityIdentifier("saveLetterEntry")
     }
 
@@ -148,7 +172,7 @@ struct LetterTriageView: View {
     }
 
     private func openAll(_ entry: Entry) {
-        store.pickCategory(for: entry) { picked in
+        allPicker = store.categoryPicker(for: entry) { picked in
             extra = picked.category
             withAnimation(DSMotion.animation(.control, reduceMotion: reduced)) { choice = picked }
         }
@@ -166,14 +190,16 @@ struct LetterTriageView: View {
     }
 
     private func advance() {
+        guard gate.isOpen else { return }
         var next = index + 1
         while queue.indices.contains(next) && store.ledger.entriesByID[queue[next]].map(pending) != true { next += 1 }
         if next >= queue.count { dismiss(); return }
+        gate.start()
         withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced)) { index = next }
     }
 
     private func save() {
-        guard var entry, hasSelection else { return }
+        guard gate.isOpen, var entry, hasSelection else { return }
         let selected = selection; let remember = rememberParty
         entry.category = selected.category; entry.subcategory = selected.subcategory; entry.subcategoryUserEdited = true
         if entry.nature.uncertain { entry.nature = entry.nature.inflow ? .income : .expense }

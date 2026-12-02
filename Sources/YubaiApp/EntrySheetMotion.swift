@@ -20,18 +20,40 @@ struct SpringFlight {
     }
 }
 
+/// The reveal's content fade, sampled per frame like the springs: no SwiftUI animation to retarget.
+struct ContentFade {
+    let start: Double
+    let spring: Spring
+    let date = Date()
+
+    func value(at now: Date) -> Double {
+        min(1, max(0, spring.value(fromValue: start, toValue: 1, initialVelocity: 0, time: max(0, now.timeIntervalSince(date)))))
+    }
+
+    var duration: TimeInterval {
+        spring.settlingDuration(fromValue: start, toValue: 1, initialVelocity: 0, epsilon: 0.001)
+    }
+}
+
 @MainActor @Observable final class EntrySheetMotion {
     private(set) var offset: CGFloat = 0
     private(set) var flight: SpringFlight?
     private(set) var opacity = 1.0
     private(set) var closing = false
     /// M42: while the sheet opens, its base is revealed from the bottom and the content holds its final
-    /// position. The spring then drives the reveal edge, not the sheet; a grab or a close turns what is left
-    /// of the reveal into a whole-sheet offset first, so the edge never jumps.
+    /// position. The spring then drives the reveal edge, not the sheet.
     private(set) var revealing = false
+    /// Grabbed or closed mid-reveal: the edge stays where it was (nothing already shown moves or fades back),
+    /// and from there the whole sheet follows the finger. Springing back takes the edge to the top with it.
+    private(set) var heldInset: CGFloat = 0
+    private(set) var insetFlight: SpringFlight?
     /// Opened by the reveal: only the content fades (in, or on a grab); the base stays opaque. Off for a
     /// Reduce Motion / VoiceOver open and for a Reduce Motion close, where the whole sheet fades.
     private(set) var contentFades = false
+    /// The content's own fade-in: standard from 0 when the reveal starts, finished with snappy on a grab.
+    private(set) var contentFade: ContentFade?
+    /// Set once a Reduce Motion / VoiceOver open has settled: VoiceOver focus goes to the sheet's first control.
+    private(set) var settledForVoiceOver = false
     /// Uptime when the opening spring started. For `EntrySpec.openingTapBlock` after that, a scrim tap is
     /// meant for the sheet still rising into place (tap recognised on lift included), so it must not
     /// close it (产品审计 42). Cleared once the user drags or the sheet closes.
@@ -56,26 +78,30 @@ struct SpringFlight {
         opacity = settled ? 1 : 0
     }
 
+    /// Something moves this frame: the timelines sample only then.
+    var animating: Bool { flight != nil || insetFlight != nil || contentFade != nil }
+
     func updateHeight(_ height: CGFloat, reduced: Bool, voiceOver: Bool = false) {
         self.height = height
         guard !started, height > 0 else { return }
         started = true
         if reduced || (reveals && voiceOver) {
             // M42: under Reduce Motion or VoiceOver nothing moves; base, scrim and content fade in together,
-            // then VoiceOver lands on the sheet's first element.
+            // then VoiceOver focus goes to the sheet's first control.
             let fade = DSMotion.animation(.entrySheet, reduceMotion: reduced, property: .opacity)
             withAnimation(reduced ? fade?.speed(EntrySpec.fadeSpeed) : fade, completionCriteria: .logicallyComplete) {
                 opacity = 1
-            } completion: {
-                if voiceOver { AccessibilityNotification.ScreenChanged(nil).post() }
+            } completion: { [weak self] in
+                if voiceOver { self?.settledForVoiceOver = true }
             }
         } else if reveals {
             offset = height
+            opacity = 1
             revealing = true
             contentFades = true
+            contentFade = ContentFade(start: 0, spring: DSMotion.standard)
             openedAt = ProcessInfo.processInfo.systemUptime
             EntryRenderDiagnostics.mark("reveal")
-            withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) { opacity = 1 }
             flight = SpringFlight(start: height, target: 0, velocity: 0)
         } else {
             offset = height
@@ -90,25 +116,52 @@ struct SpringFlight {
     /// The whole sheet's offset. 0 while revealing: the content holds its final position.
     func position(at date: Date) -> CGFloat { revealing ? 0 : edge(at: date) }
     /// How far below the sheet's top the revealed base starts; 0 once it is whole.
-    func revealOffset(at date: Date) -> CGFloat { revealing ? max(0, edge(at: date)) : 0 }
+    func revealOffset(at date: Date) -> CGFloat {
+        if revealing { return max(0, edge(at: date)) }
+        return max(0, insetFlight?.position(at: date) ?? heldInset)
+    }
+    /// The content's opacity under the reveal; 1 otherwise.
+    func contentOpacity(at date: Date) -> Double { contentFade?.value(at: date) ?? 1 }
 
-    /// Grabbed or closed mid-reveal: what is left of the reveal becomes a whole-sheet offset, and the content
-    /// finishes fading in quickly.
+    /// Grabbed or closed mid-reveal: the edge and every shown control stay exactly where they are drawn; the
+    /// content finishes fading in with snappy.
     private func absorbReveal() {
         guard revealing else { return }
-        offset = edge(at: .now)
+        let now = Date.now
+        heldInset = max(0, edge(at: now))
+        offset = 0
         flight = nil
         revealing = false
-        if opacity != 1 { withAnimation(DSMotion.animation(.control, reduceMotion: false, property: .opacity)) { opacity = 1 } }
+        if let fade = contentFade { contentFade = ContentFade(start: fade.value(at: now), spring: DSMotion.snappy) }
     }
+
+    /// Back at rest after a grab: the held edge springs to the top with the sheet.
+    private func releaseHeldInset(reduced: Bool) {
+        guard heldInset > 0 else { return }
+        if reduced { heldInset = 0; return }
+        insetFlight = SpringFlight(start: heldInset, target: 0, velocity: 0)
+        heldInset = 0
+    }
+
+    func finishInset(_ current: SpringFlight) {
+        guard insetFlight?.date == current.date else { return }
+        insetFlight = nil
+    }
+
+    func finishContentFade(_ current: ContentFade) {
+        guard contentFade?.date == current.date else { return }
+        contentFade = nil
+    }
+
     /// A finger is on the sheet: everything follows it with no animation.
     var dragging: Bool { dragOrigin != nil }
 
     /// Spec-Gestures: 遮罩透明度 = 1 − y / 520. One denominator while pulled and after release,
     /// so letting go never makes the scrim jump; a sheet shorter than 520 fades out by its own height.
+    /// y is the base's visible top: the sheet's offset plus any held reveal edge.
     func scrimProgress(at date: Date) -> Double {
         guard height > 0 else { return 1 }
-        let y = max(0, edge(at: date))
+        let y = max(0, edge(at: date) + (revealing ? 0 : revealOffset(at: date)))
         return Double(1 - min(1, y / min(height, EntrySpec.scrimFadeDistance)))
     }
 
@@ -119,6 +172,11 @@ struct SpringFlight {
             fadeTask?.cancel()
             pendingCompletion = nil
             absorbReveal()
+            if insetFlight != nil {
+                // Grabbed again while the held edge springs up: hold it where it is.
+                heldInset = revealOffset(at: .now)
+                insetFlight = nil
+            }
             if opacity != 1 { withAnimation(nil) { opacity = 1 } }
             let current = position(at: .now)
             dragOrigin = current
@@ -146,9 +204,11 @@ struct SpringFlight {
             close(reduced: reduced, velocity: speed, onClose: onClose)
         } else if reduced {
             // Reduced motion: the sheet lands back at rest at once; the scrim fades back (EntryScrimView).
+            releaseHeldInset(reduced: true)
             withAnimation(DSMotion.animation(.entrySheet, reduceMotion: reduced)) { offset = 0 }
             EntryRenderDiagnostics.mark("settled")
         } else {
+            releaseHeldInset(reduced: false)
             spring(to: 0, velocity: offset < 0 ? 0 : speed)
         }
     }
@@ -157,6 +217,7 @@ struct SpringFlight {
     func settleIfDragging(reduced: Bool) {
         guard dragOrigin != nil else { return }
         dragOrigin = nil
+        releaseHeldInset(reduced: reduced)
         if reduced { withAnimation(DSMotion.animation(.entrySheet, reduceMotion: reduced)) { offset = 0 } } else { spring(to: 0, velocity: 0) }
     }
 
@@ -171,6 +232,7 @@ struct SpringFlight {
         if reduced {
             flight = nil
             contentFades = false
+            contentFade = nil
             withAnimation(DSMotion.animation(.entrySheet, reduceMotion: reduced, property: .opacity)?.speed(EntrySpec.fadeSpeed)) { opacity = 0 }
             fadeTask = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(EntrySpec.reduceMotionDuration)) }
@@ -214,7 +276,7 @@ struct EntryScrimView: View {
     let close: () -> Void
 
     var body: some View {
-        TimelineView(.animation(paused: motion.flight == nil)) { tick in
+        TimelineView(.animation(paused: !motion.animating)) { tick in
             let _ = EntryRenderDiagnostics.hit(.scrim)
             let progress = motion.scrimProgress(at: tick.date)
             // A revealing sheet's scrim follows the base alone; the content's fade is not the scrim's.
@@ -241,17 +303,21 @@ struct EntrySheetPositionModifier: ViewModifier {
     var fill = DS.Color.tray
     /// M42 reveal: the sheet's base colour, drawn at full opacity under the fading content.
     var base: Color? = nil
+    /// M42 reveal: what a tap above the reveal edge does once #147's block is over — the scrim's tap.
+    var scrimTap: () -> Void = {}
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     func body(content: Content) -> some View {
-        TimelineView(.animation(paused: motion.flight == nil)) { tick in
+        TimelineView(.animation(paused: !motion.animating)) { tick in
             let _ = EntryRenderDiagnostics.hit(.sheetTransform)
             let _ = tracksOverview ? OverviewRenderCounts.hit("overviewSheetTransform") : ()
             let y = motion.position(at: tick.date)
             let reveal = motion.revealOffset(at: tick.date)
             content
-                .opacity(motion.contentFades ? motion.opacity : 1)
-                .modifier(EntryRevealMask(base: base, inset: reveal))
+                .opacity(motion.contentFades ? motion.contentOpacity(at: tick.date) : 1)
+                .modifier(EntryRevealMask(base: base, inset: reveal, aboveEdge: {
+                    if motion.acceptsScrimTap { scrimTap() }
+                }))
                 .offset(y: y)
                 .background(alignment: .bottom) {
                     if y < 0 { fill.frame(height: -y).allowsHitTesting(false) }
@@ -273,6 +339,16 @@ struct EntrySheetPositionModifier: ViewModifier {
             await Task.yield()
             EntryRenderDiagnostics.mark("settled")
         }
+        .task(id: motion.insetFlight?.date) {
+            guard let flight = motion.insetFlight else { return }
+            do { try await Task.sleep(for: .seconds(flight.duration)) } catch { return }
+            motion.finishInset(flight)
+        }
+        .task(id: motion.contentFade?.date) {
+            guard let fade = motion.contentFade else { return }
+            do { try await Task.sleep(for: .seconds(fade.duration)) } catch { return }
+            motion.finishContentFade(fade)
+        }
     }
 }
 
@@ -281,6 +357,7 @@ struct EntrySheetPositionModifier: ViewModifier {
 private struct EntryRevealMask: ViewModifier {
     let base: Color?
     let inset: CGFloat
+    let aboveEdge: () -> Void
 
     func body(content: Content) -> some View {
         if let base {
@@ -289,8 +366,8 @@ private struct EntryRevealMask: ViewModifier {
                 // Settled, the mask lets everything through: nothing the content draws past its frame is cut.
                 .mask { EntryRevealShape(inset: inset, unbounded: inset <= 0) }
                 // What is not revealed yet takes no touch. A per-frame `.contentShape` on the content would
-                // cancel a tap already landing below the edge, so a separate catcher covers the hidden part:
-                // like the scrim there, inside #147's block it does nothing.
+                // cancel a tap already landing below the edge, so a separate catcher covers the hidden part
+                // and acts as the scrim there: inside #147's block it does nothing, after it it closes.
                 .overlay(alignment: .top) {
                     if inset > 0 {
                         Color.clear
@@ -298,6 +375,7 @@ private struct EntryRevealMask: ViewModifier {
                             .contentShape(Rectangle())
                             .onTapGesture { location in
                                 EntryRenderDiagnostics.event("tapAboveEdge y=\(Int(location.y)) edge=\(Int(inset))")
+                                aboveEdge()
                             }
                             .accessibilityHidden(true)
                     }

@@ -15,7 +15,7 @@ struct LedgerUnreadableView: View {
     var body: some View {
         NavigationStack(path: $path) {
             page
-                .navigationDestination(for: Route.self) { _ in RecoveryVersionsView(entry: .unreadable) }
+                .navigationDestination(for: Route.self) { _ in RecoveryVersionsView() }
         }
         .task {
             if let fixture = store.redrawFixture {

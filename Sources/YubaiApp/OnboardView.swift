@@ -26,6 +26,8 @@ struct OnboardingAccount: Identifiable, Equatable {
         set { savingPad = newValue > 0 ? EntryKeypad(amount: newValue) : EntryKeypad() }
     }
     var focusSaving = false
+    /// M42: shut while one step crossfades into the next.
+    let gate = CrossfadeGate()
     var editing: UUID?
     var accounts: [OnboardingAccount] = [
         .init(type: .debit, name: "储蓄卡", selected: false), .init(type: .alipay, name: "支付宝", selected: false),
@@ -69,23 +71,23 @@ struct OnboardView: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, SettingsSpec.titleSide).padding(.top, DS.Space.s20)
                     .contentTransition(.opacity)
-                Group {
-                    switch draft.step {
-                    case 1: OnboardPayday(draft: draft, now: store.ledger.financialNow)
-                    case 2: OnboardSaving(draft: draft)
-                    default: OnboardAccounts(draft: draft)
+                // M42: in place, no slide — the leaving and the coming step share one spot while they crossfade.
+                ZStack(alignment: .topLeading) {
+                    Group {
+                        switch draft.step {
+                        case 1: OnboardPayday(draft: draft, now: store.ledger.financialNow)
+                        case 2: OnboardSaving(draft: draft)
+                        default: OnboardAccounts(draft: draft)
+                        }
                     }
+                    .id(draft.step)
+                    .transition(AnyTransition.opacity.passingTouchesWhenLeaving
+                        .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)))
                 }
-                .id(draft.step)
-                // M42: in place, no slide — a tap never lands on a step still moving under the finger.
-                .transition(AnyTransition.opacity.passingTouchesWhenLeaving
-                    .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)))
                 Spacer(minLength: .zero)
             }
             VStack(spacing: .zero) {
                 DSButton(draft.step == 3 ? "开始用余白" : "下一步", enabled: canContinue(draft)) { next(draft) }
-                    // M42: ignores taps while the steps crossfade.
-                    .modifier(CrossfadeTapGuard(trigger: draft.step))
                     .accessibilityIdentifier("onboardNext")
                     .padding(.horizontal, DS.Space.s20)
                     .padding(.bottom, draft.step == 2 ? OverviewSpec.valuationApplyTop : SettingsSpec.buttonBottom)
@@ -96,6 +98,8 @@ struct OnboardView: View {
                 }
             }
         }
+        // M42: the whole new step, its keypad included, takes no touch while the steps crossfade.
+        .modifier(CrossfadeGated(gate: draft.gate))
         .ignoresSafeArea(.container, edges: .bottom)
         .background(DS.Color.bg.ignoresSafeArea())
         .accessibilityElement(children: .contain)
@@ -133,6 +137,7 @@ struct OnboardView: View {
     }
 
     private func next(_ draft: OnboardingDraft) {
+        guard draft.gate.isOpen else { return }
         guard draft.step == 3 else { move(to: draft.step + 1, draft); return }
         guard store.settingsFixture == nil else { return }
         let accounts = draft.accounts.filter(\.selected).map {
@@ -146,15 +151,17 @@ struct OnboardView: View {
 
     private func back() {
         let draft = store.navigation.onboarding
-        guard draft.step > 1 else { return }
+        guard draft.step > 1, draft.gate.isOpen else { return }
         move(to: draft.step - 1, draft)
     }
 
     private func move(to step: Int, _ draft: OnboardingDraft) {
+        draft.gate.start()
         withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced)) { draft.step = step }
     }
 
     private func press(_ key: String, _ draft: OnboardingDraft) {
+        guard draft.gate.isOpen else { return }
         if draft.focusSaving { draft.savingPad.press(key) } else { draft.takeHomePad.press(key) }
     }
 }
