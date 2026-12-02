@@ -52,6 +52,13 @@ extension AppStore {
         selection.end()
         if ledger.loadingLedger || ledger.locked { navigation.pendingQuickSheet = next }
         else {
+            // 固定收支 / 拍小票 sit above every other sheet: one with changes asks before it goes (its 不保存 opens
+            // `next`), one without closes first, so the new sheet never opens underneath or replaces a draft unasked.
+            if navigation.fixedFlowEditor?.dirty == true || navigation.receipt?.dirty == true {
+                navigation.captureAwaitingDiscard = next
+                return
+            }
+            navigation.fixedFlowEditor = nil; navigation.receipt = nil
             if ledger.accounts.isEmpty || !ledger.preferences.onboardingComplete { _ = update("开始记账", recordUndo: false, entryMotion: false, showToast: false) { FirstUse.prepareForEntry(&$0, now: Dates.now) } }
             switch next {
             case .addEntry: openEntrySheet()
@@ -65,6 +72,12 @@ extension AppStore {
             default: navigation.sheetSource = nil; navigation.sheet = next
             }
         }
+    }
+    /// The draft that held a shortcut back was dropped: open what the shortcut asked for.
+    func resumeCaptureAfterDiscard() {
+        guard let next = navigation.captureAwaitingDiscard else { return }
+        navigation.captureAwaitingDiscard = nil
+        requestCaptureSheet(next)
     }
     func handleCaptureURL(_ url: URL) {
         if ledger.loadingLedger { navigation.pendingOpenURL = url; return }

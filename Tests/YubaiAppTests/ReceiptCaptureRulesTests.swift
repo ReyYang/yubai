@@ -42,5 +42,22 @@ final class ReceiptCaptureRulesTests: XCTestCase {
         let value = ledger(balance: 0, at: Date(timeIntervalSince1970: -2_208_988_800))
         XCTAssertNil(try ReceiptCapturePage.availableAfter([draft(2_000, in: value)], in: value, now: now))
     }
+
+    /// A receipt that pays a bill due today: saving links it to the bill (`AppStore.followUp`), so the preview must
+    /// too, or it counts the money twice and shows an overspend.
+    func testAvailableAfterCountsTheBillTheReceiptSettles() throws {
+        var value = ledger(balance: 10_000, at: Dates.parse("2026-11-01")!)
+        var bill = Plan(title: "电费", amount: 7_000, dueDate: Dates.day(now), frequency: .monthly, category: "居住")
+        bill.accountID = value.accounts[0].id
+        value.plans = [bill]
+        let receipt = EntryDraft(date: now, amount: 7_000, amountConfirmed: true, accountID: value.accounts[0].id, title: "电费", category: "居住")
+        let after = try XCTUnwrap(try ReceiptCapturePage.availableAfter([receipt], in: value, now: now))
+        var saved = value
+        try QuickCapture.record([receipt], in: &saved, source: "截图记", withoutOpeningApp: false, now: now)
+        let unlinked = Finance.spendableBreakdown(saved, now: now).rawR
+        AppStore.followUp(&saved, after: value, now: now)
+        XCTAssertEqual(after, Finance.spendableBreakdown(saved, now: now).rawR)
+        XCTAssertGreaterThan(after, unlinked)
+    }
 }
 #endif

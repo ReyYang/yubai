@@ -27,6 +27,8 @@ import YubaiCore
     /// 拍小票: the camera first, then the self-drawn reveal sheet over the root.
     var receipt: ReceiptRequest?
     var pendingQuickSheet: AppSheet?
+    /// A shortcut's sheet held back while 固定收支 or 拍小票 asks whether to drop its changes.
+    var captureAwaitingDiscard: AppSheet?
     var pendingSavingPage = false
     var pendingOpenURL: URL?
     var importedURL: URL?

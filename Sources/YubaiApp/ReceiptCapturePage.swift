@@ -13,6 +13,8 @@ struct ReceiptRequest: Equatable, Identifiable {
     var imageData: Data?
     /// Written already: only the close spring is left, so a lock drops the request instead of keeping it.
     var saved = false
+    /// The page holds changes a replacement would lose (`AppStore.requestCaptureSheet` asks first).
+    var dirty = false
 }
 
 private struct ReceiptLine: Identifiable {
@@ -36,6 +38,11 @@ struct ReceiptCaptureFlow: View {
     let close: () -> Void
     @State private var photo: Data?
     @State private var capturing: Bool
+    /// Asking for camera access first: the answer picks camera or library within this same attempt.
+    @State private var resolving: Bool
+    /// The presentation a picked photo belongs to. The lock replaces it, so a camera or library answer that
+    /// arrives afterwards (the library loads its photo asynchronously) is dropped.
+    @State private var source = UUID()
 
     init(store: AppStore, request: ReceiptRequest, close: @escaping () -> Void) {
         self.store = store
@@ -45,37 +52,60 @@ struct ReceiptCaptureFlow: View {
         _photo = State(initialValue: photo)
         // Without AI there is nothing to read a photo with: the sheet says so straight away.
         let fixture = RedrawFixture.current
-        _capturing = State(initialValue: fixture == .receiptCamera
-                                      || (photo == nil && fixture?.isReceipt != true && ReceiptCapturePage.unavailableReason(store) == nil))
+        let wantsSource = fixture == .receiptCamera
+            || (photo == nil && fixture?.isReceipt != true && ReceiptCapturePage.unavailableReason(store) == nil)
+        let asks = wantsSource && fixture == nil && ReceiptPhotoAccess.undetermined
+        _capturing = State(initialValue: wantsSource && !asks)
+        _resolving = State(initialValue: asks)
     }
 
     var body: some View {
         ZStack {
-            if photo != nil || !capturing {
-                ReceiptCapturePage(store: store, photo: photo, retake: { capturing = true }, close: close)
+            if photo != nil || (!capturing && !resolving) {
+                ReceiptCapturePage(store: store, requestID: request.id, photo: photo, retake: openSource, close: close)
             }
         }
         #if os(iOS)
         .fullScreenCover(isPresented: $capturing) {
+            let token = source
             ReceiptPhotoSource { picked in
+                guard token == source, !store.ledger.locked else { return }
                 capturing = false
                 if let picked { photo = picked } else if photo == nil { close() }
             }
             .ignoresSafeArea()
         }
         #endif
+        .task { if resolving { await openAfterAsking() } }
         // The camera is presented above everything, the lock included: it goes, and with no photo yet so does the flow.
         .onChange(of: store.ledger.locked) { _, locked in
-            guard locked, capturing else { return }
-            capturing = false
+            guard locked else { return }
+            source = UUID()
+            guard capturing || resolving else { return }
+            capturing = false; resolving = false
             if photo == nil { close() }
         }
+    }
+
+    private func openSource() {
+        if ReceiptPhotoAccess.undetermined { resolving = true; Task { await openAfterAsking() } }
+        else { source = UUID(); capturing = true }
+    }
+
+    private func openAfterAsking() async {
+        await ReceiptPhotoAccess.ask()
+        guard resolving else { return }
+        resolving = false
+        if store.ledger.locked { if photo == nil { close() }; return }
+        source = UUID(); capturing = true
     }
 }
 
 /// canvas C1-Receipt…: the total of the checked rows leads, the account is a pill, the primary says how many.
 struct ReceiptCapturePage: View {
     let store: AppStore
+    /// This flow's request. The root's `navigation.receipt` is only this page when its id matches (导入 hosts its own).
+    let requestID: UUID
     let photo: Data?
     let retake: () -> Void
     let close: () -> Void
@@ -105,10 +135,17 @@ struct ReceiptCapturePage: View {
     @State private var pickingAccount = false
     @State private var confirmingDiscard = false
     @State private var confirmingRetake = false
+    /// 去设置 asked to discard first: once discarded, the settings open.
+    @State private var settingsAfterDiscard = false
+    /// Set once the save went through: a second tap during the close spring writes nothing.
+    @State private var saved = false
+    /// A read the lock cancelled: it starts again on unlock.
+    @State private var readInterrupted = false
     private let fixture = RedrawFixture.current
 
-    init(store: AppStore, photo: Data?, retake: @escaping () -> Void, close: @escaping () -> Void) {
+    init(store: AppStore, requestID: UUID, photo: Data?, retake: @escaping () -> Void, close: @escaping () -> Void) {
         self.store = store
+        self.requestID = requestID
         self.photo = photo
         self.retake = retake
         self.close = close
@@ -138,6 +175,7 @@ struct ReceiptCapturePage: View {
     }
 
     private var unavailable: String? { ReceiptCapturePage.unavailableReason(store) }
+    private var isRootRequest: Bool { store.navigation.receipt?.id == requestID }
     private var accounts: [Account] { store.ledger.current.visibleAccounts.filter { !$0.archived } }
     private var account: Account? { accounts.first { $0.id == accountID } }
     private var checked: [ReceiptLine] { lines.filter { selected.contains($0.id) } }
@@ -151,11 +189,13 @@ struct ReceiptCapturePage: View {
         return checked.allSatisfy { $0.draft.nature == first.draft.nature && Dates.day($0.draft.date) == Dates.day(first.draft.date) }
     }
     private var count: Int { mode == .merged ? min(1, checked.count) : checked.count }
-    private var dirty: Bool { !lines.isEmpty && (selected != Set(lines.map(\.id)) || !choices.isEmpty) }
+    private var dirty: Bool { !lines.isEmpty && (selected != Set(lines.map(\.id)) || !choices.isEmpty || mode != .separate) }
+    /// Everything 记完还能花 and the drafts depend on, the clock included: crossing midnight or a scheduled
+    /// posting (`timeRevision`) changes what saving would do without the ledger changing.
     private var selectionKey: String {
         let assignments = choices.keys.sorted().map { "\($0)=\(choices[$0]?.path ?? "")" }.joined(separator: ";")
         return mode.rawValue + ":" + selected.sorted().map(String.init).joined(separator: ",")
-            + ":\(accountID?.uuidString ?? ""):\(store.ledger.ledgerRevision):\(recognitionID):" + assignments
+            + ":\(accountID?.uuidString ?? ""):\(store.ledger.ledgerRevision):\(store.ledger.timeRevision):\(recognitionID):" + assignments
     }
     private var canSave: Bool {
         phase == .review && !preparing && account != nil && preparedKey == selectionKey && !prepared.isEmpty
@@ -165,13 +205,15 @@ struct ReceiptCapturePage: View {
     private var mergedHint: CategoryAssignment? { shopHints[mergedNature] }
 
     private enum Phase: Equatable { case unavailable, reading, failed, review }
-    /// A failure with rows already read (a retake that did not work) stays on the review, over those rows.
+    /// Rows already read stay on the review whatever happens to a retake: its failure, AI becoming unavailable
+    /// included, shows over them (SPEC 7, retake failed). Only with nothing read does unavailable take the sheet.
     private var phase: Phase {
-        if unavailable != nil { return .unavailable }
+        if lines.isEmpty, unavailable != nil { return .unavailable }
         if reading { return .reading }
         if lines.isEmpty { return failure != nil ? .failed : .reading }
         return .review
     }
+    private var reviewFailure: ReceiptFailure? { failure ?? unavailable.map { .setup($0) } }
 
     var body: some View {
         ZStack {
@@ -186,8 +228,9 @@ struct ReceiptCapturePage: View {
                 EntrySheetOverlay(model: picker, onClose: { categoryPicker = nil }).id(picker.id)
             }
             if confirmingDiscard {
-                RevealDiscardSheet(title: "不保存改动？", consequence: nil, keep: { confirmingDiscard = false },
-                                   leave: { confirmingDiscard = false; motion.close(reduced: reduced, onClose: close) })
+                RevealDiscardSheet(title: "不保存改动？", consequence: nil,
+                                   keep: { confirmingDiscard = false; settingsAfterDiscard = false; store.navigation.captureAwaitingDiscard = nil },
+                                   leave: leaveDraft)
             }
             if confirmingRetake {
                 RevealDiscardSheet(title: "重拍？", consequence: "勾选和分类会清空。", leaveTitle: "重拍",
@@ -205,10 +248,17 @@ struct ReceiptCapturePage: View {
         .onChange(of: canMerge) { _, can in if !can && mode == .merged { mode = .separate } }
         // A category picked for expenses does not carry over to merging income.
         .onChange(of: mergedNature) { _, _ in choices[-1] = nil }
-        .onChange(of: unavailable) { _, reason in if reason != nil { request?.cancel(); reading = false; prepared = [] } }
+        // Rows already read keep what they prepared: saving them needs no AI.
+        .onChange(of: unavailable) { _, reason in if reason != nil { request?.cancel(); reading = false; if lines.isEmpty { prepared = [] } } }
         .onChange(of: store.ledger.current.id) { _, _ in request?.cancel(); close() }
-        // Kept alive under the lock (`RevealSheetHosts`): the category panel is the 记一笔 sheet's, which the lock closes.
-        .onChange(of: store.ledger.locked) { _, locked in if locked { categoryPicker = nil } }
+        .onChange(of: store.ledger.locked) { _, locked in lockChanged(locked) }
+        .onChange(of: dirty, initial: true) { _, dirty in
+            if isRootRequest, store.navigation.receipt?.dirty != dirty { store.navigation.receipt?.dirty = dirty }
+        }
+        // A shortcut waits to open something else: a draft with changes asks first (`AppStore.requestCaptureSheet`).
+        .onChange(of: store.navigation.captureAwaitingDiscard != nil) { _, waiting in
+            if waiting, dirty, isRootRequest { confirmingDiscard = true }
+        }
         .onDisappear { request?.cancel() }
     }
 
@@ -279,7 +329,7 @@ struct ReceiptCapturePage: View {
             Button {
                 switch failure {
                 case .photo: requestRetake()
-                case .setup: openSettings()
+                case .setup: requestSettings()
                 case .request: if let photo { start(photo) }
                 }
             } label: {
@@ -333,7 +383,7 @@ struct ReceiptCapturePage: View {
 
     private func review(atTop: Binding<Bool>, bottom: CGFloat) -> some View {
         VStack(spacing: .zero) {
-            if let failure {
+            if let failure = reviewFailure {
                 failureBar(failure).padding(.top, DS.Space.s4).padding(.horizontal, DS.Space.s16).transition(.opacity)
             }
             VStack(alignment: .leading, spacing: RedrawSpec.receiptTotalGap) {
@@ -366,7 +416,7 @@ struct ReceiptCapturePage: View {
                 // The footer's own height (Home area included) is what the scroll keeps clear, whatever the type size.
                 .safeAreaInset(edge: .bottom, spacing: .zero) { footer.padding(.bottom, bottom).background(DS.Color.bg) }
         }
-        .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: failure)
+        .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: reviewFailure)
     }
 
     private var summary: String {
@@ -524,10 +574,43 @@ struct ReceiptCapturePage: View {
         categoryPicker = store.categoryPicker(for: entry) { choices[id] = $0 }
     }
 
+    /// 去设置 over rows with changes: the existing discard confirm first, never a silent loss.
+    private func requestSettings() {
+        if dirty { settingsAfterDiscard = true; confirmingDiscard = true } else { openSettings() }
+    }
+
+    private func leaveDraft() {
+        confirmingDiscard = false
+        if settingsAfterDiscard { settingsAfterDiscard = false; openSettings(); return }
+        let resumes = store.navigation.captureAwaitingDiscard != nil
+        motion.close(reduced: reduced) {
+            close()
+            if resumes { store.resumeCaptureAfterDiscard() }
+        }
+    }
+
+    /// The settings push on the tab underneath: 导入 (which hosts this sheet when it opened from there) is dismissed
+    /// first, so they do not open behind it.
     private func openSettings() {
         motion.close(reduced: reduced) {
             close()
-            store.navigation.tabRouteRequest = .aiSettings
+            let presented = store.navigation.sheet != nil
+            store.navigation.sheet = nil
+            if presented { Task { @MainActor in store.navigation.tabRouteRequest = .aiSettings } }
+            else { store.navigation.tabRouteRequest = .aiSettings }
+        }
+    }
+
+    /// The lock hides this sheet without taking it down (`RevealSheetHosts`). What is in flight stops; panels on top
+    /// fold away and stay folded after unlocking; a read the lock cut short starts again on unlock.
+    private func lockChanged(_ locked: Bool) {
+        if locked {
+            categoryPicker = nil; pickingAccount = false
+            confirmingDiscard = false; confirmingRetake = false; settingsAfterDiscard = false
+            if reading { request?.cancel(); reading = false; readInterrupted = true }
+        } else if readInterrupted {
+            readInterrupted = false
+            if let photo { start(photo) }
         }
     }
 
@@ -608,6 +691,7 @@ struct ReceiptCapturePage: View {
     nonisolated static func availableAfter(_ drafts: [EntryDraft], in ledger: Ledger, now: Date) throws -> Int64? {
         var preview = ledger
         try QuickCapture.record(drafts, in: &preview, source: "截图记", withoutOpeningApp: false, now: now)
+        AppStore.followUp(&preview, after: ledger, now: now)
         let period = Finance.spendableBreakdown(preview, now: now)
         if case .spentFallback = period.state { return nil }
         return period.rawR
@@ -650,7 +734,7 @@ struct ReceiptCapturePage: View {
     }
 
     private func save() {
-        guard canSave, fixture == nil else { return }
+        guard canSave, !saved, fixture == nil else { return }
         let drafts = prepared, bytes = draftPhoto
         if store.update("拍小票", { ledger in
             let ids = try QuickCapture.record(drafts, in: &ledger, source: "截图记", withoutOpeningApp: false)
@@ -662,8 +746,9 @@ struct ReceiptCapturePage: View {
                 for index in ledger.entries.indices where saved.contains(ledger.entries[index].id) { ledger.entries[index].attachmentID = attachment.id }
             }
         }) {
+            saved = true
             store.setEntrySaveToast("已记下 \(drafts.count) 笔")
-            store.navigation.receipt?.saved = true
+            if isRootRequest { store.navigation.receipt?.saved = true }
             motion.close(reduced: reduced, sealed: true, onClose: close)
         }
     }
@@ -718,6 +803,23 @@ enum ReceiptPhotoImage {
     }
 }
 
+/// Camera access, settled before the camera or library is chosen: a first-time 不允许 falls back to the library
+/// in the same attempt instead of a black camera.
+enum ReceiptPhotoAccess {
+    static var cameraUsable: Bool {
+        #if os(iOS)
+        UIImagePickerController.isSourceTypeAvailable(.camera) && Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") != nil
+        #else
+        false
+        #endif
+    }
+    static var undetermined: Bool { cameraUsable && AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined }
+    static func ask() async {
+        guard undetermined else { return }
+        _ = await AVCaptureDevice.requestAccess(for: .video)
+    }
+}
+
 #if os(iOS)
 /// The camera when the phone has one and may use it, else the photo library; `nil` when the person backs out.
 private struct ReceiptPhotoSource: UIViewControllerRepresentable {
@@ -727,9 +829,7 @@ private struct ReceiptPhotoSource: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIViewController {
         // Denied or restricted, the camera would only show a black screen: the library instead.
-        let status = AVCaptureDevice.authorizationStatus(for: .video)
-        if UIImagePickerController.isSourceTypeAvailable(.camera), Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") != nil,
-           status != .denied, status != .restricted {
+        if ReceiptPhotoAccess.cameraUsable, AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
             let controller = UIImagePickerController()
             controller.sourceType = .camera
             controller.delegate = context.coordinator
