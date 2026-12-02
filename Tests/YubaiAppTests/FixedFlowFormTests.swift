@@ -81,5 +81,25 @@ final class FixedFlowFormTests: XCTestCase {
         var promoted = sideForm; promoted.category = "工资奖金"; promoted.monthlyDay = 1
         XCTAssertTrue(promoted.anchorLocked(planID: side.id, initial: sideForm, in: value, now: now))
     }
+
+    func testSavingAPlanSyncRemovedThrowsAndKeepsNothing() throws {
+        let value = ledger(), now = d("2026-11-20 09:00"), old = value.plans[2]
+        let initial = FixedFlowForm.load(planID: old.id, in: value, now: now)
+        var gone = value; gone.plans.removeAll { $0.id == old.id }
+        var form = initial; form.title = "新名字"
+        XCTAssertThrowsError(try form.saving(planID: old.id, initial: initial, in: gone, now: now)) {
+            XCTAssertEqual($0 as? YubaiError, .invalid("找不到要修改的安排。"))
+        }
+    }
+
+    /// Same rule as `FixedFlows.autoSettle`: on a calendar-month ledger a fortnightly sole income is the anchor.
+    func testAnchorLockFollowsAutoSettleForAnyFrequency() {
+        var value = ledger(); value.cycleAnchor = .calendarMonth
+        value.plans = [value.plans[0]]
+        let now = d("2026-11-20 09:00"), salary = value.plans[0]
+        let initial = FixedFlowForm.load(planID: salary.id, in: value, now: now)
+        var fortnightly = initial; fortnightly.frequency = .fortnightly
+        XCTAssertTrue(fortnightly.anchorLocked(planID: salary.id, initial: initial, in: value, now: now))
+    }
 }
 #endif

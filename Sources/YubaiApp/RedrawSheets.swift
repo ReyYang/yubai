@@ -16,8 +16,9 @@ struct RevealSheetHosts: ViewModifier {
                 .opacity(locked ? 0 : 1)
                 .allowsHitTesting(!locked)
                 .accessibilityHidden(locked)
-                // With the lock's own fade, so unlocking does not pop the sheet in over it.
-                .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: locked)
+                // Locking hides the draft at once (nothing to read on the way out); unlocking fades it in with the lock's
+                // own fade, so it does not pop in over it.
+                .animation(locked ? nil : DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: locked)
         }
     }
 

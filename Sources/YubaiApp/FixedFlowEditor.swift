@@ -8,6 +8,8 @@ struct FixedFlowEditorRequest: Equatable, Identifiable {
     var planID: UUID?
     /// Written already: only the close spring is left, so a lock drops the request instead of keeping it.
     var saved = false
+    /// The editor holds changes a replacement would lose (`AppStore.requestCaptureSheet` asks first).
+    var dirty = false
 }
 
 /// What 加固定收支 / 改固定收支 holds while open. An edit is unsaved while it differs from where it started.
@@ -77,7 +79,8 @@ extension FixedFlowForm {
             let plan = FixedFlows.newPlan(draft, now: now)
             return (ChangeSet(source: "用户操作", reason: "加上固定收支", items: [.addPlan(plan)]), plan)
         }
-        guard let old = ledger.plans.first(where: { $0.id == planID }) else { return nil }
+        // Sync removed it while the sheet was open: saving says so and the draft stays.
+        guard let old = ledger.plans.first(where: { $0.id == planID }) else { throw YubaiError.invalid("找不到要修改的安排。") }
         let monthly = frequency == .monthly
         let dayMoved = monthly && (initial.frequency != .monthly || monthlyDay != initial.monthlyDay)
         do {
@@ -96,17 +99,21 @@ extension FixedFlowForm {
         }
     }
 
-    /// The salary 还能花 counts paydays from, with arrival confirmation on, is never paid automatically
-    /// (`FixedFlows.autoSettle` skips it): judged on the ledger this form would save, not the one it opened on.
+    /// The payday anchor `FixedFlows.autoSettle` never records (`FixedFlows.confirmedPaydayAnchorID`, any frequency),
+    /// judged on the ledger this form would save, not the one it opened on.
     func anchorLocked(planID: UUID?, initial: FixedFlowForm, in ledger: Ledger, now: Date) -> Bool {
-        guard inflow, frequency == .monthly, ledger.paydayConfirmSince != nil else { return false }
+        // Only income can anchor, and only with arrival confirmation on: the rest never pays the preview's cost.
+        guard inflow, ledger.paydayConfirmSince != nil else { return false }
         var probe = self; probe.autoPay = false
         guard let saved = try? probe.saving(planID: planID, initial: initial, in: ledger, now: now) else { return false }
         var preview = ledger
         if let index = preview.plans.firstIndex(where: { $0.id == saved.plan.id }) { preview.plans[index] = saved.plan }
         else { preview.plans.append(saved.plan) }
-        return Finance.anchorPlan(in: preview, now: now)?.id == saved.plan.id
+        return FixedFlows.confirmedPaydayAnchorID(in: preview, now: now) == saved.plan.id
     }
+
+    /// What the anchor lock depends on, short of the name (judged once typing in it ends) and the amount (never).
+    var anchorInputs: [AnyHashable] { [inflow, frequency, monthlyDay, firstDate, accountID, category, autoPay] }
 }
 
 /// The part of the form opened in place under its row.
@@ -133,6 +140,11 @@ struct FixedFlowEditor: View {
     @State private var pickingAccount = false
     @State private var categoryPicker: EntrySheetViewModel?
     @State private var confirmingDiscard = false
+    /// 到日子自动记一笔 is off and cannot be turned on for the payday anchor (see `FixedFlowForm.anchorLocked`).
+    /// Worked out when what it depends on changes, not on every keystroke or reveal frame; again at save.
+    @State private var autoPayLocked: Bool
+    /// Set once the save went through: a second tap during the close spring writes nothing.
+    @State private var saved = false
     @FocusState private var focus: FixedFlowField?
 
     init(store: AppStore, planID: UUID?, close: @escaping () -> Void) {
@@ -146,6 +158,8 @@ struct FixedFlowEditor: View {
         var current = start
         fixture?.adjustPlanForm(&current)
         _form = State(initialValue: current)
+        _autoPayLocked = State(initialValue: current.anchorLocked(planID: planID, initial: start, in: store.ledger.current,
+                                                                  now: store.ledger.financialNow))
         _moreOpen = State(initialValue: fixture?.planMoreOpen ?? (planID != nil && start.moreIsSet))
         _expansion = State(initialValue: fixture?.planExpansion)
         _confirmingDiscard = State(initialValue: fixture == .planDiscard)
@@ -157,9 +171,9 @@ struct FixedFlowEditor: View {
     private var canSave: Bool {
         form.draft != nil && (!form.autoPay || form.accountID != nil) && (planID == nil || dirty)
     }
-    /// 到日子自动记一笔 is off and cannot be turned on for the payday anchor (see `FixedFlowForm.anchorLocked`).
-    private var autoPayLocked: Bool {
-        form.anchorLocked(planID: planID, initial: initial, in: store.ledger.current, now: now)
+    private func refreshAnchorLock() {
+        RedrawRenderCounts.hit("planAnchorCheck")
+        autoPayLocked = form.anchorLocked(planID: planID, initial: initial, in: store.ledger.current, now: now)
     }
     private var accounts: [Account] {
         store.ledger.current.visibleAccounts.filter { !$0.archived || $0.id == form.accountID }
@@ -181,15 +195,30 @@ struct FixedFlowEditor: View {
             }
             if confirmingDiscard {
                 RevealDiscardSheet(title: "不保存改动？", consequence: consequence,
-                                   keep: { confirmingDiscard = false },
-                                   leave: { confirmingDiscard = false; motion.close(reduced: reduced, onClose: close) })
+                                   keep: { confirmingDiscard = false; store.navigation.captureAwaitingDiscard = nil },
+                                   leave: {
+                                       confirmingDiscard = false
+                                       let resumes = store.navigation.captureAwaitingDiscard != nil
+                                       motion.close(reduced: reduced) { close(); if resumes { store.resumeCaptureAfterDiscard() } }
+                                   })
             }
         }
         .onChange(of: motion.opened) { _, opened in
             if opened { RedrawRenderCounts.hit("planOpened") }
             // A new form: the name takes focus once the reveal has settled, so the keyboard does not rise with it.
-            if opened, planID == nil, form.trimmedTitle.isEmpty, RedrawFixture.current?.revealsLive ?? true { focus = .title }
+            // Not under the lock: a reveal that settles there must not raise the keyboard over it.
+            if opened, !store.ledger.locked, planID == nil, form.trimmedTitle.isEmpty, RedrawFixture.current?.revealsLive ?? true { focus = .title }
         }
+        .onChange(of: form.anchorInputs) { _, _ in refreshAnchorLock() }
+        .onChange(of: dirty, initial: true) { _, dirty in
+            if store.navigation.fixedFlowEditor?.dirty != dirty { store.navigation.fixedFlowEditor?.dirty = dirty }
+        }
+        // A shortcut waits to open something else: changes here ask first (`AppStore.requestCaptureSheet`).
+        .onChange(of: store.navigation.captureAwaitingDiscard != nil) { _, waiting in
+            if waiting, dirty { focus = nil; confirmingDiscard = true }
+        }
+        .onChange(of: store.ledger.ledgerRevision) { _, _ in refreshAnchorLock() }
+        .onChange(of: focus) { old, _ in if old == .title { refreshAnchorLock() } }
         .onAppear { if RedrawFixture.current == .plan { focus = .title } }
         .onChange(of: form.inflow) { _, inflow in
             form.category = inflow ? FixedFlowEditor.defaultIncomeCategory(in: store) : FixedFlows.defaultExpenseCategory
@@ -575,13 +604,15 @@ struct FixedFlowEditor: View {
     }
 
     private func save() {
-        guard canSave else { return }
+        guard canSave, !saved else { return }
         var saving = form
-        if autoPayLocked { saving.autoPay = false }
+        // Judged again here: the name may have changed since the lock was last worked out.
+        if saving.anchorLocked(planID: planID, initial: initial, in: store.ledger.current, now: now) { saving.autoPay = false }
         let now = now, planID = planID, initial = initial
         if store.update(planID == nil ? "加上固定收支" : "改固定收支", entryMotion: false, { ledger in
             try saving.saving(planID: planID, initial: initial, in: ledger, now: now)?.change?.apply(to: &ledger)
         }) {
+            saved = true
             focus = nil
             store.navigation.fixedFlowEditor?.saved = true
             motion.close(reduced: reduced, sealed: true, onClose: close)
