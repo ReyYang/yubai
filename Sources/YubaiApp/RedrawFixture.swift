@@ -15,6 +15,8 @@ enum RedrawFixture: String, CaseIterable {
     case receipt = "Receipt", receiptPicked = "Receipt-Picked", receiptMerged = "Receipt-Merged", receiptReading = "Receipt-Reading"
     case receiptFail = "Receipt-Fail", receiptNetFail = "Receipt-NetFail", receiptNoAI = "Receipt-NoAI", receiptDark = "Receipt-Dark"
     case receiptCamera = "Receipt-Camera"
+    /// Not boards: the home page first, then the sheet opens with its real reveal (recordings, render counts).
+    case planReveal = "Plan-Reveal", receiptReveal = "Receipt-Reveal"
 
     static let current: RedrawFixture? = {
         #if DEBUG
@@ -32,6 +34,7 @@ enum RedrawFixture: String, CaseIterable {
     var isTriage: Bool { [.triage, .triageSource, .triageCoffee, .triageNone, .triageLast, .triageDark].contains(self) }
     var isPlan: Bool { rawValue.hasPrefix("Plan") }
     var isReceipt: Bool { rawValue.hasPrefix("Receipt") }
+    var revealsLive: Bool { self == .planReveal || self == .receiptReveal }
 
     var lockFeedback: LockFeedback? { self == .lockFail ? .notRecognized : nil }
     /// The boards draw a Face ID phone; -Locked and -Dark after the sensor locked out.

@@ -81,7 +81,7 @@ struct FixedFlowEditor: View {
         _moreOpen = State(initialValue: fixture?.planMoreOpen ?? (planID != nil && start.moreIsSet))
         _expansion = State(initialValue: fixture?.planExpansion)
         _confirmingDiscard = State(initialValue: fixture == .planDiscard)
-        _motion = State(initialValue: EntrySheetMotion(settled: fixture != nil, reveals: true))
+        _motion = State(initialValue: EntrySheetMotion(settled: fixture != nil && fixture?.revealsLive != true, reveals: true))
     }
 
     private var now: Date { store.ledger.financialNow }
@@ -115,8 +115,9 @@ struct FixedFlowEditor: View {
             }
         }
         .onChange(of: motion.opened) { _, opened in
+            if opened { RedrawRenderCounts.hit("planOpened") }
             // A new form: the name takes focus once the reveal has settled, so the keyboard does not rise with it.
-            if opened, planID == nil, form.trimmedTitle.isEmpty, RedrawFixture.current == nil { focus = .title }
+            if opened, planID == nil, form.trimmedTitle.isEmpty, RedrawFixture.current?.revealsLive ?? true { focus = .title }
         }
         .onAppear { if RedrawFixture.current == .plan { focus = .title } }
         .onChange(of: form.inflow) { _, inflow in

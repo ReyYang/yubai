@@ -143,7 +143,8 @@ enum RedrawSpec {
         #if DEBUG
         guard enabled else { return }
         counts[part, default: 0] += 1
-        FileHandle.standardOutput.write(Data("YubaiRedrawRender \(part)=\(counts[part, default: 0])\n".utf8))
+        let time = ProcessInfo.processInfo.systemUptime.formatted(.number.precision(.fractionLength(3)))
+        FileHandle.standardOutput.write(Data("YubaiRedrawRender \(part)=\(counts[part, default: 0]) t=\(time)\n".utf8))
         #endif
     }
 }

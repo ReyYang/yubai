@@ -99,7 +99,7 @@ struct ReceiptCapturePage: View {
         self.photo = photo
         self.retake = retake
         self.close = close
-        _motion = State(initialValue: EntrySheetMotion(settled: RedrawFixture.current != nil, reveals: true))
+        _motion = State(initialValue: EntrySheetMotion(settled: RedrawFixture.current.map { !$0.revealsLive } ?? false, reveals: true))
         _accountID = State(initialValue: ManualBookkeeping.defaultAccount(in: store.ledger.current)?.id)
         if let seed = RedrawFixture.current?.receiptSeed {
             _shop = State(initialValue: seed.shop)
@@ -178,7 +178,9 @@ struct ReceiptCapturePage: View {
             start(photo)
         }
         .onChange(of: photo) { _, photo in if let photo { start(photo) } }
-        .task(id: selectionKey) { await prepare() }
+        .onChange(of: motion.opened) { _, opened in if opened { RedrawRenderCounts.hit("receiptOpened") } }
+        // Worked out once the reveal has settled, so the sheet's content is not drawn again while it opens.
+        .task(id: motion.opened ? selectionKey : "") { if motion.opened { await prepare() } }
         .onChange(of: canMerge) { _, can in if !can && mode == .merged { mode = .separate } }
         .onChange(of: unavailable) { _, reason in if reason != nil { request?.cancel(); reading = false; prepared = [] } }
         .onChange(of: store.ledger.current.id) { _, _ in request?.cancel(); close() }
