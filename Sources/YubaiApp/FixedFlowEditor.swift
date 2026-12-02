@@ -112,8 +112,9 @@ extension FixedFlowForm {
         return FixedFlows.confirmedPaydayAnchorID(in: preview, now: now) == saved.plan.id
     }
 
-    /// What the anchor lock depends on, short of the name (judged once typing in it ends) and the amount (never).
-    var anchorInputs: [AnyHashable] { [inflow, frequency, monthlyDay, firstDate, accountID, category, autoPay] }
+    /// What the anchor lock depends on, short of the name (judged once typing in it ends): the amount only by
+    /// whether it reads (`saving` needs one), never by its digits.
+    var anchorInputs: [AnyHashable] { [inflow, frequency, monthlyDay, firstDate, accountID, category, autoPay, cents != nil, installments] }
 }
 
 /// The part of the form opened in place under its row.
@@ -128,6 +129,8 @@ private enum FixedFlowField: Hashable {
 /// 加固定收支 / 改固定收支 (canvas C1-Plan…): the self-drawn reveal sheet, 支出 / 收入 on top for a new one.
 struct FixedFlowEditor: View {
     let store: AppStore
+    /// This editor's `navigation.fixedFlowEditor` request.
+    let requestID: UUID
     let planID: UUID?
     let close: () -> Void
     @Environment(\.dsReduceMotion) private var reduced
@@ -147,8 +150,9 @@ struct FixedFlowEditor: View {
     @State private var saved = false
     @FocusState private var focus: FixedFlowField?
 
-    init(store: AppStore, planID: UUID?, close: @escaping () -> Void) {
+    init(store: AppStore, requestID: UUID, planID: UUID?, close: @escaping () -> Void) {
         self.store = store
+        self.requestID = requestID
         self.planID = planID
         self.close = close
         let fixture = RedrawFixture.current
@@ -195,11 +199,12 @@ struct FixedFlowEditor: View {
             }
             if confirmingDiscard {
                 RevealDiscardSheet(title: "不保存改动？", consequence: consequence,
-                                   keep: { confirmingDiscard = false; store.navigation.captureAwaitingDiscard = nil },
+                                   keep: { confirmingDiscard = false; store.navigation.dropCapture(for: requestID) },
                                    leave: {
                                        confirmingDiscard = false
-                                       let resumes = store.navigation.captureAwaitingDiscard != nil
-                                       motion.close(reduced: reduced) { close(); if resumes { store.resumeCaptureAfterDiscard() } }
+                                       // Taken now: closing drops a shortcut whose draft is gone.
+                                       let next = store.navigation.takeCapture(for: requestID)
+                                       motion.close(reduced: reduced) { close(); if let next { store.requestCaptureSheet(next) } }
                                    })
             }
         }
@@ -211,13 +216,16 @@ struct FixedFlowEditor: View {
         }
         .onChange(of: form.anchorInputs) { _, _ in refreshAnchorLock() }
         .onChange(of: dirty, initial: true) { _, dirty in
-            if store.navigation.fixedFlowEditor?.dirty != dirty { store.navigation.fixedFlowEditor?.dirty = dirty }
+            if store.navigation.fixedFlowEditor?.id == requestID, store.navigation.fixedFlowEditor?.dirty != dirty {
+                store.navigation.fixedFlowEditor?.dirty = dirty
+            }
         }
-        // A shortcut waits to open something else: changes here ask first (`AppStore.requestCaptureSheet`).
-        .onChange(of: store.navigation.captureAwaitingDiscard != nil) { _, waiting in
-            if waiting, dirty { focus = nil; confirmingDiscard = true }
+        // A shortcut waits to open something else and this draft is the one to ask (`AppStore.requestCaptureSheet`).
+        .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
+            if store.navigation.captureAwaitingDiscard?.owner == requestID { focus = nil; confirmingDiscard = true }
         }
         .onChange(of: store.ledger.ledgerRevision) { _, _ in refreshAnchorLock() }
+        .onChange(of: store.ledger.timeRevision) { _, _ in refreshAnchorLock() }
         .onChange(of: focus) { old, _ in if old == .title { refreshAnchorLock() } }
         .onAppear { if RedrawFixture.current == .plan { focus = .title } }
         .onChange(of: form.inflow) { _, inflow in
@@ -227,8 +235,9 @@ struct FixedFlowEditor: View {
         .onChange(of: autoPayLocked) { _, locked in if locked { form.autoPay = false } }
         .onChange(of: form.estimated) { _, estimated in if estimated { form.autoPay = false } }
         .onChange(of: form.frequency) { _, frequency in if frequency == .once { form.installments = nil } }
-        // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it.
-        .onChange(of: store.ledger.locked) { _, locked in if locked { focus = nil; categoryPicker = nil } }
+        // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it, and panels on top fold
+        // away as 拍小票's do (a shortcut the confirm held waits for the unlock: `AppStore.parkCaptureForUnlock`).
+        .onChange(of: store.ledger.locked) { _, locked in if locked { focus = nil; categoryPicker = nil; confirmingDiscard = false } }
     }
 
     /// The consequence line: only an amount that changed has somewhere to go back to.

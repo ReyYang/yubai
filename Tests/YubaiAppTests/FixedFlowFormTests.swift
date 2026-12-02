@@ -101,5 +101,22 @@ final class FixedFlowFormTests: XCTestCase {
         var fortnightly = initial; fortnightly.frequency = .fortnightly
         XCTAssertTrue(fortnightly.anchorLocked(planID: salary.id, initial: initial, in: value, now: now))
     }
+
+    /// The lock can only be judged with an amount that reads, so the amount turning valid (or not) is an input;
+    /// its digits are not. Installments and the time are inputs too (the editor watches `timeRevision`).
+    func testAnchorInputsFollowAmountValidityAndInstallments() {
+        let value = ledger(), now = d("2026-11-20 09:00"), salary = value.plans[0]
+        let initial = FixedFlowForm.load(planID: salary.id, in: value, now: now)
+        var blank = initial; blank.amount = ""
+        XCTAssertFalse(blank.anchorLocked(planID: salary.id, initial: initial, in: value, now: now), "nothing to judge without an amount")
+        var typed = blank; typed.amount = "8000"
+        XCTAssertNotEqual(blank.anchorInputs, typed.anchorInputs, "typing the amount in must re-judge the lock")
+        XCTAssertEqual(typed.anchorLocked(planID: salary.id, initial: initial, in: value, now: now),
+                       initial.anchorLocked(planID: salary.id, initial: initial, in: value, now: now))
+        var more = typed; more.amount = "8001"
+        XCTAssertEqual(typed.anchorInputs, more.anchorInputs, "digits alone never re-judge")
+        var instalments = typed; instalments.installments = 3
+        XCTAssertNotEqual(typed.anchorInputs, instalments.anchorInputs)
+    }
 }
 #endif

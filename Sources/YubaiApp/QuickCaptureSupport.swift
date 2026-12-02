@@ -54,11 +54,12 @@ extension AppStore {
         else {
             // 固定收支 / 拍小票 sit above every other sheet: one with changes asks before it goes (its 不保存 opens
             // `next`), one without closes first, so the new sheet never opens underneath or replaces a draft unasked.
-            if navigation.fixedFlowEditor?.dirty == true || navigation.receipt?.dirty == true {
-                navigation.captureAwaitingDiscard = next
+            if let owner = navigation.captureOwner() {
+                navigation.captureAwaitingDiscard = PendingCapture(owner: owner, sheet: next)
                 return
             }
-            navigation.fixedFlowEditor = nil; navigation.receipt = nil
+            navigation.captureAwaitingDiscard = nil
+            navigation.fixedFlowEditor = nil; navigation.receipt = nil; navigation.importReceipt = nil
             if ledger.accounts.isEmpty || !ledger.preferences.onboardingComplete { _ = update("开始记账", recordUndo: false, entryMotion: false, showToast: false) { FirstUse.prepareForEntry(&$0, now: Dates.now) } }
             switch next {
             case .addEntry: openEntrySheet()
@@ -73,11 +74,12 @@ extension AppStore {
             }
         }
     }
-    /// The draft that held a shortcut back was dropped: open what the shortcut asked for.
-    func resumeCaptureAfterDiscard() {
-        guard let next = navigation.captureAwaitingDiscard else { return }
+    /// The lock is coming down over a draft that was asking: the shortcut waits for the unlock with the rest,
+    /// and asks again then, instead of being lost with the confirm the lock folds away.
+    func parkCaptureForUnlock() {
+        guard let pending = navigation.captureAwaitingDiscard else { return }
         navigation.captureAwaitingDiscard = nil
-        requestCaptureSheet(next)
+        if navigation.pendingQuickSheet == nil { navigation.pendingQuickSheet = pending.sheet }
     }
     func handleCaptureURL(_ url: URL) {
         if ledger.loadingLedger { navigation.pendingOpenURL = url; return }

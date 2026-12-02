@@ -19,16 +19,19 @@ import YubaiCore
     #endif
 
     // MARK: Sheets
-    var sheet: AppSheet?
+    /// 导入 leaving takes the 拍小票 it hosts (`importReceipt`) with it.
+    var sheet: AppSheet? { didSet { if importReceipt != nil, sheet?.id != AppSheet.imports.id { importReceipt = nil } } }
     var sheetSource: String?
     var settingsSheet: SettingsSheet?
     /// 加固定收支 / 改固定收支: the self-drawn reveal sheet over the root.
-    var fixedFlowEditor: FixedFlowEditorRequest?
+    var fixedFlowEditor: FixedFlowEditorRequest? { didSet { dropOrphanedCapture() } }
     /// 拍小票: the camera first, then the self-drawn reveal sheet over the root.
-    var receipt: ReceiptRequest?
+    var receipt: ReceiptRequest? { didSet { dropOrphanedCapture() } }
+    /// 拍小票 opened from 导入, over 导入's own sheet: registered here so a shortcut sees its changes too.
+    var importReceipt: ReceiptRequest? { didSet { dropOrphanedCapture() } }
     var pendingQuickSheet: AppSheet?
-    /// A shortcut's sheet held back while 固定收支 or 拍小票 asks whether to drop its changes.
-    var captureAwaitingDiscard: AppSheet?
+    /// A shortcut's sheet held back while the 固定收支 or 拍小票 request `owner` asks whether to drop its changes.
+    var captureAwaitingDiscard: PendingCapture?
     var pendingSavingPage = false
     var pendingOpenURL: URL?
     var importedURL: URL?
@@ -104,5 +107,45 @@ struct WarningBar: Equatable, Identifiable {
     /// The bar shows the reason only: a trailing 。 reads as a sentence.
     static func reason(_ message: String) -> String {
         message.hasSuffix("。") ? String(message.dropLast()) : message
+    }
+}
+
+/// A shortcut waiting on a draft's discard confirm. Each one has its own `id`: the confirm follows this request,
+/// never a flag an earlier one left behind.
+struct PendingCapture {
+    let id = UUID()
+    /// The request whose sheet asks: the top one with changes.
+    let owner: UUID
+    let sheet: AppSheet
+}
+
+extension NavigationState {
+    /// The draft that was asking went without its 不保存 resuming the shortcut (the ledger switched, the draft
+    /// expired, 去设置, 导入 closed): the shortcut goes with it, so no later 不保存 opens it out of the blue.
+    fileprivate func dropOrphanedCapture() {
+        guard let owner = captureAwaitingDiscard?.owner,
+              fixedFlowEditor?.id != owner, receipt?.id != owner, importReceipt?.id != owner else { return }
+        captureAwaitingDiscard = nil
+    }
+
+    /// 不保存 on the owner's confirm: the shortcut it held, taken before the sheet closes (closing drops it).
+    func takeCapture(for owner: UUID) -> AppSheet? {
+        guard let pending = captureAwaitingDiscard, pending.owner == owner else { return nil }
+        captureAwaitingDiscard = nil
+        return pending.sheet
+    }
+
+    /// The owner's confirm went (继续改): the shortcut is dropped.
+    func dropCapture(for owner: UUID) {
+        if captureAwaitingDiscard?.owner == owner { captureAwaitingDiscard = nil }
+    }
+
+    /// The draft that must ask before `next` replaces it: the top request with unsaved changes. One that saved
+    /// is only closing, so it does not count.
+    func captureOwner() -> UUID? {
+        if let r = importReceipt, r.dirty, !r.saved { return r.id }
+        if let r = receipt, r.dirty, !r.saved { return r.id }
+        if let r = fixedFlowEditor, r.dirty, !r.saved { return r.id }
+        return nil
     }
 }

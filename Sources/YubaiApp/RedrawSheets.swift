@@ -25,7 +25,7 @@ struct RevealSheetHosts: ViewModifier {
     @ViewBuilder private var sheets: some View {
         ZStack {
             if let request = store.navigation.fixedFlowEditor {
-                FixedFlowEditor(store: store, planID: request.planID, close: {
+                FixedFlowEditor(store: store, requestID: request.id, planID: request.planID, close: {
                     if store.navigation.fixedFlowEditor?.id == request.id { store.navigation.fixedFlowEditor = nil }
                 })
                 .id(request.id)

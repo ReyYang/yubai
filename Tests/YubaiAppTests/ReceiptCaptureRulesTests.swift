@@ -59,5 +59,11 @@ final class ReceiptCaptureRulesTests: XCTestCase {
         XCTAssertEqual(after, Finance.spendableBreakdown(saved, now: now).rawR)
         XCTAssertGreaterThan(after, unlinked)
     }
+
+    func testUnavailableAIOutranksAnOlderRetryableFailure() {
+        XCTAssertEqual(ReceiptCapturePage.banner(unavailable: "模型用不了", failure: .request("没连上 AI")), .setup("模型用不了"))
+        XCTAssertEqual(ReceiptCapturePage.banner(unavailable: nil, failure: .request("没连上 AI")), .request("没连上 AI"))
+        XCTAssertNil(ReceiptCapturePage.banner(unavailable: nil, failure: nil))
+    }
 }
 #endif

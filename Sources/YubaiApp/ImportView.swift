@@ -14,7 +14,10 @@ struct ReceiptCandidate: Sendable {
 enum ReceiptReader {
     static func recognize(_ data: Data) throws -> ReceiptCandidate {
         let request = VNRecognizeTextRequest(); request.recognitionLevel = .accurate; request.recognitionLanguages = ["zh-Hans", "en-US"]; request.usesLanguageCorrection = true
+        // Vision runs to the end once started: a cancelled read stops on either side of it.
+        try Task.checkCancellation()
         try VNImageRequestHandler(data: data).perform([request])
+        try Task.checkCancellation()
         let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         guard !lines.isEmpty else { throw YubaiError.invalid("没有识别到文字。请使用清晰、完整的账单截图，或手动记一笔。") }
         let text = lines.joined(separator: "\n")
@@ -50,11 +53,6 @@ private struct ImportDayGroup: Identifiable {
     let id: Date
     let title: String
     let rows: [ImportRow]
-}
-
-private struct ImportReceiptSelection: Identifiable {
-    let id = UUID()
-    let data: Data
 }
 
 /// Observe the existing mapper's sample count for the source pill; forward unchanged.
@@ -109,7 +107,6 @@ struct ImportView: View {
     @State private var rowEdits: [Int: Entry] = [:]
     @State private var editingScreenshotRow: ImportRow?
     @State private var showScreenshot = false
-    @State private var receiptCapture: ImportReceiptSelection?
     init(pasted: PastedStatement? = nil, initialScreenshot: Data? = nil) {
         self.pasted = pasted; self.initialScreenshot = initialScreenshot
     }
@@ -149,12 +146,13 @@ struct ImportView: View {
         .onChange(of: showAccount) { _, show in if show { showAccount = false; store.navigation.settingsSheet = .accountAdd(nil, onboarding: false) } }
         .overlay {
             // 拍小票 opens as its own reveal sheet over this page (导入 is itself in a sheet, above the root's).
-            if let selection = receiptCapture {
-                ReceiptCaptureFlow(store: store, request: ReceiptRequest(imageData: selection.data), close: {
-                    receiptCapture = nil
+            // Registered as `navigation.importReceipt` (one stable request) so a shortcut asks before replacing it.
+            if let request = store.navigation.importReceipt {
+                ReceiptCaptureFlow(store: store, request: request, close: {
+                    if store.navigation.importReceipt?.id == request.id { store.navigation.importReceipt = nil }
                     prepareQueue()
                 })
-                .id(selection.id)
+                .id(request.id)
             }
         }
         .sheet(isPresented: $showCategories) { NavigationStack { categoryCorrespondence }.environment(store).yubaiSheetBackground() }
@@ -583,7 +581,7 @@ struct ImportView: View {
                         guard store.ledger.preferences.isAIEnabled(for: .receiptRecognition), IntelligenceRuntime.isConfigured else { throw YubaiError.invalid("云端智能没开") }
                         queue.removeAll { $0.id == id }
                         processed += 1
-                        receiptCapture = ImportReceiptSelection(data: original)
+                        store.navigation.importReceipt = ReceiptRequest(imageData: original)
                         return
                     }
                     updateQueue(id) { $0.progress = 1 }

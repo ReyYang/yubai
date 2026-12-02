@@ -311,6 +311,7 @@ struct RootView: View {
                 // 固定收支 and 拍小票 stay under the lock with their drafts (`RevealSheetHosts`), unless already saved.
                 if store.navigation.fixedFlowEditor?.saved == true { store.navigation.fixedFlowEditor = nil }
                 if store.navigation.receipt?.saved == true { store.navigation.receipt = nil }
+                store.parkCaptureForUnlock()
                 store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.navigation.warning = nil; store.ledger.locked = true
                 backgroundedAt = .now
             }
