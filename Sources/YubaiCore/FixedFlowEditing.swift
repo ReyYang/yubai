@@ -156,3 +156,49 @@ extension FixedFlows {
         return "修改安排「\(plan.title)」" + (fields.isEmpty ? "" : "，" + fields.joined(separator: "，"))
     }
 }
+
+/// What the fixed-flow editor collects for a new plan; `FixedFlows.newPlan` turns it into a `Plan`.
+public struct FixedFlowDraft: Equatable, Sendable {
+    public var title: String; public var amount: Int64; public var frequency: Frequency
+    /// Monthly plans: the day of month chosen on the 1–31 grid. Other frequencies: ignored.
+    public var monthlyDay: Int?
+    /// Non-monthly plans: the first date chosen on the calendar. Monthly plans: ignored.
+    public var firstDate: Date
+    public var inflow: Bool; public var category: String; public var accountID: UUID?
+    public var installments: Int?; public var autoPay: Bool; public var estimated: Bool; public var intoFixedSavings: Bool
+
+    public init(title: String, amount: Int64, frequency: Frequency, monthlyDay: Int? = nil, firstDate: Date, inflow: Bool = false,
+                category: String = FixedFlows.defaultExpenseCategory, accountID: UUID? = nil, installments: Int? = nil,
+                autoPay: Bool = false, estimated: Bool = false, intoFixedSavings: Bool = false) {
+        self.title = title; self.amount = amount; self.frequency = frequency; self.monthlyDay = monthlyDay; self.firstDate = firstDate
+        self.inflow = inflow; self.category = category; self.accountID = accountID; self.installments = installments
+        self.autoPay = autoPay; self.estimated = estimated; self.intoFixedSavings = intoFixedSavings
+    }
+}
+
+extension FixedFlows {
+    /// Category an empty expense form starts with (canvas C1-Plan).
+    public static let defaultExpenseCategory = "其他支出"
+
+    /// First occurrence of a monthly plan on `day`: this month while that day has not passed (today counts),
+    /// otherwise next month. Days 29–31 land on the last day of a shorter month.
+    public static func firstMonthlyDate(day: Int, now: Date) -> Date {
+        let thisMonth = Payday.nominalDate(day: day, inMonthOf: now)
+        return thisMonth >= Dates.day(now) ? thisMonth : Payday.nominalDate(day: day, inMonthOf: Dates.addMonths(1, to: now))
+    }
+
+    /// A new plan from the editor. Monthly plans always store `monthlyDay`, so 29–31 keep their day after a short month.
+    /// A day picked on the 1–31 grid starts at `firstMonthlyDate`; a monthly plan given only a date starts on that date.
+    /// Other frequencies step from the chosen first date.
+    public static func newPlan(_ draft: FixedFlowDraft, now: Date = Dates.now) -> Plan {
+        let monthlyDay = draft.frequency == .monthly ? min(max(1, draft.monthlyDay ?? Dates.calendar.component(.day, from: draft.firstDate)), 31) : nil
+        let due = draft.frequency == .monthly && draft.monthlyDay != nil ? firstMonthlyDate(day: monthlyDay!, now: now) : Dates.day(draft.firstDate)
+        var plan = Plan(title: draft.title, amount: draft.amount, dueDate: due, frequency: draft.frequency, inflow: draft.inflow,
+                        category: draft.category, nature: draft.inflow ? .income : .expense, intoFixedSavings: draft.intoFixedSavings)
+        plan.monthlyDay = monthlyDay
+        plan.accountID = draft.accountID; plan.installments = draft.installments
+        plan.estimated = draft.estimated; plan.autoPay = draft.autoPay; plan.autoPaySince = draft.autoPay ? Dates.day(now) : nil
+        plan.yearlyReserveSince = draft.frequency == .yearly ? Dates.day(now) : nil
+        return plan
+    }
+}

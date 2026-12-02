@@ -147,11 +147,9 @@ struct FixedFlowEditor: View {
                     try change.apply(to: &ledger)
                 } catch FixedFlowEditError.noChanges { }
             } else {
-                var plan = Plan(title: name, amount: amount, dueDate: Dates.day(date), frequency: frequency, inflow: inflow,
-                                category: category, nature: inflow ? .income : .expense, intoFixedSavings: intoFixedSavings)
-                plan.accountID = accountID; plan.installments = installments
-                plan.estimated = estimated; plan.autoPay = autoPay; plan.autoPaySince = autoPay ? Dates.day(now) : nil
-                plan.yearlyReserveSince = frequency == .yearly ? Dates.day(now) : nil
+                let plan = FixedFlows.newPlan(FixedFlowDraft(title: name, amount: amount, frequency: frequency, firstDate: date, inflow: inflow,
+                                                             category: category, accountID: accountID, installments: installments, autoPay: autoPay,
+                                                             estimated: estimated, intoFixedSavings: intoFixedSavings), now: now)
                 let change = ChangeSet(source: "用户操作", reason: "加上账单", items: [.addPlan(plan)])
                 try change.apply(to: &ledger)
             }
