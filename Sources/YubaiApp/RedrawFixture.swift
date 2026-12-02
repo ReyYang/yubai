@@ -1,0 +1,95 @@
+import SwiftUI
+import YubaiCore
+
+/// 旧页面重画 · 第一轮: `-YubaiRedrawFixture {Board}` opens one canvas board with exactly its data.
+/// Dark boards also pass `-YubaiTheme dark`. Nothing reads or writes the person's ledger, nothing goes out.
+enum RedrawFixture: String, CaseIterable {
+    case lock = "Lock", lockFail = "Lock-Fail", lockLocked = "Lock-Locked", lockDark = "Lock-Dark"
+    case restore = "Restore"
+    case versions = "Versions", versionsConfirm = "Versions-Confirm", versionsRestoring = "Versions-Restoring", versionsAX = "Versions-AX"
+    case triage = "Triage", triageSource = "Triage-Source", triageCoffee = "Triage-Coffee", triageNone = "Triage-None"
+    case triageLast = "Triage-Last", triageDark = "Triage-Dark"
+
+    static let current: RedrawFixture? = {
+        #if DEBUG
+        return EntryFixture.argument("-YubaiRedrawFixture").flatMap(RedrawFixture.init(rawValue:))
+        #else
+        return nil
+        #endif
+    }()
+
+    /// The boards' 今天 (the triage bill is from 11月28日, the versions run back to it).
+    var now: Date { Dates.parse("2026-11-30 16:00:00")! }
+
+    var isLock: Bool { [.lock, .lockFail, .lockLocked, .lockDark].contains(self) }
+    var isVersions: Bool { [.versions, .versionsConfirm, .versionsRestoring, .versionsAX].contains(self) }
+    var isTriage: Bool { [.triage, .triageSource, .triageCoffee, .triageNone, .triageLast, .triageDark].contains(self) }
+
+    var lockFeedback: LockFeedback? {
+        switch self {
+        case .lockFail: .notRecognized
+        case .lockLocked, .lockDark: .lockedOut
+        default: nil
+        }
+    }
+
+    var typeSize: DynamicTypeSize? { self == .versionsAX ? .accessibility1 : nil }
+
+    static let unreadableReason = "格式损坏或版本不兼容 · 原文件已保留"
+
+    /// C1-Versions: three days of versions, newest first. Only the time and the operation are shown.
+    var recoveries: [Recovery] {
+        let rows: [(String, String)] = [
+            ("2026-11-30 14:32", "记一笔"), ("2026-11-30 11:05", "导入整理"), ("2026-11-30 09:12", "改账单"),
+            ("2026-11-29 22:40", "按商户整理"), ("2026-11-29 18:03", "记一笔"), ("2026-11-29 08:30", "每周来信"),
+            ("2026-11-28 21:15", "删除"), ("2026-11-28 12:00", "记一笔"),
+        ]
+        return rows.enumerated().map { index, row in
+            let date = Dates.parse(row.0)!
+            let stamp = Int64(date.timeIntervalSince1970 * 1000)
+            let name = "\(stamp)-fixture\(index)-\(row.1)"
+            return Recovery(url: URL(fileURLWithPath: "/dev/null/\(name).json.gz"), date: date, name: name)
+        }
+    }
+
+    /// The version the confirm sheet is open for.
+    var confirmTarget: Recovery? {
+        switch self {
+        case .versionsConfirm: recoveries[1]
+        case .versionsRestoring: recoveries[3]
+        default: nil
+        }
+    }
+
+    // MARK: 整理分类
+
+    /// orderedCategories' first nine on the boards, then more behind 全部.
+    static let categories = ["餐饮", "购物", "交通", "日用", "娱乐", "咖啡", "买菜", "居住", "医疗", "宠物", "数码", "订阅"]
+    var triageGuess: String? { self == .triageNone ? nil : "餐饮" }
+    var triageChoice: String? { self == .triageCoffee ? "咖啡" : nil }
+    var triageShowsSource: Bool { self == .triageSource }
+    /// Zero-based position in the 29: 3 / 29, or the last one.
+    var triageIndex: Int { self == .triageLast ? 28 : 2 }
+
+    func makeLedger() -> (ledger: Ledger, triage: [UUID]) {
+        let bank = Account(name: "招行储蓄卡", balance: 1_200_000, at: Dates.parse("2026-10-01")!)
+        var ledger = Ledger()
+        ledger.accounts = [bank]
+        ledger.preferences.onboardingComplete = true
+        ledger.updatedAt = now
+        ledger.categories = Self.categories.map { Category($0) } + [Category("其他支出"), Category("工资", income: true)]
+        ledger.preferences.categoryOrder = Self.categories
+        guard isTriage else { return (ledger, []) }
+        var ids: [UUID] = []
+        for _ in 0..<29 {
+            // All drawn as the same bill: whichever is third (or last) shows 11月28日 12:03.
+            let date = Dates.parse("2026-11-28 12:03:00")!
+            var entry = Entry(date: date, amount: 3_650, accountID: bank.id, title: "美团外卖")
+            entry.note = "美团外卖 瑞幸咖啡（国贸店）"
+            entry.source = "导入"
+            ledger.entries.append(entry)
+            ids.append(entry.id)
+        }
+        return (ledger, ids)
+    }
+}

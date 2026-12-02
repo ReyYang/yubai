@@ -266,20 +266,23 @@ extension AppStore {
         do { let saved = try persist(restored, reason: "恢复前", restoring: true); cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; ledger.undoLedger = nil; ledger.undoLabel = nil; navigation.billUndo = nil; navigation.toast = "账本已恢复，原账本已保留"; return true }
         catch { self.navigation.error = error.localizedDescription; return false }
     }
-    @discardableResult func recover(_ recovery: Recovery) -> Bool {
-        guard canEditLedger() else { return false }
-        let revision = ledger.ledgerRevision, repository = sync.localRepository
-        let read = ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try repository.readRecovery(recovery) }
-        Task { @MainActor in
-            do {
-                let restored = try await read.value
-                guard ledger.ledgerRevision == revision else { throw YubaiError.invalid("账本刚有变化，请重试这一步。") }
-                let saved = try persist(restored, reason: "恢复版本", restoring: true)
-                cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; navigation.billUndo = nil
-                ledger.clearUndo(); navigation.toast = "已恢复到所选版本"; navigation.sheet = nil
-            } catch { self.navigation.error = error.localizedDescription }
+    /// 恢复版本: reads the kept version, writes it as the ledger and goes home. Returns why it did not work,
+    /// for the confirm sheet to show in place; nil once the ledger is back.
+    func restoreVersion(_ recovery: Recovery) async -> String? {
+        guard canEditLedger() else {
+            let reason = navigation.error
+            navigation.error = nil
+            return reason ?? ""
         }
-        return true
+        let revision = ledger.ledgerRevision, repository = sync.localRepository
+        do {
+            let restored = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try repository.readRecovery(recovery) }.value
+            guard ledger.ledgerRevision == revision else { throw YubaiError.invalid("账本刚有变化，请重试这一步。") }
+            let saved = try persist(restored, reason: "恢复版本", restoring: true)
+            cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; navigation.billUndo = nil
+            ledger.clearUndo(); navigation.toast = "已恢复到所选版本"; navigation.sheet = nil
+            return nil
+        } catch { return error.localizedDescription }
     }
     func adoptPersistedPayloads(_ next: Ledger) { setLedger(next) }
     func adoptSyncedLedger(_ next: Ledger) {
@@ -366,23 +369,38 @@ extension AppStore {
         ledger.storageBusy = false
         if sync.syncAvailabilityNeedsRefresh { Task { await configureSync() } }
     }
+    /// A tap on 解锁 (`useBiometrics`) or 用手机密码. The lock screen's amber bar goes away on the tap and comes
+    /// back only for what the person can act on (canvas C1-Lock-Fail / -Locked); a cancel shows nothing.
     func unlock(useBiometrics: Bool = true) async {
+        navigation.lockFeedback = nil
         let context = LAContext()
         context.localizedFallbackTitle = "用设备密码"
         let policy: LAPolicy = useBiometrics ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
         var failure: NSError?
         let available = context.canEvaluatePolicy(policy, error: &failure)
+        if useBiometrics, !available, failure?.code == LAError.biometryLockout.rawValue {
+            navigation.lockFeedback = .lockedOut
+            return
+        }
         do {
             if try await context.evaluatePolicy(available ? policy : .deviceOwnerAuthentication, localizedReason: "解锁你的余白账本") {
                 ledger.locked = false; if sync.syncChoice != nil { navigation.sheet = .syncVersions }
             }
-        } catch let error as LAError where error.code == .userFallback { await unlock(useBiometrics: false) }
-        catch let error as LAError where error.code == .passcodeNotSet {
-            // The notice bar would offer 撤销 for whatever was changed before the lock; it must not.
-            ledger.locked = false; ledger.clearUndo(); navigation.toast = Self.noPasscodeNotice
-        }
-        catch { self.navigation.error = "未能解锁。可以重试 Face ID、Touch ID 或设备密码。" }
+        } catch let error as LAError {
+            switch error.code {
+            case .userFallback: await unlock(useBiometrics: false)
+            case .passcodeNotSet:
+                // The notice bar would offer 撤销 for whatever was changed before the lock; it must not.
+                ledger.locked = false; ledger.clearUndo(); navigation.toast = Self.noPasscodeNotice
+            case .userCancel, .systemCancel, .appCancel: break
+            case .authenticationFailed: navigation.lockFeedback = .notRecognized
+            case .biometryLockout: navigation.lockFeedback = .lockedOut
+            default: navigation.error = "未能解锁。可以重试 Face ID、Touch ID 或设备密码。"
+            }
+        } catch { navigation.error = "未能解锁。可以重试 Face ID、Touch ID 或设备密码。" }
     }
+    /// The fixture boards draw the Face ID phone; otherwise the phone says.
+    var lockBiometry: LockBiometry { redrawFixture?.isLock == true ? .face : LockBiometry.current }
     static let noPasscodeNotice = "手机没设密码，账本锁已关"
     /// Without a phone passcode the ledger lock protects nothing and would keep the ledger shut for good, so
     /// it counts as off (owner 2026-12-01). Nothing is written: the preference comes back by itself once the

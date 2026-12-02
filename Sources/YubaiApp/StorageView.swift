@@ -45,7 +45,7 @@ struct StorageView: View {
                 VStack(spacing: YubaiSpace.none) {
                     cardHeading("恢复历史", subtitle: recoverySummary)
                     EntryFormDivider()
-                    NavigationLink { RecoveryVersionsView() } label: { actionRow("查看恢复历史", chevron: true) }
+                    NavigationLink { RecoveryVersionsView(entry: .settings) } label: { actionRow("查看恢复历史", chevron: true) }
                         .accessibilityIdentifier("openStorageHistory")
                     EntryFormDivider()
                     Button { clearing = true } label: { actionRow("清除恢复历史") }

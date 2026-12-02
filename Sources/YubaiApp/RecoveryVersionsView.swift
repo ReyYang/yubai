@@ -1,0 +1,265 @@
+import SwiftUI
+import YubaiCore
+import YubaiDesignSystem
+
+/// Where 恢复版本 was opened from: it decides the confirm sheet's one consequence line.
+enum RecoveryVersionsEntry {
+    /// 账本读不出来: the unreadable file is kept.
+    case unreadable
+    /// 设置 or 存储空间: the current ledger is saved first.
+    case settings
+
+    var consequence: String {
+        self == .unreadable ? "读不出来的那份原文件会留着。" : "现在的账本会先存一份。"
+    }
+}
+
+enum RecoveryVersionsText {
+    /// 「导入整理前」; a reason that already says when (恢复前, 附件拆分前, 升级前版本) reads as is.
+    static func operation(_ recovery: Recovery) -> String {
+        let reason = recovery.reason
+        return reason.hasSuffix("前") || reason.hasSuffix("版本") ? reason : reason + "前"
+    }
+
+    static func time(_ date: Date) -> String {
+        let parts = Dates.calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
+    /// 今天 / 昨天 / 11月28日.
+    static func day(_ date: Date, now: Date) -> String {
+        let calendar = Dates.calendar
+        if calendar.isDate(date, inSameDayAs: now) { return "今天" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return "昨天" }
+        let parts = calendar.dateComponents([.month, .day], from: date)
+        return "\(parts.month ?? 0)月\(parts.day ?? 0)日"
+    }
+
+    /// VoiceOver: 「今天 11 点 05 分，导入整理前」.
+    static func spoken(_ recovery: Recovery, now: Date) -> String {
+        let parts = Dates.calendar.dateComponents([.hour, .minute], from: recovery.date)
+        return day(recovery.date, now: now) + " \(parts.hour ?? 0) 点 " + String(format: "%02d", parts.minute ?? 0) + " 分，" + operation(recovery)
+    }
+
+    /// 「恢复到今天 11:05？」
+    static func confirmTitle(_ recovery: Recovery, now: Date) -> String {
+        "恢复到" + day(recovery.date, now: now) + " " + time(recovery.date) + "？"
+    }
+}
+
+/// 恢复版本 (canvas C1-Versions / -Confirm / -Restoring / -AX): the kept versions by day; a tap asks once, then
+/// restores and goes home.
+struct RecoveryVersionsView: View {
+    let entry: RecoveryVersionsEntry
+    @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var recoveries: [Recovery] = []
+    @State private var target: Recovery?
+
+    var body: some View {
+        let now = store.ledger.financialNow
+        let groups = Dictionary(grouping: recoveries) { Dates.calendar.startOfDay(for: $0.date) }
+            .sorted { $0.key > $1.key }
+        VStack(spacing: .zero) {
+            OverviewNavigationBar(title: "恢复版本")
+            ScrollView {
+                VStack(alignment: .leading, spacing: .zero) {
+                    ForEach(groups, id: \.key) { day, rows in
+                        Text(RecoveryVersionsText.day(day, now: now))
+                            .dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink2)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, DS.Space.s20)
+                            .padding(.top, DS.Space.s16).padding(.bottom, RedrawSpec.versionsHeaderBottom)
+                        VStack(spacing: .zero) {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, recovery in
+                                row(recovery, now: now, separator: index < rows.count - 1)
+                            }
+                        }
+                        .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+                        .padding(.horizontal, DS.Space.s16)
+                    }
+                }
+                .padding(.top, DS.Space.s4).padding(.bottom, DS.Space.s28)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(DS.Color.bg.ignoresSafeArea())
+        .overlay {
+            if let target {
+                RecoveryConfirmSheet(recovery: target, entry: entry, now: now) { self.target = nil }
+            }
+        }
+        .dsEdgeSwipeBack()
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        .accessibilityIdentifier("recoveryVersions")
+        .task {
+            if let fixture = store.redrawFixture {
+                recoveries = fixture.recoveries
+                target = fixture.confirmTarget
+                return
+            }
+            let repository = store.sync.repository
+            do {
+                let result = try await Task.detached(priority: .utility) { try repository.recoveries() }.value
+                guard !Task.isCancelled else { return }
+                recoveries = result
+            } catch { if !Task.isCancelled { store.navigation.error = error.localizedDescription } }
+        }
+    }
+
+    private func row(_ recovery: Recovery, now: Date, separator: Bool) -> some View {
+        Button { target = recovery } label: {
+            HStack(spacing: DS.Space.s12) {
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: RedrawSpec.versionsAXGap) {
+                        time(recovery)
+                        operation(recovery)
+                    }
+                    .padding(.vertical, RedrawSpec.versionsAXVertical)
+                } else {
+                    time(recovery).frame(width: RedrawSpec.versionsTimeColumn, alignment: .leading)
+                    operation(recovery)
+                }
+                Spacer(minLength: .zero)
+                DS.Icon.chevron.view(size: typeSize.isAccessibilitySize ? RedrawSpec.versionsChevronAX : RedrawSpec.versionsChevron,
+                                     color: DS.Color.chevron)
+            }
+            .padding(.horizontal, DS.Space.s16)
+            .frame(minHeight: DS.Size.rowBill)
+            .overlay(alignment: .bottom) {
+                if separator {
+                    DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(DSPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(RecoveryVersionsText.spoken(recovery, now: now))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("recoveryVersion_" + recovery.name)
+    }
+
+    private func time(_ recovery: Recovery) -> some View {
+        Text(RecoveryVersionsText.time(recovery.date)).dsText(DS.Font.tLabelStrong)
+            .fontDesign(.rounded).monospacedDigit().foregroundStyle(DS.Color.ink)
+    }
+
+    private func operation(_ recovery: Recovery) -> some View {
+        Text(RecoveryVersionsText.operation(recovery)).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+    }
+}
+
+/// The confirm half sheet: one consequence line, then 恢复. While it restores nothing else takes a tap.
+private struct RecoveryConfirmSheet: View {
+    let recovery: Recovery
+    let entry: RecoveryVersionsEntry
+    let now: Date
+    let close: () -> Void
+    @Environment(AppStore.self) private var store
+    @Environment(\.dsReduceMotion) private var reduced
+    @State private var motion = EntrySheetMotion(settled: RedrawFixture.current != nil)
+    @State private var restoring = RedrawFixture.current == .versionsRestoring
+    @State private var failure: String?
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismiss)
+                .allowsHitTesting(!restoring)
+                .ignoresSafeArea()
+            VStack(alignment: .leading, spacing: .zero) {
+                VStack(spacing: .zero) {
+                    EntryGrabber()
+                    Text(RecoveryVersionsText.confirmTitle(recovery, now: now))
+                        .dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink)
+                        .accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, minHeight: RedrawSpec.confirmHeader, alignment: .leading)
+                        .padding(.horizontal, DS.Space.s20)
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
+                    .onChanged { if !restoring { motion.drag($0) } }
+                    .onEnded { if !restoring { motion.release($0, reduced: reduced, onClose: close) } })
+                consequence
+                    .padding(.horizontal, DS.Space.s20).padding(.bottom, DS.Space.s20)
+                RecoveryRestoreButton(title: failure == nil ? "恢复" : "再试一次", restoring: restoring, action: restore)
+                    .padding(.horizontal, DS.Space.s20)
+            }
+            .safeAreaPadding(.bottom)
+            .background(DS.Color.bg)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape, dismiss)
+            .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close))
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+        .accessibilityIdentifier("recoveryConfirm")
+    }
+
+    @ViewBuilder private var consequence: some View {
+        if let failure {
+            Text(failure).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.warnInk)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("recoveryFailure")
+        } else {
+            Text(entry.consequence).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func dismiss() {
+        guard !restoring else { return }
+        motion.close(reduced: reduced, onClose: close)
+    }
+
+    private func restore() {
+        guard !restoring, store.redrawFixture == nil else { return }
+        restoring = true
+        Task {
+            let error = await store.restoreVersion(recovery)
+            restoring = false
+            withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) { failure = error }
+        }
+    }
+}
+
+private struct RecoveryRestoreButton: View {
+    let title: String
+    let restoring: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: DS.Space.s8) {
+                if restoring { RecoverySpinner().accessibilityHidden(true) }
+                Text(title).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.onAccent).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
+            .dsPill(DS.Color.accent)
+            .opacity(restoring ? RedrawSpec.disabledOpacity : 1)
+            .contentShape(Capsule(style: .continuous))
+        }
+        .dsPressStyle()
+        .disabled(restoring)
+        .accessibilityIdentifier("recoveryRestore")
+    }
+}
+
+/// The restoring ring on the primary button (canvas C1-Versions-Restoring): a quarter gap turning in place.
+/// Under Reduce Motion it holds still.
+private struct RecoverySpinner: View {
+    @Environment(\.dsReduceMotion) private var reduced
+
+    var body: some View {
+        TimelineView(.animation(paused: reduced)) { tick in
+            Circle().trim(from: 0, to: RedrawSpec.spinnerArc)
+                .stroke(DS.Color.onAccent, style: StrokeStyle(lineWidth: RedrawSpec.spinnerStroke, lineCap: .round))
+                .rotationEffect(.degrees(reduced ? 0 : tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: RedrawSpec.spinnerTurn) / RedrawSpec.spinnerTurn * 360))
+                .frame(width: RedrawSpec.spinner, height: RedrawSpec.spinner)
+        }
+    }
+}

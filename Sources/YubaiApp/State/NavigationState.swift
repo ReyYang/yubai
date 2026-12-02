@@ -32,6 +32,8 @@ import YubaiCore
 
     // MARK: Messages
     var error: String?
+    /// The lock screen's amber bar after an unlock that did not work.
+    var lockFeedback: LockFeedback?
     /// 出错的第二类：不丢数据也不要授权的失败，底部琥珀提示条。一次一条，新的替换旧的。
     var warning: WarningBar?
     var errorHosts: [UUID] = []

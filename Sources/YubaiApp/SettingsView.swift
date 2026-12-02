@@ -230,7 +230,7 @@ struct BackupView: View {
                 VStack(spacing: YubaiSpace.none) {
                     NavigationLink { RecentlyDeletedView() } label: { SettingsRow(title: "最近删除", detail: "\(store.ledger.settingsSummary.recentlyDeletedCount.formatted()) 笔") }.accessibilityIdentifier("recentlyDeleted")
                     EntryFormDivider()
-                    NavigationLink { RecoveryVersionsView() } label: { SettingsRow(title: "恢复版本") }.accessibilityIdentifier("openRecoveryVersions")
+                    NavigationLink { RecoveryVersionsView(entry: .settings) } label: { SettingsRow(title: "恢复版本") }.accessibilityIdentifier("openRecoveryVersions")
                     EntryFormDivider()
                     NavigationLink { Form { LedgerSyncSection() }.editorForm().navigationTitle("账本位置").yubaiNavigation() } label: { SettingsRow(title: "账本位置") }.accessibilityIdentifier("openLedgerLocation")
                 }
@@ -433,42 +433,6 @@ struct ImportHistoryView: View {
             }
             .fileExporter(isPresented: $exporting, document: document, contentType: .data, defaultFilename: filename) { result in
                 if case .failure(let error) = result { store.navigation.error = error.localizedDescription }
-            }
-    }
-}
-
-struct RecoveryVersionsView: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var recoveries: [Recovery] = []
-    @State private var target: Recovery?
-    var body: some View {
-        Page {
-            // Matches LedgerRepository.historyCountLimit (internal to YubaiCore).
-            Text("最近 8 份账本")
-                .yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
-            CardRows(recoveries) { recovery in
-                Button { target = recovery } label: {
-                    VStack(alignment: .leading, spacing: YubaiSpace.space4) {
-                        Text(Dates.text(recovery.date, time: true)).yubaiFont(YubaiFont.rowTitle)
-                        Text(recovery.name.replacingOccurrences(of: "\u{6309}\u{5bf9}\u{65b9}\u{5206}", with: "按商户整理"))
-                            .yubaiFont(YubaiFont.meta).foregroundStyle(YubaiColor.labelSecondary)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, YubaiSpace.space8).contentShape(Rectangle())
-                }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("recoveryVersion_" + recovery.name)
-            }
-        }.navigationTitle("恢复版本").yubaiNavigation().manualSheetHeader("恢复版本", cancelTitle: "关闭", showsAction: false)
-            .task {
-                let repository = store.sync.repository
-                do {
-                    let result = try await Task.detached(priority: .utility) { try repository.recoveries() }.value
-                    guard !Task.isCancelled else { return }
-                    recoveries = result
-                } catch { if !Task.isCancelled { store.navigation.error = error.localizedDescription } }
-            }
-            .sheet(item: $target) { recovery in
-                ConfirmationSheet(title: "恢复到这个版本？", consequence: "当前账本会先保留。") {
-                    Button("恢复所选版本") { if store.recover(recovery) { target = nil; dismiss() } }.buttonStyle(PrimaryButtonStyle())
-                }.environment(store)
             }
     }
 }

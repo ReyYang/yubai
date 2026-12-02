@@ -4,6 +4,47 @@ import SwiftUI
 enum RedrawSpec {
     /// Crossfades that replace content in place: the primary button ignores taps this long. canvas C1-Spec / M42-Open
     static let crossfadeGuard: TimeInterval = 0.25
+
+    // MARK: 锁屏
+    /// Brand mark size. canvas C1-Lock
+    static let lockBrand: CGFloat = 88
+    /// Brand mark's top, from the screen's top edge. canvas C1-Lock
+    static let lockBrandTop: CGFloat = 300
+    /// The buttons' bottom, from the screen's bottom edge. canvas C1-Lock
+    static let lockBottom: CGFloat = 58
+    /// Amber bar: its warning icon, and its least height. canvas C1-Lock-Fail
+    static let amberIcon: CGFloat = 18
+    static let amberBarMin: CGFloat = 54
+    /// A disabled primary button. canvas C1-Versions-Restoring / C1-Triage-None
+    static let disabledOpacity = 0.4
+
+    // MARK: 账本读不出来
+    /// The icon over the title, and the block's top from the screen's top edge. canvas C1-Restore
+    static let restoreIcon: CGFloat = 44
+    static let restoreTop: CGFloat = 270
+    /// Side margin of the title block. canvas C1-Restore
+    static let restoreSide: CGFloat = 32
+    /// The buttons' bottom, from the screen's bottom edge. canvas C1-Restore
+    static let restoreBottom: CGFloat = 44
+
+    // MARK: 恢复版本
+    /// Day heading's space to its card. canvas C1-Versions
+    static let versionsHeaderBottom: CGFloat = 6
+    /// Time column. canvas C1-Versions
+    static let versionsTimeColumn: CGFloat = 48
+    static let versionsChevron: CGFloat = 14
+    /// Two-line rows at accessibility sizes. canvas C1-Versions-AX
+    static let versionsChevronAX: CGFloat = 18
+    static let versionsAXGap: CGFloat = 2
+    static let versionsAXVertical: CGFloat = 10
+    /// Confirm sheet's title row. canvas C1-Versions-Confirm
+    static let confirmHeader: CGFloat = 52
+    /// Restoring ring on the primary button. canvas C1-Versions-Restoring
+    static let spinner: CGFloat = 16
+    static let spinnerStroke: CGFloat = 2
+    static let spinnerArc: CGFloat = 0.75
+    /// Seconds per turn of the ring (not drawn on the canvas; a steady, unhurried turn).
+    static let spinnerTurn: TimeInterval = 0.8
 }
 
 /// M42: after `trigger` changes, the control ignores taps for `RedrawSpec.crossfadeGuard`, so a quick
