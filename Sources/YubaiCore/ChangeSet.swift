@@ -328,7 +328,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                 let old = next.plans[i]
                 try FixedFlows.validateUpdate(p, replacing: old, in: next)
                 if next.cycleAnchor == .payday, let since = next.paydayConfirmSince,
-                   Payday.isSalaryPlan(p), p.monthlyDay != old.monthlyDay, p.dueDate != old.dueDate,
+                   Payday.isSalaryPlan(p), p.dueDate != old.dueDate, p.monthlyDay != old.monthlyDay || p.dueDate < old.dueDate,
                    Finance.anchorPlan(in: next, now: createdAt)?.id == p.id {
                     next.paydayConfirmSince = min(since, Dates.day(p.dueDate))
                 }
