@@ -607,6 +607,7 @@ private struct EntryCategoryRowView: View {
                 EntryCategoryCircle(name: selected ? model.draft.subcategory ?? category.name : category.name,
                                     icon: category.entryIcon, selected: selected, ring: ring,
                                     suggested: model.draft.category == nil && model.shownSuggestion?.category == category.name) {
+                    EntryRenderDiagnostics.event("categoryTap")
                     withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) {
                         model.toggle(category: category.name)
                     }

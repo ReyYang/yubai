@@ -296,7 +296,9 @@ private struct EntryRevealMask: ViewModifier {
                         Color.clear
                             .frame(height: inset)
                             .contentShape(Rectangle())
-                            .onTapGesture {}
+                            .onTapGesture { location in
+                                EntryRenderDiagnostics.event("tapAboveEdge y=\(Int(location.y)) edge=\(Int(inset))")
+                            }
                             .accessibilityHidden(true)
                     }
                 }
@@ -339,11 +341,20 @@ struct EntryRevealShape: Shape {
         #endif
     }
 
+    /// A moment worth timing against the marks (M42 tap harness), without starting a new phase.
+    static func event(_ name: String) {
+        #if DEBUG
+        guard enabled else { return }
+        FileHandle.standardOutput.write(Data("YubaiEntryEvent t=\(String(format: "%.3f", ProcessInfo.processInfo.systemUptime)) \(name)\n".utf8))
+        #endif
+    }
+
     static func mark(_ next: String) {
         #if DEBUG
         guard enabled else { return }
         let delta = Part.allCases.map { "\($0.rawValue)=\(counts[$0, default: 0] - baseline[$0, default: 0])" }
-        let message = "YubaiEntryRender \(phase) → \(next) \(delta.joined(separator: " "))"
+        let uptime = String(format: "%.3f", ProcessInfo.processInfo.systemUptime)
+        let message = "YubaiEntryRender t=\(uptime) \(phase) → \(next) \(delta.joined(separator: " "))"
         logger.notice("\(message, privacy: .public)")
         FileHandle.standardOutput.write(Data((message + "\n").utf8))
         baseline = counts
