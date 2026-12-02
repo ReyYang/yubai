@@ -73,7 +73,7 @@ struct RecoveryVersionsView: View {
                             .dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink2)
                             .accessibilityAddTraits(.isHeader)
                             .padding(.horizontal, DS.Space.s20)
-                            .padding(.top, typeSize.isAccessibilitySize ? RedrawSpec.versionsHeaderTopAX : DS.Space.s16)
+                            .padding(.top, DS.Space.s16)
                             .padding(.bottom, RedrawSpec.versionsHeaderBottom)
                         VStack(spacing: .zero) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, recovery in

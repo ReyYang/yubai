@@ -33,13 +33,10 @@ enum RedrawSpec {
     /// Time column. canvas C1-Versions
     static let versionsTimeColumn: CGFloat = 48
     static let versionsChevron: CGFloat = 14
-    /// Two-line rows at accessibility sizes: the canvas draws 10 / 2 around 30 + 28 pt lines; iOS AX1 lines are taller,
-    /// so these keep the drawn 80 pt row. canvas C1-Versions-AX
+    /// Two-line rows at accessibility sizes: 10 above and below, 2 between the time and the operation. canvas C1-Versions-AX (v55)
     static let versionsChevronAX: CGFloat = 18
-    static let versionsAXGap: CGFloat = 0
-    /// The day heading's 16 pt top, less the extra leading of its AX1 line. measured against canvas C1-Versions-AX
-    static let versionsHeaderTopAX: CGFloat = 14.3
-    static let versionsAXVertical: CGFloat = 7
+    static let versionsAXGap: CGFloat = 2
+    static let versionsAXVertical: CGFloat = 10
     /// Confirm sheet's title row. canvas C1-Versions-Confirm
     static let confirmHeader: CGFloat = 52
     /// Restoring ring on the primary button. canvas C1-Versions-Restoring
