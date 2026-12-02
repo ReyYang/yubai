@@ -623,7 +623,8 @@ private struct EntryCategoryRowView: View {
     }
 }
 
-private struct EntryCategoryCircle: View {
+/// One category circle: 记一笔's row and panel, and 整理分类's grid.
+struct EntryCategoryCircle: View {
     @Environment(\.dsReduceMotion) private var reduced
     let name: String
     let icon: DS.Icon
@@ -631,6 +632,10 @@ private struct EntryCategoryCircle: View {
     var ring = false
     var suggested = false
     var hint = "选择分类"
+    /// 整理分类 names its pick in ink (canvas C1-Triage); 记一笔 in accent.
+    var selectedNameColor = DS.Color.accentInk
+    /// 整理分类 reads the whole state in one label: 「餐饮，猜的，已选」.
+    var spokenLabel: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -655,7 +660,7 @@ private struct EntryCategoryCircle: View {
                         }
                     }
                 Text(name).dsText(DS.Font.tCaption)
-                    .foregroundStyle(selected ? DS.Color.accentInk : DS.Color.ink2)
+                    .foregroundStyle(selected ? selectedNameColor : DS.Color.ink2)
                     .fontWeight(selected ? .semibold : .regular)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
@@ -665,10 +670,10 @@ private struct EntryCategoryCircle: View {
         }
         .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
         .frame(maxWidth: .infinity)
-        .accessibilityLabel(name)
-        .accessibilityValue(suggested && !selected ? "建议" : "")
+        .accessibilityLabel(spokenLabel ?? name)
+        .accessibilityValue(spokenLabel == nil && suggested && !selected ? "建议" : "")
         .accessibilityHint(hint)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(spokenLabel == nil && selected ? .isSelected : [])
     }
 }
 

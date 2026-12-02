@@ -80,6 +80,8 @@ struct OverviewNavigationBar: View {
     var edit: (() -> Void)? = nil
     var add: (() -> Void)? = nil
     var addLabel = "添加"
+    /// A quiet count on the right (整理's 「3 / 29」), with what VoiceOver reads for it.
+    var counter: (text: String, spoken: String)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -100,6 +102,12 @@ struct OverviewNavigationBar: View {
                         DSIconView(icon: .add, size: DS.Size.icon, color: DS.Color.accentInk)
                             .frame(width: DS.Size.tapMin, height: DS.Size.tapMin).contentShape(Rectangle())
                     }.dsPressStyle().accessibilityLabel(addLabel).accessibilityIdentifier("navAdd")
+                }
+                if let counter {
+                    Text(counter.text).dsText(DS.Font.tSub).fontDesign(.rounded).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                        .padding(.trailing, DS.Space.s12)
+                        .accessibilityLabel(counter.spoken)
+                        .accessibilityIdentifier("navCounter")
                 }
                 if let edit {
                     Button(action: edit) {

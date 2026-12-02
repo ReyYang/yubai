@@ -16,152 +16,162 @@ struct UnsortedUndoRestoration: Equatable {
     let groupIDs: [String]
 }
 
-/// 一笔笔分：一屏一笔，金额、名字、日期放中间，下面是余白猜的分类和别的选项，底下的钮直接写着「数码，下一笔」。
+/// 整理分类 (canvas C1-Triage / -Source / -Coffee / -None / -Last / -Dark): one bill a screen, the guess
+/// already picked in 记一笔's circles, and a button that says what it does: 「餐饮，下一笔」.
 struct LetterTriageView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.dsReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
     let entryIDs: [UUID]
     @State private var queue: [UUID] = []
     @State private var index = 0
     @State private var total = 0
     @State private var choice: CategoryAssignment?
     @State private var suggestion: CategoryAssignment?
+    /// Picked from 全部 and not among the first nine: it takes the ninth circle.
+    @State private var extra: String?
     @State private var rememberParty = true
     @State private var showsSource = false
-    @State private var showingMore = false
     private var entry: Entry? {
         guard queue.indices.contains(index), let row = store.ledger.entriesByID[queue[index]], row.deletedAt == nil else { return nil }
         return row
     }
     private var selection: CategoryAssignment { choice ?? suggestion ?? .init(category: Classification.pendingCategory) }
     private var hasSelection: Bool { !Classification.isPending(selection.category) }
+    private var isLast: Bool {
+        guard index + 1 < queue.count else { return true }
+        return !queue[(index + 1)...].contains { id in store.ledger.entriesByID[id].map(pending) == true }
+    }
+    private func pending(_ entry: Entry) -> Bool { entry.deletedAt == nil && Classification.isPending(entry) }
     private func party(_ entry: Entry) -> String { entry.title.components(separatedBy: " · ")[0] }
+
     var body: some View {
-        VStack(spacing: YubaiSpace.none) {
+        let _ = RedrawRenderCounts.hit("triageBody")
+        VStack(spacing: .zero) {
+            OverviewNavigationBar(title: "整理", counter: total > 0 ? ("\(min(index + 1, total)) / \(total)", "第 \(min(index + 1, total)) 笔，共 \(total) 笔") : nil)
             ScrollView {
                 if let entry {
-                    VStack(alignment: .leading, spacing: YubaiSpace.gapSection) {
-                        summaryCard(entry)
-                        guessBlock(entry)
-                        othersBlock(entry)
-                        partyToggle(entry)
-                    }.padding(.horizontal, YubaiSpace.insetPage).padding(.top, YubaiSpace.space8)
+                    TriageCard(entry: entry, account: store.ledger.accountName(entry.accountID),
+                               cells: cells(entry), selection: selection.category, guess: suggestion?.category,
+                               showsSource: $showsSource, rememberParty: $rememberParty, party: party(entry),
+                               columns: typeSize.isAccessibilitySize ? RedrawSpec.triageColumnsAX : EntrySpec.categoryColumns,
+                               select: select, all: { openAll(entry) })
+                        .id(entry.id)
+                        // M42: the next bill crossfades in place; the leaving one takes no touch.
+                        .transition(AnyTransition.opacity.passingTouchesWhenLeaving
+                            .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)))
                 }
             }
-        }.fixedBottomBar() { bottomBar }
-            .paperBackground().navigationTitle("整理分类").yubaiNavigation().accessibilityIdentifier("letterTriage")
-            .toolbar { ToolbarItem(placement: .primaryAction) {
-                Text("\(min(index + 1, total)) / \(total)").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
-            } }
-            .sheet(isPresented: $showingMore) {
-                EntryMoreCategorySheet(income: entry.map { $0.nature != .refund && $0.nature.inflow } ?? false, selection: selection,
-                                       suggested: suggestion?.category, choose: { picked in
-                    choice = picked; showingMore = false
-                }, dismiss: { showingMore = false })
-            }
-            .onAppear {
-                guard total == 0 else { return }
-                let ids = Set(entryIDs)
-                queue = store.ledger.sortedEntries.filter { ids.contains($0.id) && $0.deletedAt == nil && Classification.isPending($0) }.map(\.id)
-                total = queue.count
-                if queue.isEmpty { dismiss() } else { prepare() }
-            }
-            .onChange(of: entry?.id) { _, _ in prepare() }
+            .scrollIndicators(.hidden)
+            bottomBar
+        }
+        .background(DS.Color.bg.ignoresSafeArea())
+        .dsEdgeSwipeBack()
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        .accessibilityIdentifier("letterTriage")
+        .onAppear {
+            guard total == 0 else { return }
+            let ids = Set(entryIDs)
+            queue = store.ledger.sortedEntries.filter { ids.contains($0.id) && pending($0) }.map(\.id)
+            total = queue.count
+            if queue.isEmpty { dismiss(); return }
+            if let fixture = store.redrawFixture, fixture.isTriage { index = min(fixture.triageIndex, queue.count - 1) }
+            prepare()
+        }
+        .onChange(of: entry?.id) { _, _ in prepare() }
     }
 
-    private func summaryCard(_ entry: Entry) -> some View {
-        let line = ImportStatementText.balanceDate(entry.date) + " · " + store.ledger.accountName(entry.accountID)
-        let original = entry.note.isEmpty ? entry.title : entry.note
-        return Card {
-            VStack(spacing: YubaiSpace.space8) {
-                Text(line).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelSecondary)
-                AmountLabel(cents: entry.amount, role: .display, sign: entry.nature.inflow ? .inflow : .outflow)
-                Text(entry.displayTitle).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.body, weight: .medium).multilineTextAlignment(.center)
-                Button { showsSource.toggle() } label: {
-                    Text("看原文").yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk).yubaiHitTarget()
-                }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("sortSourceToggle")
-                    .accessibilityValue(showsSource ? "已展开" : "已收起")
-                if showsSource {
-                    Text(original).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.labelMuted)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(YubaiSpace.gapGroup)
-                        .background(YubaiColor.paperInset, in: RoundedRectangle(cornerRadius: YubaiRadius.control, style: .continuous))
-                        .accessibilityLabel("原文：" + original)
-                }
-            }.frame(maxWidth: .infinity)
+    /// orderedCategories' first nine, then 全部. A guess outside them takes the first circle, a pick from 全部 the ninth.
+    private func cells(_ entry: Entry) -> [YubaiCore.Category] {
+        let all = store.ledger.current.orderedCategories(income: entry.nature.categoryIncome)
+        var shown = Array(all.prefix(RedrawSpec.triageCells))
+        if let guess = suggestion?.category, !shown.contains(where: { $0.name == guess }), let category = all.first(where: { $0.name == guess }) {
+            shown.insert(category, at: 0)
+            shown = Array(shown.prefix(RedrawSpec.triageCells))
         }
-    }
-    @ViewBuilder private func guessBlock(_ entry: Entry) -> some View {
-        if suggestion != nil {
-            VStack(alignment: .leading, spacing: YubaiSpace.space8) {
-                sectionLabel("余白猜是")
-                ChipFlow {
-                    ForEach(guessedNames(entry), id: \.self) { name in
-                        CategoryChoiceChip(title: name, selected: selection.category == name) {
-                            choice = name == suggestion?.category ? suggestion : .init(category: name)
-                        }.accessibilityIdentifier("sortGuess_" + name)
-                    }
-                }
-            }
+        if let extra, !shown.contains(where: { $0.name == extra }), let category = all.first(where: { $0.name == extra }) {
+            if shown.count == RedrawSpec.triageCells { shown[shown.count - 1] = category } else { shown.append(category) }
         }
+        return shown
     }
-    private func othersBlock(_ entry: Entry) -> some View {
-        let income = entry.nature != .refund && entry.nature.inflow
-        let guesses = guessedNames(entry)
-        let names = store.ledger.current.orderedCategories(income: income).map(\.name).filter { !guesses.contains($0) }
-        var shown = Array(names.prefix(5))
-        if let picked = choice?.category, !guesses.contains(picked), !shown.contains(picked) { shown.insert(picked, at: 0) }
-        return VStack(alignment: .leading, spacing: YubaiSpace.space8) {
-            sectionLabel("别的")
-            ChipFlow {
-                ForEach(shown, id: \.self) { name in
-                    CategoryChoiceChip(title: name, selected: selection.category == name) { choice = .init(category: name) }
-                        .accessibilityIdentifier("sortCategory_" + name)
-                }
-                CategoryChoiceChip(title: "更多") { showingMore = true }.accessibilityIdentifier("sortCategoryMore")
-            }
-        }
-    }
-    private func guessedNames(_ entry: Entry) -> [String] {
-        guard let suggestion else { return [] }
-        let available = Set(store.ledger.current.orderedCategories(income: entry.nature.categoryIncome).map(\.name))
-        return [suggestion.category] + ["娱乐", "购物"].filter { $0 != suggestion.category && available.contains($0) }
-    }
-    private func sectionLabel(_ title: String) -> some View {
-        Text(title).yubaiFont(YubaiFont.callout, weight: .semibold).foregroundStyle(YubaiColor.labelSecondary).padding(.horizontal, YubaiSpace.space4)
-    }
-    private func partyToggle(_ entry: Entry) -> some View {
-        Toggle(isOn: $rememberParty) {
-            Text("以后「" + party(entry) + "」都这样分").yubaiFont(YubaiFont.row).lineLimit(2)
-        }.tint(YubaiColor.toggleOn).padding(.horizontal, YubaiSpace.insetCard).frame(minHeight: YubaiSize.rowDouble)
-            .background(YubaiColor.card, in: RoundedRectangle(cornerRadius: YubaiRadius.control, style: .continuous))
-            .accessibilityIdentifier("sortRememberParty")
-    }
+
     private var bottomBar: some View {
-        let title = hasSelection ? Classification.displayCategory(selection.category) + "，下一笔" : "下一笔"
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: YubaiSpace.gapGroup) { skipButton.fixedSize(); nextButton(title).frame(maxWidth: .infinity) }
-            VStack(spacing: YubaiSpace.space8) { nextButton(title); skipButton }
-        }.padding(.horizontal, YubaiSpace.insetPage).padding(.bottom, YubaiSpace.space8)
-            .background(YubaiColor.canvas).overlay(alignment: .top) { PageFade(edge: .bottom).offset(y: -YubaiSize.iconButton) }
+        let title = hasSelection ? Classification.displayCategory(selection.category) + (isLast ? "，完成" : "，下一笔") : "下一笔"
+        let enabled = hasSelection && entry != nil
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: DS.Space.s12) { primary(title, enabled: enabled); skip }
+            } else {
+                HStack(spacing: DS.Space.s12) { skip; primary(title, enabled: enabled) }
+            }
+        }
+        .padding(.horizontal, DS.Space.s20)
+        .padding(.top, DS.Space.s8)
     }
-    private var skipButton: some View {
-        Button("跳过") { advance() }.buttonStyle(SecondaryButtonStyle(background: YubaiColor.raised))
-            .frame(minHeight: YubaiSize.tapMin).accessibilityIdentifier("skipLetterEntry")
+
+    private var skip: some View {
+        Button { advance() } label: {
+            Text("跳过").dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink).lineLimit(1)
+                .padding(.horizontal, RedrawSpec.buttonSide)
+                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, minHeight: DS.Size.buttonH)
+                .dsPill(DS.Color.surface)
+                .contentShape(Capsule(style: .continuous))
+        }
+        .dsPressStyle()
+        .modifier(CrossfadeTapGuard(trigger: entry?.id))
+        .accessibilityIdentifier("skipLetterEntry")
     }
-    private func nextButton(_ title: String) -> some View {
-        Button(title) { save() }.buttonStyle(PrimaryButtonStyle()).disabled(!hasSelection || entry == nil)
-            .frame(minHeight: YubaiSize.tapMin).accessibilityIdentifier("saveLetterEntry")
+
+    private func primary(_ title: String, enabled: Bool) -> some View {
+        Button { save() } label: {
+            Text(title).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.onAccent).lineLimit(1)
+                .padding(.horizontal, RedrawSpec.buttonSide)
+                .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
+                .dsPill(DS.Color.accent)
+                .opacity(enabled ? 1 : RedrawSpec.disabledOpacity)
+                .contentShape(Capsule(style: .continuous))
+        }
+        .dsPressStyle()
+        .disabled(!enabled)
+        // M42: while the next bill crossfades in, a second tap cannot sort it unseen.
+        .modifier(CrossfadeTapGuard(trigger: entry?.id))
+        .accessibilityIdentifier("saveLetterEntry")
     }
+
+    private func select(_ name: String) {
+        withAnimation(DSMotion.animation(.control, reduceMotion: reduced)) {
+            choice = name == suggestion?.category ? suggestion : .init(category: name)
+        }
+    }
+
+    private func openAll(_ entry: Entry) {
+        store.pickCategory(for: entry) { picked in
+            extra = picked.category
+            withAnimation(DSMotion.animation(.control, reduceMotion: reduced)) { choice = picked }
+        }
+    }
+
     private func prepare() {
-        choice = nil; showsSource = false; rememberParty = true
+        choice = nil; extra = nil; showsSource = false; rememberParty = true
+        if let fixture = store.redrawFixture, fixture.isTriage {
+            suggestion = fixture.triageGuess.map { CategoryAssignment(category: $0) }
+            choice = fixture.triageChoice.map { CategoryAssignment(category: $0) }
+            showsSource = fixture.triageShowsSource
+            return
+        }
         suggestion = entry.flatMap { CategoryGuesser.guess($0, in: store.ledger.current) }
     }
+
     private func advance() {
-        index += 1
-        while queue.indices.contains(index) && store.ledger.entriesByID[queue[index]].map({ $0.deletedAt != nil || !Classification.isPending($0) }) != false { index += 1 }
-        if index >= queue.count { dismiss() } else { prepare() }
+        var next = index + 1
+        while queue.indices.contains(next) && store.ledger.entriesByID[queue[next]].map(pending) != true { next += 1 }
+        if next >= queue.count { dismiss(); return }
+        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced)) { index = next }
     }
+
     private func save() {
         guard var entry, hasSelection else { return }
         let selected = selection; let remember = rememberParty
@@ -171,5 +181,111 @@ struct LetterTriageView: View {
             try ManualBookkeeping.edit(entry, in: &ledger)
             try CategoryModel.confirm(selected, entryIDs: [entry.id], includingParty: remember, in: &ledger)
         }) { advance() }
+    }
+}
+
+/// One bill's card, circles and 以后都这样分 row. Its own view: picking a circle re-renders this, not the page.
+private struct TriageCard: View {
+    let entry: Entry
+    let account: String
+    let cells: [YubaiCore.Category]
+    let selection: String
+    let guess: String?
+    @Binding var showsSource: Bool
+    @Binding var rememberParty: Bool
+    let party: String
+    let columns: Int
+    let select: (String) -> Void
+    let all: () -> Void
+    @Environment(\.dsReduceMotion) private var reduced
+
+    var body: some View {
+        let _ = RedrawRenderCounts.hit("triageCard")
+        VStack(spacing: .zero) {
+            summary
+                .padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s8)
+            grid.padding(.top, DS.Space.s28)
+            DSSwitch(title: "以后「" + party + "」都这样分", isOn: $rememberParty)
+                .padding(.horizontal, DS.Space.s16)
+                .frame(minHeight: DS.Size.rowBill)
+                .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+                .padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s20)
+                .accessibilityIdentifier("sortRememberParty")
+        }
+        .padding(.bottom, DS.Space.s20)
+    }
+
+    private var summary: some View {
+        VStack(spacing: DS.Space.s4) {
+            Text(ImportStatementText.balanceDate(entry.date) + " · " + account)
+                .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
+            Text((entry.nature.inflow ? "+" : "−") + Money.text(entry.amount, currency: false))
+                .dsText(DS.Font.nHero).foregroundStyle(DS.Color.ink)
+                .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+            Text(entry.displayTitle).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2)
+                .lineLimit(2).accessibilityIdentifier("truncatableName")
+            if !entry.note.isEmpty {
+                Button {
+                    withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) { showsSource.toggle() }
+                } label: {
+                    HStack(spacing: DS.Space.s4) {
+                        Text("原文").dsText(DS.Font.tLabelStrong)
+                        DS.Icon.chevronDown.view(size: RedrawSpec.triageChevron, color: DS.Color.accentInk)
+                            .rotationEffect(.degrees(showsSource ? 180 : 0))
+                    }
+                    .foregroundStyle(DS.Color.accentInk)
+                    .frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                }
+                .dsPressStyle()
+                .accessibilityValue(showsSource ? "已展开" : "已收起")
+                .accessibilityIdentifier("sortSourceToggle")
+                if showsSource {
+                    Text(entry.note).dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(DS.Space.s12)
+                        .background(DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+                        .padding(.top, DS.Space.s4)
+                        .transition(.opacity)
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, DS.Space.s16)
+        .padding(.top, RedrawSpec.triageCardTop).padding(.bottom, RedrawSpec.triageCardBottom)
+        .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+    }
+
+    private var grid: some View {
+        let items = cells.map(Optional.some) + [nil]
+        let rows = stride(from: 0, to: items.count, by: columns).map { Array(items[$0..<min($0 + columns, items.count)]) }
+        return VStack(spacing: DS.Space.s16) {
+            ForEach(rows.indices, id: \.self) { row in
+                HStack(alignment: .top, spacing: .zero) {
+                    ForEach(rows[row].indices, id: \.self) { column in
+                        if let category = rows[row][column] { circle(category) }
+                        else {
+                            EntryCategoryCircle(name: "全部", icon: .catAll, hint: "展开全部分类", action: all)
+                                .accessibilityIdentifier("sortCategoryMore")
+                        }
+                    }
+                    ForEach(rows[row].count..<columns, id: \.self) { _ in
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: DS.Stroke.hairline).accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, DS.Space.s16)
+    }
+
+    private func circle(_ category: YubaiCore.Category) -> some View {
+        let picked = category.name == selection
+        let guessed = category.name == guess
+        return EntryCategoryCircle(name: category.name, icon: category.entryIcon, selected: picked, suggested: guessed,
+                                   selectedNameColor: DS.Color.ink,
+                                   spokenLabel: category.name + (guessed ? "，猜的" : "") + (picked ? "，已选" : "")) {
+            select(category.name)
+        }
+        .accessibilityIdentifier("sortCategory_" + category.name)
     }
 }

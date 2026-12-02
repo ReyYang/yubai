@@ -141,6 +141,8 @@ struct EntryCategoryState: Equatable {
     let fixtureNow: Date?
     let editingID: UUID?
     let categoryOnly: Bool
+    /// 整理分类's 全部: the panel only hands the pick back; the triage page saves it with its own button.
+    @ObservationIgnored var onPick: ((CategoryAssignment) -> Void)?
     var draft: EntrySheetDraft
     var drawer: EntryDrawer?
     var categoryPanel = false
@@ -668,6 +670,11 @@ struct EntryCategoryState: Equatable {
             AccessibilityNotification.Announcement("先选分类").post()
             return false
         case nil: break
+        }
+        if categoryOnly, let onPick {
+            guard let selection = selectedCategory else { return false }
+            onPick(selection)
+            return true
         }
         if let store, let editingID, categoryOnly {
             guard let selection = selectedCategory else { return false }

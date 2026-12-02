@@ -5,41 +5,6 @@ import YubaiDesignSystem
 import UIKit
 #endif
 
-/// 「全部」格和「更多」芯片共用的选分类页：常用在上，全部在下，点一颗就选中并回去。
-struct EntryMoreCategorySheet: View {
-    @Environment(AppStore.self) private var store
-    let income: Bool
-    let selection: CategoryAssignment
-    var suggestionOnly = false
-    var suggested: String? = nil
-    let choose: (CategoryAssignment) -> Void
-    let dismiss: () -> Void
-    @State private var managing = false
-    private var selected: CategoryAssignment? {
-        suggestionOnly || selection.category.isEmpty || Classification.isPending(selection.category) ? nil : selection
-    }
-    var body: some View {
-        NavigationStack {
-            Page(topPadding: YubaiSpace.space8) {
-                CategoryPicker(income: income, selected: selected, suggested: suggested,
-                               identifier: "entryMore", style: .entry) { choice, addition in
-                    if let addition, !store.update("添加分类", { try addition.apply(to: &$0) }) { return false }
-                    choose(choice); return true
-                }
-            }.accessibilityIdentifier("entryCategoryPicker").manualSheetNavigation()
-                .safeAreaInset(edge: .top) {
-                    ManualSheetHeader(title: "选分类", actionTitle: "管理", primary: false, cancelTitle: "返回",
-                                      actionIdentifier: "entryMoreManage", cancelIdentifier: "entryMoreCancel",
-                                      cancel: dismiss, action: { managing = true }).padding(.horizontal, YubaiSpace.space20)
-                }
-        }.environment(store).appErrors().presentationDragIndicator(.visible).yubaiSheetBackground()
-            .sheet(isPresented: $managing) {
-                NavigationStack { CategoriesView().manualSheetHeader("分类", cancelTitle: "关闭", showsAction: false) }
-                    .environment(store).appErrors().yubaiSheetBackground()
-            }
-    }
-}
-
 private struct EntryDiscardGuard: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     let dirty: Bool

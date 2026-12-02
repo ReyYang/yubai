@@ -45,6 +45,35 @@ enum RedrawSpec {
     static let spinnerArc: CGFloat = 0.75
     /// Seconds per turn of the ring (not drawn on the canvas; a steady, unhurried turn).
     static let spinnerTurn: TimeInterval = 0.8
+
+    // MARK: 整理分类
+    /// Category circles before 全部. canvas C1-Triage
+    static let triageCells = 9
+    /// Columns from AX1 up. canvas C1-Spec 大字号
+    static let triageColumnsAX = 3
+    /// Card's top and bottom padding. canvas C1-Triage
+    static let triageCardTop: CGFloat = 18
+    static let triageCardBottom: CGFloat = 6
+    /// 原文's chevron. canvas C1-Triage
+    static let triageChevron: CGFloat = 16
+    /// Side padding inside a pill button. canvas C1-Triage
+    static let buttonSide: CGFloat = 22
+}
+
+/// `-YubaiLogRedrawRenderCounts`: how often the redrawn pages' bodies run (batch C1 per-frame check).
+@MainActor enum RedrawRenderCounts {
+    #if DEBUG
+    private static let enabled = ProcessInfo.processInfo.arguments.contains("-YubaiLogRedrawRenderCounts")
+    private static var counts: [String: Int] = [:]
+    #endif
+
+    static func hit(_ part: String) {
+        #if DEBUG
+        guard enabled else { return }
+        counts[part, default: 0] += 1
+        FileHandle.standardOutput.write(Data("YubaiRedrawRender \(part)=\(counts[part, default: 0])\n".utf8))
+        #endif
+    }
 }
 
 /// M42: after `trigger` changes, the control ignores taps for `RedrawSpec.crossfadeGuard`, so a quick

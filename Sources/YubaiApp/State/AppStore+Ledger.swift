@@ -222,6 +222,14 @@ extension AppStore {
                                          editingID: entry.id, categoryOnly: categoryOnly)
     }
 
+    /// 整理分类's 全部: 记一笔's all-categories panel for `entry`, handing the pick back instead of saving.
+    func pickCategory(for entry: Entry, pick: @escaping (CategoryAssignment) -> Void) {
+        let model = EntrySheetViewModel(store: self, prefill: QuickEntryPrefill(copying: entry, date: entry.date, keepLink: true),
+                                        editingID: entry.id, categoryOnly: true)
+        model.onPick = pick
+        self.entry.entrySheet = model
+    }
+
     func closeEntrySheet(_ id: UUID) {
         guard let model = entry.entrySheet, model.id == id else { return }
         entry.entrySheet = nil
