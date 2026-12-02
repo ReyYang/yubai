@@ -73,6 +73,8 @@ import YubaiDesignSystem
                 ledger.loadFailure = RedrawFixture.unreadableReason
             } else if redrawFixture.isTriage {
                 navigation.tabRouteRequest = .triage(seed.triage)
+            } else if redrawFixture.isReceipt {
+                navigation.receipt = ReceiptRequest(imageData: nil)
             } else if redrawFixture.opensPlanEditor {
                 navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: redrawFixture.editsPlan ? RedrawFixture.editedPlanID : nil)
             }

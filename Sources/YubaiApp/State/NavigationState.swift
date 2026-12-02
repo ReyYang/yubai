@@ -24,6 +24,8 @@ import YubaiCore
     var settingsSheet: SettingsSheet?
     /// 加固定收支 / 改固定收支: the self-drawn reveal sheet over the root.
     var fixedFlowEditor: FixedFlowEditorRequest?
+    /// 拍小票: the camera first, then the self-drawn reveal sheet over the root.
+    var receipt: ReceiptRequest?
     var pendingQuickSheet: AppSheet?
     var pendingSavingPage = false
     var pendingOpenURL: URL?

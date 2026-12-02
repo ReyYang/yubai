@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 /// 旧页面重画 · 第一轮: `-YubaiRedrawFixture {Board}` opens one canvas board with exactly its data.
 /// Dark boards also pass `-YubaiTheme dark`. Nothing reads or writes the person's ledger, nothing goes out.
@@ -11,6 +12,9 @@ enum RedrawFixture: String, CaseIterable {
     case triageLast = "Triage-Last", triageDark = "Triage-Dark"
     case plan = "Plan", planFilled = "Plan-Filled", planFilledMore = "Plan-Filled-More", planDay = "Plan-Day"
     case planIncome = "Plan-Income", planIncomeMore = "Plan-Income-More", planEdit = "Plan-Edit", planDiscard = "Plan-Discard"
+    case receipt = "Receipt", receiptPicked = "Receipt-Picked", receiptMerged = "Receipt-Merged", receiptReading = "Receipt-Reading"
+    case receiptFail = "Receipt-Fail", receiptNetFail = "Receipt-NetFail", receiptNoAI = "Receipt-NoAI", receiptDark = "Receipt-Dark"
+    case receiptCamera = "Receipt-Camera"
 
     static let current: RedrawFixture? = {
         #if DEBUG
@@ -27,6 +31,7 @@ enum RedrawFixture: String, CaseIterable {
     var isVersions: Bool { [.versions, .versionsConfirm, .versionsRestoring, .versionsAX].contains(self) }
     var isTriage: Bool { [.triage, .triageSource, .triageCoffee, .triageNone, .triageLast, .triageDark].contains(self) }
     var isPlan: Bool { rawValue.hasPrefix("Plan") }
+    var isReceipt: Bool { rawValue.hasPrefix("Receipt") }
 
     var lockFeedback: LockFeedback? { self == .lockFail ? .notRecognized : nil }
     /// The boards draw a Face ID phone; -Locked and -Dark after the sensor locked out.
@@ -144,6 +149,73 @@ extension RedrawFixture {
     }
 
     var planExpansion: FixedFlowExpansion? { self == .planDay ? .day : nil }
+}
+
+// MARK: 拍小票 (第二轮)
+
+struct ReceiptFixtureSeed {
+    struct Line { let draft: ReceiptTextParser.Draft; let category: String }
+    let shop: String
+    let lines: [Line]
+    let selected: Set<Int>
+    let mode: ReceiptEntryMode
+    let shopCategory: String
+    let reading: Bool
+    let failure: ReceiptFailure?
+}
+
+extension RedrawFixture {
+    /// 全家便利店, 11月28日: five rows, all expenses.
+    var receiptSeed: ReceiptFixtureSeed? {
+        guard isReceipt, self != .receiptNoAI, self != .receiptCamera else { return nil }
+        let day = Dates.parse("2026-11-28 12:03:00")!
+        let rows: [(String, Int64, String)] = [("鲜牛奶 950ml", 1_290, "买菜"), ("全麦吐司", 980, "买菜"), ("抽纸 3 包", 1_590, "日用"),
+                                               ("冰美式", 1_800, "咖啡"), ("关东煮", 2_990, "餐饮")]
+        let failure: ReceiptFailure? = switch self {
+        case .receiptFail: .photo("没认出金额")
+        case .receiptNetFail: .request("没连上 AI")
+        default: nil
+        }
+        let read = self != .receiptReading && failure == nil
+        return ReceiptFixtureSeed(shop: "全家便利店",
+                                  lines: read ? rows.map { .init(draft: .init(date: day, amount: $0.1, title: $0.0), category: $0.2) } : [],
+                                  selected: self == .receiptPicked ? [0, 1, 2, 4] : Set(0..<5),
+                                  mode: self == .receiptMerged ? .merged : .separate, shopCategory: "日用",
+                                  reading: self == .receiptReading, failure: failure)
+    }
+
+    /// 还能花 before these rows: the boards show 1,129.50 after 86.50.
+    var receiptAvailableBefore: Int64? { isReceipt ? 121_600 : nil }
+
+    /// The drawn paper the reading and failing boards show, as the photo.
+    @MainActor var receiptPhoto: Data? {
+        guard [.receiptReading, .receiptFail, .receiptNetFail].contains(self) else { return nil }
+        #if os(iOS)
+        let renderer = ImageRenderer(content: ReceiptFixturePaper())
+        renderer.scale = 3
+        return renderer.uiImage?.pngData()
+        #else
+        return nil
+        #endif
+    }
+}
+
+/// canvas C1-Receipt-Reading's paper: eight grey lines on a 250 × 304 slip.
+private struct ReceiptFixturePaper: View {
+    private static let widths: [CGFloat] = [0.6, 0.8, 0.7, 0.85, 0.5, 0.75, 0.65, 0.4]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(Self.widths.indices, id: \.self) { index in
+                Capsule().fill(DS.Color.separator)
+                    .frame(width: 250 * Self.widths[index], height: 7)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 16).padding(.horizontal, 18)
+        .frame(width: 250, height: 304, alignment: .topLeading)
+        .background(DS.Color.raised)
+    }
 }
 
 /// The -AX boards: the whole app at the drawn type size.

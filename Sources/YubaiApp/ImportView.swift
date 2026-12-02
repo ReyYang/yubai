@@ -147,8 +147,15 @@ struct ImportView: View {
             enqueue(selection.enumerated().map { ImportQueueFile(input: .photo($0.element), name: "截图 \($0.offset + 1)") }); photos = []
         }
         .onChange(of: showAccount) { _, show in if show { showAccount = false; store.navigation.settingsSheet = .accountAdd(nil, onboarding: false) } }
-        .sheet(item: $receiptCapture, onDismiss: prepareQueue) { selection in
-            NavigationStack { ScreenshotCaptureView(imageData: selection.data) }.environment(store).appErrors().yubaiSheetBackground()
+        .overlay {
+            // 拍小票 opens as its own reveal sheet over this page (导入 is itself in a sheet, above the root's).
+            if let selection = receiptCapture {
+                ReceiptCaptureFlow(store: store, request: ReceiptRequest(imageData: selection.data), close: {
+                    receiptCapture = nil
+                    prepareQueue()
+                })
+                .id(selection.id)
+            }
         }
         .sheet(isPresented: $showCategories) { NavigationStack { categoryCorrespondence }.environment(store).yubaiSheetBackground() }
         .sheet(isPresented: $showScreenshot) { NavigationStack { screenshotOriginal }.environment(store).yubaiSheetBackground() }

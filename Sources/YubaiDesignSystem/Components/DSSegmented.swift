@@ -9,6 +9,8 @@ public struct DSSegmented<Value: Hashable>: View {
     public var identifier: ((Value) -> String)? = nil
     /// The small 30 pt control inside a settings row.
     public var compact = false
+    /// Choices that cannot be picked right now: dimmed and off for touch, VoiceOver and keyboards.
+    public var disabled: [Value] = []
     @Namespace private var thumb
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.displayScale) private var displayScale
@@ -53,6 +55,8 @@ public struct DSSegmented<Value: Hashable>: View {
                     }
                 }.frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
         }.dsPressStyle().accessibilityAddTraits(on ? .isSelected : [])
+            .opacity(disabled.contains(value) ? SettingsSpec.disabledOpacity : 1)
+            .disabled(disabled.contains(value))
             .accessibilityIdentifier(identifier?(value) ?? "")
     }
 
@@ -63,8 +67,9 @@ public struct DSSegmented<Value: Hashable>: View {
     }
 
     public init(choices: [(Value, String)], selection: Binding<Value>, width: CGFloat? = HomeSpec.segmentedWidth,
-                identifier: ((Value) -> String)? = nil, compact: Bool = false) {
+                identifier: ((Value) -> String)? = nil, compact: Bool = false, disabled: [Value] = []) {
         self.choices = choices
+        self.disabled = disabled
         self._selection = selection
         self.width = width
         self.identifier = identifier

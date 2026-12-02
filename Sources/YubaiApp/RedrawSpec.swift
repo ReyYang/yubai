@@ -89,6 +89,40 @@ enum RedrawSpec {
     static let planInstallmentsMax = 2400
     /// Day grid columns. canvas C1-Plan-Day
     static let planDayColumns = 7
+
+    // MARK: 拍小票 (第二轮)
+    /// The sheet's top sits this far above the safe area's top edge. canvas C1-Receipt (top 52)
+    static let receiptAboveSafeArea: CGFloat = 10
+    /// The photo card, the paper inside it, and the reading status' distance from its bottom. canvas C1-Receipt-Reading
+    static let receiptPhotoHeight: CGFloat = 360
+    static let receiptPaperVertical: CGFloat = 28
+    static let receiptPaperSide: CGFloat = 60
+    static let receiptPaperRadius: CGFloat = 6
+    static let receiptStatusBottom: CGFloat = 18
+    /// The reading dots: size, the still frame's three levels, and seconds per breath (not drawn; an unhurried pulse).
+    static let receiptDot: CGFloat = 8
+    static let receiptDotLevels: [Double] = [1, 0.6, 0.3]
+    static let receiptBreath: TimeInterval = 1.2
+    /// 还没设 AI 密钥: the icon, and the block's top below the title row (250 from the sheet's top). canvas C1-Receipt-NoAI
+    static let receiptNoAIIcon: CGFloat = 40
+    static let receiptNoAITop: CGFloat = 185
+    /// The total block: gap between the total and its line, and its padding. canvas C1-Receipt
+    static let receiptTotalGap: CGFloat = 2
+    /// Canvas 6, less the 2 pt the rounded 40 pt figure's line box runs taller than the drawn 46.
+    static let receiptTotalTop: CGFloat = 4
+    static let receiptTotalBottom: CGFloat = 14
+    /// Room under the rows for the fixed footer (30 + 34 + 12 + 50) and a gap. canvas C1-Receipt
+    static let receiptScrollBottom: CGFloat = 138
+    /// A row's checkbox glyph, its category line, and an unchecked row. canvas C1-Receipt / -Picked
+    static let receiptCheck: CGFloat = 24
+    static let receiptCategoryLine: CGFloat = 22
+    static let receiptUncheckedOpacity = 0.55
+    /// 合成 1 笔's shop line: icon-to-name gap. canvas C1-Receipt-Merged
+    static let receiptShopGap: CGFloat = 10
+    /// 记完还能花's line. canvas C1-Receipt
+    static let receiptAvailableLine: CGFloat = 30
+    /// Photos larger than this are not read. canvas C1-Spec 拍小票
+    static let receiptPhotoLimit = 50 * 1024 * 1024
 }
 
 /// `-YubaiLogRedrawRenderCounts`: how often the redrawn pages' bodies run (batch C1 per-frame check).

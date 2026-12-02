@@ -570,9 +570,7 @@ struct RootView: View {
     }
     @ViewBuilder func sheetView(_ sheet: AppSheet) -> some View {
         switch sheet {
-        case .addEntry, .prefilledEntry, .editEntry: EmptyView()
-        case .screenshotCapture(let data): ScreenshotCaptureView(imageData: data)
-        case .screenshotReview(let data): ScreenshotCaptureView(imageData: data)
+        case .addEntry, .prefilledEntry, .editEntry, .screenshotCapture, .screenshotReview: EmptyView()
         case .imports: ImportView()
         case .ask: EmptyView()
         case .backup: BackupView()

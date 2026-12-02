@@ -15,6 +15,14 @@ struct RevealSheetHosts: ViewModifier {
                 .id(request.id)
             }
         }
+        .overlay {
+            if !store.ledger.locked, let request = store.navigation.receipt {
+                ReceiptCaptureFlow(store: store, request: request, close: {
+                    if store.navigation.receipt?.id == request.id { store.navigation.receipt = nil }
+                })
+                .id(request.id)
+            }
+        }
     }
 }
 

@@ -57,6 +57,8 @@ extension AppStore {
             case .addEntry: openEntrySheet()
             case .prefilledEntry(let prefill): openEntrySheet(prefill)
             case .ask(let text): openAsk(text, send: !text.isEmpty)
+            case .screenshotCapture(let data): navigation.sheet = nil; navigation.receipt = ReceiptRequest(imageData: data)
+            case .screenshotReview(let data): navigation.sheet = nil; navigation.receipt = ReceiptRequest(imageData: data)
             case .editEntry(let id):
                 if let entry = ledger.current.entries.first(where: { $0.id == id && $0.deletedAt == nil }) { openBillEditor(entry) }
                 else { navigation.error = "找不到账单。" }
@@ -94,13 +96,6 @@ extension AppStore {
 
 #if os(iOS)
 #endif
-
-struct ScreenshotCaptureView: View {
-    var imageData: Data?
-    var body: some View {
-        ReceiptCapturePage(imageData: imageData)
-    }
-}
 
 extension QuickEntryPrefill {
     init(entry: Entry) {
