@@ -88,14 +88,21 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         XCTAssertTrue(waitForDisappearance(element("accountEditScroll")))
     }
 
+    /// M42: while one onboarding step crossfades into the next, the new step takes no input.
+    private func waitForStepCrossfade() {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+    }
+
     func testNewLedgerOnboardsInOneSave() {
         launchScript("empty")
         XCTAssertTrue(element("onboardScene").waitForExistence(timeout: 10))
         tap("onboardDay_10"); tap("onboardNext")
+        waitForStepCrossfade()
         keys("18500")
         tap("settingsChip_370000")
         label("onboardSavingAmount", contains: "3,700")
         tap("onboardNext")
+        waitForStepCrossfade()
         tap("onboardAccount_储蓄卡"); tap("onboardAccount_储蓄卡")
         XCTAssertTrue(element("accountAddSheet").waitForExistence(timeout: 5))
         keys("32180"); tap("saveAccount")
