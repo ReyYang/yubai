@@ -49,6 +49,7 @@ DS_ARITHMETIC_EXCEPTIONS = (
     r'DS\.Space\.s12\+DS\.Size\.iconTile\+DS\.Space\.s12',  # accordion separator inset
     r'DS\.Space\.s16\+DS\.Size\.iconTile\+DS\.Space\.s12',  # card separator inset past an icon tile
     r'-?DS\.Size\.tapMin-DS\.Size\.pillH/2',  # a pill drawn inside its 44 pt target
+    r'-?DS\.Size\.tapMin-DS\.Size\.iconTile/2',  # an icon tile inside its 44 pt target
 )
 PRESENTATION = re.compile(r'\.(?:sheet|fullScreenCover|popover|confirmationDialog|alert|navigationDestination|surfacePresentations|surfaceNavigation)\s*\(|\.modifier\(\s*(?:FixedFlowStopConfirmation|AppErrorPresenter)\s*\(')
 # Reusable row controls must route requests to a stable page host. Explicit

@@ -273,9 +273,11 @@ struct PlanIconSheet: View {
     @State private var motion = EntrySheetMotion(settled: RedrawFixture.current == .planIcon)
     @State private var query = ""
     @State private var choice: String?
+    /// The icon the plan had when the sheet opened.
+    private let stored: String?
 
     init(categoryIcon: DS.Icon, selected: String?, done: @escaping (String?) -> Void, close: @escaping () -> Void) {
-        self.categoryIcon = categoryIcon; self.done = done; self.close = close
+        self.categoryIcon = categoryIcon; self.done = done; self.close = close; stored = selected
         _choice = State(initialValue: selected)
     }
 
@@ -293,11 +295,10 @@ struct PlanIconSheet: View {
                         content
                         ScrollView { content }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
                     }
-                    .padding(.bottom, geo.safeAreaInsets.bottom)
                 }
                 .background {
                     UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
-                        .fill(DS.Color.bg)
+                        .fill(DS.Color.bg).ignoresSafeArea(.container, edges: .bottom)
                 }
                 .frame(maxHeight: geo.size.height, alignment: .bottom)
                 .accessibilityElement(children: .contain)
@@ -305,9 +306,8 @@ struct PlanIconSheet: View {
                 .accessibilityAction(.escape, dismiss)
                 .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close))
             }
-            .ignoresSafeArea(.container, edges: .bottom)
         }
-        .ignoresSafeArea(.keyboard)
+        // Above the keyboard while searching, so the grid and 完成 stay in reach.
         .accessibilityIdentifier("planIconSheet")
     }
 
@@ -319,16 +319,36 @@ struct PlanIconSheet: View {
             }
             .padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.tapMin)
             .background(DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-            // Five equal columns edge to edge, each tile centred in its own (canvas C1-Plan-Icon).
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: .zero), count: DSLayout.categoryRow), spacing: SettingsSpec.cardInset) {
-                tile(nil)
-                ForEach(DSBrandCatalog.search(query), id: \.self) { slug in tile(slug) }
-            }
-            .padding(.top, SettingsSpec.previewTop)
-            DSButton("完成") { motion.close(reduced: reduced) { done(choice); close() } }
+            // The unfiltered grid holds the height, so a search never moves 完成; results scroll inside it.
+            grid(slugs(for: ""), live: false).hidden()
+                .overlay(alignment: .top) {
+                    // Room past the edge rows for the selection ring, which the scroll view would clip.
+                    ScrollView { grid(slugs(for: query), live: true).padding(.vertical, DS.Space.s8) }
+                        .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
+                        .padding(.vertical, -DS.Space.s8)
+                }
+                .padding(.top, SettingsSpec.previewTop)
+            // The pick lands at once; the close spring only takes the sheet away.
+            DSButton("完成") { done(choice); motion.close(reduced: reduced, onClose: close) }
                 .accessibilityIdentifier("planIconDone").padding(.top, DS.Space.s28)
         }
         .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4)
+    }
+
+    /// Five equal columns edge to edge, each tile centred in its own (canvas C1-Plan-Icon).
+    private func grid(_ slugs: [String], live: Bool) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: .zero), count: DSLayout.categoryRow), spacing: SettingsSpec.cardInset) {
+            tile(nil)
+            ForEach(slugs, id: \.self) { slug in tile(slug) }
+        }
+        .accessibilityHidden(!live)
+    }
+
+    /// A stored icon outside the featured brands still shows, first, before any search.
+    private func slugs(for query: String) -> [String] {
+        let found = DSBrandCatalog.search(query)
+        guard query.isEmpty, let stored, !found.contains(stored), DSBrandCatalog.brand(stored) != nil else { return found }
+        return [stored] + found
     }
 
     private func tile(_ slug: String?) -> some View {
