@@ -175,7 +175,10 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
     }
 
     func testDarkXLKeepsReviewAndNavigationUsable() {
-        launch(["-YubaiReviewFixture", "review"], dark: true, xl: true)
+        // 多花 needs two earlier periods (#119): the anomaly fixture has them and opens on its page.
+        launch(["-YubaiReviewFixture", "anomaly"], dark: true, xl: true)
+        XCTAssertTrue(element("BackButton").isHittable)
+        tap("BackButton")
         XCTAssertTrue(element("addEntry").isHittable)
         XCTAssertTrue(element("tab_ledger").isHittable)
         tap("overviewAnomaly")

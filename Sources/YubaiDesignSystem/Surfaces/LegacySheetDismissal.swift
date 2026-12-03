@@ -17,9 +17,13 @@ public struct LegacySheetDismissal: ViewModifier {
             #endif
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("nativeSheetSurface")
+            #if os(iOS)
+            // A page in the sheet answers VoiceOver's escape first (yubaiNavigation); its root hands it back here.
+            .environment(\.yubaiSheetEscape, dismissal)
+            #endif
             .accessibilityAction(.escape) {
                 #if os(iOS)
-                if let controller = dismissal.controller, controller.requestDismissal() { return }
+                if dismissal.escape() { return }
                 #endif
                 dismiss()
             }
@@ -27,8 +31,16 @@ public struct LegacySheetDismissal: ViewModifier {
 }
 
 #if os(iOS)
-@MainActor private final class LegacySheetDismissalContext {
-    weak var controller: LegacySheetScrimTap.Controller?
+/// The sheet's escape: ask the presentation as a pull-down does (unsaved changes keep it), else dismiss.
+@MainActor final class LegacySheetDismissalContext {
+    fileprivate weak var controller: LegacySheetScrimTap.Controller?
+
+    /// False while the sheet has not found its presentation yet; the caller then dismisses directly.
+    func escape() -> Bool { controller?.requestDismissal() ?? false }
+}
+
+extension EnvironmentValues {
+    @Entry var yubaiSheetEscape: LegacySheetDismissalContext? = nil
 }
 #endif
 

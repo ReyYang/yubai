@@ -797,7 +797,31 @@ extension UITestSupport {
         #if os(iOS)
         DSUITestHooks.paperSurface = { AnyView(UITestPaperSurface(bambooKey: $0)) }
         DSUITestHooks.recordInputFocus = { UITestWindowMetrics.recordInputFocus($0, in: $1) }
+        forceSoftwareKeyboardIfRequested()
         #endif
     }
+
+    #if os(iOS)
+    /// `-YubaiSoftwareKeyboard`: keyboard tests see the on-screen keyboard even when the simulator has a hardware
+    /// keyboard connected (Simulator's default), so they do not depend on the Mac's settings. UIKit has no public
+    /// switch; these are the private ones EarlGrey and Detox use, each checked before it is called. Simulator only.
+    @MainActor private static func forceSoftwareKeyboardIfRequested() {
+        guard ProcessInfo.processInfo.arguments.contains("-YubaiSoftwareKeyboard"),
+              let type = NSClassFromString("UIKeyboardImpl") as? NSObject.Type,
+              type.responds(to: NSSelectorFromString("sharedInstance")),
+              let keyboard = type.perform(NSSelectorFromString("sharedInstance"))?.takeUnretainedValue() as? NSObject else {
+            print("YUBAI-KEYBOARD software keyboard hook unavailable"); return
+        }
+        typealias SetBool = @convention(c) (AnyObject, Selector, Bool) -> Void
+        var applied: [String] = []
+        for (name, value) in [("setAutomaticMinimizationEnabled:", false), ("setInHardwareKeyboardMode:", false)] {
+            let selector = NSSelectorFromString(name)
+            guard keyboard.responds(to: selector) else { continue }
+            unsafeBitCast(keyboard.method(for: selector), to: SetBool.self)(keyboard, selector, value)
+            applied.append(name)
+        }
+        print("YUBAI-KEYBOARD software keyboard hook applied: \(applied)")
+    }
+    #endif
 }
 #endif

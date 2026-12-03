@@ -30,6 +30,43 @@ final class SettingsHubTests: YubaiUITestCase {
         }
     }
 
+    /// 消费观 keeps one back button after 加一条原则 saves and its toast has come and gone; that button and the
+    /// edge swipe both go back.
+    func testAddingAPrincipleKeepsOneBackButton() {
+        launch("main")
+        tap("openWishesHub")
+        func openProfile() {
+            tap("openProfile")
+            XCTAssertTrue(any("profilePage").waitForExistence(timeout: 5))
+        }
+        openProfile()
+        tap("addPrinciple")
+        tap("principleSuggestion_每天用得上的，愿意多花")
+        tap("savePrinciple")
+        XCTAssertTrue(waitForDisappearance(any("principleText")))
+        XCTAssertTrue(any("profilePrinciple_每天用得上的，愿意多花").waitForExistence(timeout: 5))
+        let back = app.buttons.matching(identifier: "BackButton")
+        // The save's toast redraws the navigation item: count while it shows and again once it has gone.
+        let toast = any("toastBody")
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertEqual(back.count, 1)
+        XCTAssertTrue(waitForDisappearance(toast, timeout: 15))
+        XCTAssertTrue(waitForStableFrame(back.firstMatch))
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "profileAfterPrinciple"; shot.lifetime = .keepAlways; self.add(shot)
+        XCTAssertEqual(back.count, 1)
+        // The one left is the DS item: tapping it goes back.
+        tap("BackButton")
+        XCTAssertTrue(any("wishesHubPage").waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForDisappearance(any("profilePage")))
+        // Edge swipe still goes back too.
+        openProfile()
+        XCTAssertEqual(back.count, 1)
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 2, dy: 0))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: app.frame.width * 0.7, dy: 0)))
+        XCTAssertTrue(any("wishesHubPage").waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForDisappearance(any("profilePage")))
+    }
+
     func testImportHistoryOpensImport() {
         launch("main")
         tap("openImportHistory")

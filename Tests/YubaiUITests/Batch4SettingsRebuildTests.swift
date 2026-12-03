@@ -95,6 +95,31 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         XCTAssertTrue(element("planIcon_spotify").isSelected, "the saved icon is selected")
     }
 
+    /// The keyboard never covers 加上: with the amount focused it sits above the keyboard and still adds.
+    func testKeyboardKeepsAddAboveIt() {
+        // The on-screen keyboard even if the simulator has a hardware keyboard connected.
+        launch(["-YubaiSettingsFixture", "recurring", "-YubaiSoftwareKeyboard"])
+        XCTAssertTrue(element("recurringScroll").waitForExistence(timeout: 5))
+        tap("navAdd")
+        XCTAssertTrue(element("fixedFlowEditor").waitForExistence(timeout: 5))
+        let name = app.textFields["fixedFlowTitle"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap(); name.typeText("房租")
+        let amount = app.textFields["fixedFlowAmount"]
+        amount.tap(); amount.typeText("3000")
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        // The editor's own identifier covers its children's, so 加上 is found by label.
+        let add = app.buttons["加上"]
+        XCTAssertTrue(waitForStableFrame(add))
+        XCTAssertLessThanOrEqual(add.frame.maxY, keyboard.frame.minY, "加上 \(add.frame) under the keyboard \(keyboard.frame)")
+        XCTAssertTrue(add.isHittable)
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "fixedFlowKeyboard"; shot.lifetime = .keepAlways; self.add(shot)
+        add.tap()
+        XCTAssertTrue(waitForDisappearance(add))
+        XCTAssertTrue(element("subscription_房租").waitForExistence(timeout: 5))
+    }
+
     func testCycleSheetPreviewsAndSavesWeekendShift() {
         launch(["-YubaiSettingsFixture", "cycle"])
         XCTAssertTrue(element("cycleSheet").waitForExistence(timeout: 5))
