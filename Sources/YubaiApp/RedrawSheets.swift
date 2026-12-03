@@ -60,38 +60,41 @@ struct RevealSheetContainer<Content: View>: View {
     @ViewBuilder let content: (Binding<Bool>, CGFloat) -> Content
     @Environment(\.dsReduceMotion) private var reduced
     @State private var atTop = true
-    @State private var keyboard = RevealKeyboard()
     /// nil until a drag decides; true once the sheet took it over, false when it stays with the content.
     @State private var dragOwned: Bool?
     /// Goes false however the drag ends, including when the system cancels it without `onEnded`.
     @GestureState private var dragging = false
 
     var body: some View {
-        GeometryReader { geo in
-            let bottom = geo.safeAreaInsets.bottom
-            ZStack(alignment: .bottom) {
-                EntryScrimView(motion: motion, color: DS.Color.scrim, close: requestClose)
-                    .ignoresSafeArea()
-                content($atTop, bottom)
-                    .modifier(RevealKeyboardLift(keyboard: keyboard, bottom: bottom))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    // Once the sheet owns the drag, the control under the finger lets go and the form stops scrolling.
-                    .disabled(dragOwned == true)
-                    .simultaneousGesture(drag, including: .all)
-                    .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose,
-                                                         base: DS.Color.bg, scrimTap: requestClose))
-                    .padding(.top, geo.safeAreaInsets.top + top)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityAddTraits(.isModal)
-                    .accessibilityAction(.escape, requestClose)
+        // The outer reader keeps out of the keyboard, the inner one ignores it: the inner is taller by how far the
+        // keyboard rises past the bottom safe area. Read in the same layout pass, the form follows the system keyboard.
+        GeometryReader { outer in
+            GeometryReader { geo in
+                let bottom = geo.safeAreaInsets.bottom
+                let rise = max(.zero, geo.size.height - outer.size.height)
+                ZStack(alignment: .bottom) {
+                    EntryScrimView(motion: motion, color: DS.Color.scrim, close: requestClose)
+                        .ignoresSafeArea()
+                    RevealSheetContent(atTop: $atTop, bottom: bottom, content: content)
+                        // The sheet and its base stay put; its content's safe area ends above the keyboard, so the form
+                        // scrolls clear of it and the bottom button rides `DS.Space.s8` over it. The gap grows with
+                        // the keyboard's first 8 pt, so an interactive pull-down lands at rest without a step.
+                        .safeAreaPadding(.bottom, rise + min(rise, DS.Space.s8))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        // Once the sheet owns the drag, the control under the finger lets go and the form stops scrolling.
+                        .disabled(dragOwned == true)
+                        .simultaneousGesture(drag, including: .all)
+                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose,
+                                                             base: DS.Color.bg, scrimTap: requestClose))
+                        .padding(.top, geo.safeAreaInsets.top + top)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityAddTraits(.isModal)
+                        .accessibilityAction(.escape, requestClose)
+                }
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
             }
-            .ignoresSafeArea(.container, edges: [.top, .bottom])
-        }
-        // The keyboard rises over the sheet; the sheet itself never moves for it.
-        .ignoresSafeArea(.keyboard)
-        // Read outside the line above, which hides the keyboard from the sheet; `RevealKeyboardLift` lifts the form.
-        .background {
-            Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { keyboard.overlap = $0 }
+            // The keyboard rises over the sheet; the sheet itself never moves for it.
+            .ignoresSafeArea(.keyboard)
         }
         .onChange(of: dragging) { _, active in
             guard !active else { return }
@@ -113,7 +116,9 @@ struct RevealSheetContainer<Content: View>: View {
                 if dragOwned == nil {
                     let vertical = abs(value.translation.height) > abs(value.translation.width)
                     dragOwned = vertical && value.translation.height > 0 && atTop
-                    if dragOwned == true { onDragStart() }
+                    // After this gesture update: a keyboard dropped inside it would snap its safe area to the bottom
+                    // at once, and the form would fall behind the keyboard instead of riding down with it.
+                    if dragOwned == true { Task { @MainActor in onDragStart() } }
                 }
                 if dragOwned == true { motion.drag(value) }
             }
@@ -126,22 +131,14 @@ struct RevealSheetContainer<Content: View>: View {
     }
 }
 
-/// How far the keyboard (or, without one, the bottom safe area) reaches up from the screen's bottom edge.
-@Observable private final class RevealKeyboard {
-    var overlap: CGFloat = .zero
-}
-
-/// The sheet and its base stay put while the keyboard is up; the content's safe area ends above the keyboard, so
-/// the form scrolls clear of it and the bottom button sits `DS.Space.s8` over it, moving with the system keyboard.
-/// Only this modifier reads the overlap: an interactive keyboard drag relayouts the form without rebuilding it.
-private struct RevealKeyboardLift: ViewModifier {
-    let keyboard: RevealKeyboard
+/// The sheet's content in a view of its own: its inputs do not change with the keyboard, so the keyboard moving
+/// relayouts the form without building it again.
+private struct RevealSheetContent<Content: View>: View {
+    @Binding var atTop: Bool
     let bottom: CGFloat
+    let content: (Binding<Bool>, CGFloat) -> Content
 
-    func body(content: Content) -> some View {
-        let overlap = keyboard.overlap
-        content.safeAreaPadding(.bottom, overlap > bottom ? overlap - bottom + DS.Space.s8 : .zero)
-    }
+    var body: some View { content($atTop, bottom) }
 }
 
 /// Keeps a sheet's `atTop` current: only a scroll resting at its top lets a downward pull move the sheet.

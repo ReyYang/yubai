@@ -16,9 +16,11 @@ private struct ToastContentSlot: ViewModifier {
 #if os(iOS)
 /// Style the native back item so its title, pop gesture and navigation history stay native.
 private struct NavigationBackPaper: UIViewControllerRepresentable {
+    let escape: NavigationEscape
     @Environment(\.colorScheme) private var scheme
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {
+        escape.controller = controller
         controller.dark = scheme == .dark
         controller.applySurface()
     }
@@ -91,10 +93,39 @@ private struct NavigationBackPaper: UIViewControllerRepresentable {
             }
         }
 
+        /// VoiceOver's escape on a pushed page: the same pop as the DS back item. False on a stack's root.
+        func popIfPushed() -> Bool {
+            guard let navigationController, navigationController.viewControllers.count > 1,
+                  navigationController.transitionCoordinator == nil else { return false }
+            navigationController.popViewController(animated: true)
+            return true
+        }
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let navigationController else { return false }
             return navigationController.viewControllers.count > 1 && navigationController.transitionCoordinator == nil
         }
+    }
+}
+
+@MainActor private final class NavigationEscape {
+    weak var controller: NavigationBackPaper.Controller?
+}
+
+/// The DS back item and VoiceOver's escape. With the system back button hidden UIKit no longer pops on escape, so
+/// a pushed page pops itself; a stack's root passes escape to its sheet (unsaved changes still ask) or ignores it.
+private struct NavigationBack: ViewModifier {
+    @State private var escape = NavigationEscape()
+    @Environment(\.yubaiSheetEscape) private var sheetEscape
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .background { NavigationBackPaper(escape: escape).frame(width: YubaiSpace.none, height: YubaiSpace.none) }
+            .accessibilityAction(.escape) {
+                if escape.controller?.popIfPushed() == true { return }
+                if let sheetEscape, !sheetEscape.escape() { dismiss() }
+            }
     }
 }
 #endif
@@ -104,7 +135,7 @@ extension View {
         self.modifier(ToastContentSlot()).paperBackground().tint(YubaiColor.brandInk)
             .environment(\.yubaiRootSurface, false).environment(\.yubaiFormSurface, false)
             #if os(iOS)
-            .background { NavigationBackPaper().frame(width: YubaiSpace.none, height: YubaiSpace.none) }
+            .modifier(NavigationBack())
             // SwiftUI owns the navigation item and rewrites hidesBackButton whenever it updates it (a save, a toast);
             // declared here, it stays hidden and only NavigationBackPaper's DS back item shows on pushed pages.
             .navigationBarBackButtonHidden(true)

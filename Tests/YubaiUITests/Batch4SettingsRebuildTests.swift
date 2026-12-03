@@ -97,7 +97,8 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
 
     /// The keyboard never covers 加上: with the amount focused it sits above the keyboard and still adds.
     func testKeyboardKeepsAddAboveIt() {
-        launch(["-YubaiSettingsFixture", "recurring"])
+        // The on-screen keyboard even if the simulator has a hardware keyboard connected.
+        launch(["-YubaiSettingsFixture", "recurring", "-YubaiSoftwareKeyboard"])
         XCTAssertTrue(element("recurringScroll").waitForExistence(timeout: 5))
         tap("navAdd")
         XCTAssertTrue(element("fixedFlowEditor").waitForExistence(timeout: 5))
