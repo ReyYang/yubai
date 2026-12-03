@@ -469,6 +469,26 @@ extension FixedFlowEditingTests {
         }
     }
 
+    /// A paid installment the plan has not recorded as settled stays unrecorded: changing the look of a plan is not
+    /// a reason to reconcile its payments.
+    func testIconOrNameOnlyLeavesSettlementUntouched() throws {
+        var ledger = fixture(); pay("2026-09-01", in: &ledger)
+        let before = ledger.plans[0]
+        XCTAssertTrue(before.settledOccurrences.isEmpty)
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: before.id, in: ledger, now: now))
+        var edited = opening; edited.iconSlug = "netflix"; edited.title = "新房租"
+        var saved = try plan(FixedFlows.update(planID: before.id, edited: edited, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(saved.iconSlug, "netflix"); XCTAssertEqual(saved.title, "新房租")
+        saved.iconSlug = before.iconSlug; saved.title = before.title
+        XCTAssertEqual(saved, before, "settledOccurrences and everything else are identical")
+        // Any other field still reconciles as before.
+        var moved = opening; moved.category = "其他支出"
+        XCTAssertEqual(try plan(FixedFlows.update(planID: before.id, edited: moved, opening: opening, in: ledger, now: now)).settledOccurrences,
+                       [day("2026-09-01")])
+        XCTAssertTrue(FixedFlows.describeUpdate(try plan(FixedFlows.update(planID: before.id, edited: edited, opening: opening, in: ledger, now: now)),
+                                                in: ledger).contains("图标"))
+    }
+
     func testPickingAutoClearsTheIconAndAnUntouchedIconIsKept() throws {
         var ledger = fixture(); ledger.plans[0].iconSlug = "apple"
         let opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now))

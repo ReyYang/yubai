@@ -57,6 +57,15 @@ extension FixedFlows {
                 autoPay != edit.autoPay || estimated != edit.estimated || (intoFixedSavings ?? old.intoFixedSavings) != old.intoFixedSavings else { throw FixedFlowEditError.noChanges }
         var plan = old
         plan.title = title; plan.iconSlug = icon
+        // Only the name or the icon: nothing about money or dates moved, so the plan is not reconciled again
+        // (settled installments, skips, and the rest stay exactly as they are).
+        let looksOnly = (monthlyDay == nil || monthlyDay == old.monthlyDay) && amount == edit.amount && frequency == edit.frequency &&
+            Dates.day(date) == edit.date && accountID == edit.accountID && category == edit.category && installments == edit.installments &&
+            autoPay == edit.autoPay && estimated == edit.estimated && (intoFixedSavings ?? old.intoFixedSavings) == old.intoFixedSavings
+        if looksOnly {
+            try validateUpdate(plan, replacing: old, in: ledger)
+            return try updateChange(plan, in: ledger, now: now)
+        }
         if frequency == .yearly && old.frequency != .yearly { plan.yearlyReserveSince = Dates.day(now) }
         plan.intoFixedSavings = plan.inflow && plan.nature == .income && (intoFixedSavings ?? old.intoFixedSavings)
         // Saving another field must not overwrite an estimate's stored fallback.
@@ -85,6 +94,10 @@ extension FixedFlows {
             }
         }
         plan = try replacement(plan, replacing: old, amountChanged: amount != edit.amount, in: ledger, now: now)
+        return try updateChange(plan, in: ledger, now: now)
+    }
+
+    private static func updateChange(_ plan: Plan, in ledger: Ledger, now: Date) throws -> ChangeSet {
         var change = ChangeSet(source: "用户操作", reason: "修改安排「\(plan.title)」", items: [.updatePlan(plan)])
         change.createdAt = now
         var preview = ledger; try change.apply(to: &preview)
@@ -170,6 +183,7 @@ extension FixedFlows {
         var fields: [String] = []
         let payments = FixedFlowPayments(in: ledger)
         if old.title != plan.title { fields.append("名字：\(old.title) → \(plan.title)") }
+        if old.iconSlug != plan.iconSlug { fields.append("图标") }
         if payments.amount(for: old) != payments.amount(for: plan) { fields.append("金额：\(Money.text(payments.amount(for: old))) → \(Money.text(payments.amount(for: plan)))") }
         if old.dueDate != plan.dueDate || old.frequency != plan.frequency || old.monthlyDay != plan.monthlyDay {
             fields.append("日期/频率：\(Dates.text(old.dueDate)) \(old.frequency.label) → \(Dates.text(plan.dueDate)) \(plan.frequency.label)")
