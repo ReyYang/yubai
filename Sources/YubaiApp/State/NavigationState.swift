@@ -129,9 +129,11 @@ extension NavigationState {
     /// The draft that was asking went without its 不保存 (the ledger switched, the draft expired, 去设置, 导入 closed,
     /// a newer shortcut replaced it): the shortcut goes with it and is never opened unasked.
     fileprivate func dropOrphanedCapture() {
-        guard let owner = captureAwaitingDiscard?.owner,
-              fixedFlowEditor?.id != owner, receipt?.id != owner, importReceipt?.id != owner else { return }
-        captureAwaitingDiscard = nil
+        func present(_ id: UUID) -> Bool { fixedFlowEditor?.id == id || receipt?.id == id || importReceipt?.id == id }
+        if let owner = captureAwaitingDiscard?.owner, !present(owner) { captureAwaitingDiscard = nil }
+        // A discarded draft taken away before its close spring ended (a lock, 导入 dismissed under its 拍小票): its
+        // accepted shortcut opens now, or after unlocking (`RootView` opens `pendingQuickSheet` when it can).
+        if let after = captureAfterLeave, !present(after.owner) { captureAfterLeave = nil; pendingQuickSheet = after.sheet }
     }
 
     /// The draft that must ask before a shortcut replaces it: the top one with unsaved changes.
@@ -154,12 +156,17 @@ extension NavigationState {
         apply(&fixedFlowEditor); apply(&receipt); apply(&importReceipt)
     }
 
-    /// 不保存 answering shortcut `token`: from now on it belongs to the leaving draft, not to its confirm, so a lock
-    /// that removes the draft mid-spring keeps it (`parkClosingDraftsForLock`). Nil once a newer shortcut took over.
-    func acceptDiscard(_ token: UUID?) {
-        guard let token, let pending = captureAwaitingDiscard, pending.id == token else { return }
-        captureAwaitingDiscard = nil
-        captureAfterLeave = pending
+    /// 不保存 on draft `owner`'s confirm, answering shortcut `token` (nil: the person's own close). Checks and marks in
+    /// one step: false when a newer shortcut replaced `token` just before the tap, so the draft stays and asks about
+    /// that one. Otherwise the draft is leaving, and the shortcut waiting on it (a newer one included, when the
+    /// confirm was the person's own) belongs to it from now on, not to the confirm: it opens once the draft has gone,
+    /// a lock in between included (`dropOrphanedCapture`).
+    func leaveDraft(_ owner: UUID, answering token: UUID?) -> Bool {
+        let pending = captureAwaitingDiscard.flatMap { $0.owner == owner ? $0 : nil }
+        if let token, let pending, pending.id != token { return false }
+        updateDraft(owner, leaving: true)
+        if let pending { captureAwaitingDiscard = nil; captureAfterLeave = pending }
+        return true
     }
 
     /// The closing draft `owner` is gone: what its accepted 不保存 opens now.
@@ -170,12 +177,8 @@ extension NavigationState {
     }
 
     /// Locking: drafts already saved or discarded were only closing, so they go now; a shortcut whose 不保存 was
-    /// accepted waits for the unlock instead of going with them.
-    func parkClosingDraftsForLock() {
-        let closing = [fixedFlowEditor.flatMap { $0.saved || $0.leaving ? $0.id : nil },
-                       receipt.flatMap { $0.saved || $0.leaving ? $0.id : nil },
-                       importReceipt.flatMap { $0.saved || $0.leaving ? $0.id : nil }].compactMap { $0 }
-        for id in closing { if let sheet = takeAfterLeave(id) { pendingQuickSheet = sheet } }
+    /// accepted waits for the unlock instead of going with them (`dropOrphanedCapture`).
+    func removeClosingDrafts() {
         if let r = fixedFlowEditor, r.saved || r.leaving { fixedFlowEditor = nil }
         if let r = receipt, r.saved || r.leaving { receipt = nil }
     }

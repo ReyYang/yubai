@@ -8,6 +8,7 @@ import YubaiDesignSystem
 struct RevealSheetHosts: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var reduced
+    @State private var openings = FixedFlowOpening.Cache()
 
     func body(content: Content) -> some View {
         let locked = store.ledger.locked
@@ -25,7 +26,8 @@ struct RevealSheetHosts: ViewModifier {
     @ViewBuilder private var sheets: some View {
         ZStack {
             if let request = store.navigation.fixedFlowEditor {
-                FixedFlowEditor(store: store, requestID: request.id, planID: request.planID, close: {
+                FixedFlowEditor(store: store, requestID: request.id, planID: request.planID,
+                                opening: openings.opening(for: request, store: store), close: {
                     if store.navigation.fixedFlowEditor?.id == request.id { store.navigation.fixedFlowEditor = nil }
                 })
                 .id(request.id)
@@ -273,12 +275,12 @@ struct PlanIconSheet: View {
     @State private var motion = EntrySheetMotion(settled: RedrawFixture.current == .planIcon)
     @State private var query = ""
     @State private var choice: String?
-    /// The icon the plan had when the sheet opened.
-    private let stored: String?
+    /// The icon the plan had when the sheet opened: kept, so a pick that lands on 完成 adds no row mid-close.
+    @State private var stored: String?
 
     init(categoryIcon: DS.Icon, selected: String?, done: @escaping (String?) -> Void, close: @escaping () -> Void) {
-        self.categoryIcon = categoryIcon; self.done = done; self.close = close; stored = selected
-        _choice = State(initialValue: selected)
+        self.categoryIcon = categoryIcon; self.done = done; self.close = close
+        _choice = State(initialValue: selected); _stored = State(initialValue: selected)
     }
 
     var body: some View {
@@ -291,10 +293,7 @@ struct PlanIconSheet: View {
                         .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
                             .onChanged { motion.drag($0) }
                             .onEnded { motion.release($0, reduced: reduced, onClose: close) })
-                    ViewThatFits(in: .vertical) {
-                        content
-                        ScrollView { content }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
-                    }
+                    content
                 }
                 .background {
                     UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
@@ -319,8 +318,15 @@ struct PlanIconSheet: View {
             }
             .padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.tapMin)
             .background(DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-            // The unfiltered grid holds the height, so a search never moves 完成; results scroll inside it.
-            grid(slugs(for: ""), live: false).hidden()
+            // One search field stays mounted (and focused) whatever the room. The unfiltered grid holds the
+            // results' height, so a search never moves 完成; with less room (keyboard, large type) the results
+            // area alone shrinks, to one row at least, and scrolls.
+            ViewThatFits(in: .vertical) {
+                grid(slugs(for: ""), live: false)
+                Color.clear.frame(height: RedrawSpec.planIconTile)
+            }
+                .hidden()
+                .layoutPriority(-1)
                 .overlay(alignment: .top) {
                     // Room past the edge rows for the selection ring, which the scroll view would clip.
                     ScrollView { grid(slugs(for: query), live: true).padding(.vertical, DS.Space.s8) }

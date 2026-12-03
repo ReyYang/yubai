@@ -604,15 +604,17 @@ struct ReceiptCapturePage: View {
     }
 
     private func leaveDraft() {
-        confirmingDiscard = false
-        // Leaving from now on: a shortcut arriving during the close spring opens at once.
-        store.navigation.updateDraft(requestID, leaving: true)
         if settingsAfterDiscard {
             // 去设置 wins: a shortcut that was also waiting goes.
+            confirmingDiscard = false; store.navigation.updateDraft(requestID, leaving: true)
             settingsAfterDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil; openSettings(); return
         }
-        // The shortcut now waits on this closing draft, a lock in between included.
-        store.navigation.acceptDiscard(askingFor); askingFor = nil
+        // Leaving from now on: a shortcut arriving during the close spring opens at once. A newer one than this
+        // confirm answers keeps the draft and is asked about.
+        guard store.navigation.leaveDraft(requestID, answering: askingFor) else {
+            askingFor = store.navigation.captureAwaitingDiscard?.id; return
+        }
+        confirmingDiscard = false; askingFor = nil
         motion.close(reduced: reduced) {
             // Nil if a newer shortcut took over meanwhile.
             let next = store.navigation.takeAfterLeave(requestID)

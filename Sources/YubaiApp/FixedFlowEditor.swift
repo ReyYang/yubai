@@ -3,6 +3,36 @@ import YubaiCore
 import YubaiDesignSystem
 
 /// Which fixed flow the editor is open for: a new one, or `planID`.
+/// 加固定收支 / 改固定收支 as it opens: the plan's form, the same form with a design fixture applied, and whether
+/// 到日子自动记一笔 is locked off.
+struct FixedFlowOpening {
+    let initial: FixedFlowForm
+    let form: FixedFlowForm
+    let autoPayLocked: Bool
+
+    @MainActor init(planID: UUID?, store: AppStore) {
+        let ledger = store.ledger.current, now = store.ledger.financialNow
+        var start = FixedFlowForm.load(planID: planID, in: ledger, now: now)
+        if start.anchorLocked(planID: planID, initial: start, in: ledger, now: now) { start.autoPay = false }
+        var form = start
+        RedrawFixture.current?.adjustPlanForm(&form)
+        initial = start; self.form = form
+        autoPayLocked = form.anchorLocked(planID: planID, initial: start, in: ledger, now: now)
+    }
+
+    /// Held by the host for its lifetime: the opening of the request on screen, loaded on its first pass only, so
+    /// later passes neither repeat the work nor make the host depend on the ledger.
+    @MainActor final class Cache {
+        private var entry: (id: UUID, opening: FixedFlowOpening)?
+        func opening(for request: FixedFlowEditorRequest, store: AppStore) -> FixedFlowOpening {
+            if let entry, entry.id == request.id { return entry.opening }
+            let opening = FixedFlowOpening(planID: request.planID, store: store)
+            entry = (request.id, opening)
+            return opening
+        }
+    }
+}
+
 struct FixedFlowEditorRequest: Equatable, Identifiable {
     let id = UUID()
     var planID: UUID?
@@ -166,21 +196,17 @@ struct FixedFlowEditor: View {
     @State private var saved = false
     @FocusState private var focus: FixedFlowField?
 
-    init(store: AppStore, requestID: UUID, planID: UUID?, close: @escaping () -> Void) {
+    /// The form as it opens, worked out once per request by the host (`FixedFlowOpening.Cache`), not on every rebuild.
+    init(store: AppStore, requestID: UUID, planID: UUID?, opening: FixedFlowOpening, close: @escaping () -> Void) {
         self.store = store
         self.requestID = requestID
         self.planID = planID
         self.close = close
         let fixture = RedrawFixture.current
-        var start = FixedFlowForm.load(planID: planID, in: store.ledger.current, now: store.ledger.financialNow)
-        if start.anchorLocked(planID: planID, initial: start, in: store.ledger.current, now: store.ledger.financialNow) { start.autoPay = false }
-        _initial = State(initialValue: start)
-        var current = start
-        fixture?.adjustPlanForm(&current)
-        _form = State(initialValue: current)
-        _autoPayLocked = State(initialValue: current.anchorLocked(planID: planID, initial: start, in: store.ledger.current,
-                                                                  now: store.ledger.financialNow))
-        _moreOpen = State(initialValue: fixture?.planMoreOpen ?? (planID != nil && start.moreIsSet))
+        _initial = State(initialValue: opening.initial)
+        _form = State(initialValue: opening.form)
+        _autoPayLocked = State(initialValue: opening.autoPayLocked)
+        _moreOpen = State(initialValue: fixture?.planMoreOpen ?? (planID != nil && opening.initial.moreIsSet))
         _expansion = State(initialValue: fixture?.planExpansion)
         _confirmingDiscard = State(initialValue: fixture == .planDiscard)
         _pickingIcon = State(initialValue: fixture == .planIcon)
@@ -222,11 +248,12 @@ struct FixedFlowEditor: View {
                 RevealDiscardSheet(title: "不保存改动？", consequence: consequence,
                                    keep: { confirmingDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil },
                                    leave: {
-                                       confirmingDiscard = false
-                                       // Leaving from now on: a shortcut arriving during the close spring opens at once.
-                                       store.navigation.updateDraft(requestID, leaving: true)
-                                       // The shortcut now waits on this closing draft, a lock in between included.
-                                       store.navigation.acceptDiscard(askingFor); askingFor = nil
+                                       // Leaving from now on: a shortcut arriving during the close spring opens at
+                                       // once. A newer one than this confirm answers keeps the draft and is asked about.
+                                       guard store.navigation.leaveDraft(requestID, answering: askingFor) else {
+                                           askingFor = store.navigation.captureAwaitingDiscard?.id; return
+                                       }
+                                       confirmingDiscard = false; askingFor = nil
                                        motion.close(reduced: reduced) {
                                            // Nil if a newer shortcut took over meanwhile.
                                            let next = store.navigation.takeAfterLeave(requestID)
@@ -264,7 +291,7 @@ struct FixedFlowEditor: View {
         .onChange(of: form.estimated) { _, estimated in if estimated { form.autoPay = false } }
         .onChange(of: form.frequency) { _, frequency in if frequency == .once { form.installments = nil } }
         // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it, and panels on top fold
-        // away as 拍小票's do (a shortcut the confirm held waits for the unlock: `AppStore.parkCaptureForUnlock`).
+        // away as 拍小票's do (a shortcut the confirm held asks again after unlocking: `NavigationState.reissueCaptureAfterUnlock`).
         .onChange(of: store.ledger.locked) { _, locked in
             if locked { focus = nil; categoryPicker = nil; pickingIcon = false; confirmingDiscard = false; askingFor = nil }
         }
