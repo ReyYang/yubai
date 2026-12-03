@@ -93,11 +93,11 @@ private struct NavigationBackPaper: UIViewControllerRepresentable {
             }
         }
 
-        /// VoiceOver's escape on a pushed page: the same pop as the DS back item. False on a stack's root.
+        /// VoiceOver's escape on a pushed page: the same pop as the DS back item. False only on a stack's root, so a
+        /// pushed page keeps escape even mid push or pop: it then does nothing, rather than letting the sheet close.
         func popIfPushed() -> Bool {
-            guard let navigationController, navigationController.viewControllers.count > 1,
-                  navigationController.transitionCoordinator == nil else { return false }
-            navigationController.popViewController(animated: true)
+            guard let navigationController, navigationController.viewControllers.count > 1 else { return false }
+            if navigationController.transitionCoordinator == nil { navigationController.popViewController(animated: true) }
             return true
         }
 
