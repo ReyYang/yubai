@@ -72,7 +72,8 @@ extension FixedFlowForm {
     }
 
     /// What saving writes, and the plan it writes; `change` is nil when an edit changes nothing.
-    /// Dates go to `FixedFlows.update` only when the user moved them, so a rename keeps the schedule as it was.
+    /// Only fields changed since `initial` are applied, onto the plan as it is now (`FixedFlows.update(edited:opening:)`):
+    /// a rename keeps the schedule even when sync settled or skipped an installment while the sheet was open.
     func saving(planID: UUID?, initial: FixedFlowForm, in ledger: Ledger, now: Date) throws -> (change: ChangeSet?, plan: Plan)? {
         guard let draft else { return nil }
         guard let planID else {
@@ -80,15 +81,11 @@ extension FixedFlowForm {
             return (ChangeSet(source: "用户操作", reason: "加上固定收支", items: [.addPlan(plan)]), plan)
         }
         // Sync removed it while the sheet was open: saving says so and the draft stays.
-        guard let old = ledger.plans.first(where: { $0.id == planID }) else { throw YubaiError.invalid("找不到要修改的安排。") }
-        let monthly = frequency == .monthly
-        let dayMoved = monthly && (initial.frequency != .monthly || monthlyDay != initial.monthlyDay)
+        guard let old = ledger.plans.first(where: { $0.id == planID }),
+              let current = FixedFlows.edit(planID: planID, in: ledger, now: now) else { throw YubaiError.invalid("找不到要修改的安排。") }
         do {
-            let change = try FixedFlows.update(planID: planID, title: draft.title, amount: draft.amount, frequency: frequency,
-                                               date: monthly ? initial.firstDate : firstDate, accountID: draft.accountID,
-                                               category: draft.category, installments: draft.installments, autoPay: draft.autoPay,
-                                               estimated: draft.estimated, in: ledger, now: now,
-                                               intoFixedSavings: draft.intoFixedSavings, monthlyDay: dayMoved ? monthlyDay : nil)
+            let change = try FixedFlows.update(planID: planID, edited: edit(on: current), opening: initial.edit(on: current),
+                                               in: ledger, now: now)
             let plan = change.items.lazy.compactMap { item -> Plan? in
                 if case let .updatePlan(plan) = item { return plan }
                 return nil
@@ -97,6 +94,15 @@ extension FixedFlowForm {
         } catch FixedFlowEditError.noChanges {
             return (nil, old)
         }
+    }
+
+    /// This form as `FixedFlows.update(edited:opening:)` compares it (`monthlyDay` is the grid's day).
+    private func edit(on base: FixedFlowEdit) -> FixedFlowEdit {
+        var edit = base
+        edit.title = trimmedTitle; edit.amount = cents ?? 0; edit.frequency = frequency; edit.date = Dates.day(firstDate)
+        edit.monthlyDay = monthlyDay; edit.accountID = accountID; edit.category = category; edit.installments = installments
+        edit.autoPay = autoPay; edit.estimated = estimated; edit.intoFixedSavings = inflow && intoFixedSavings
+        return edit
     }
 
     /// The payday anchor `FixedFlows.autoSettle` never records (`FixedFlows.confirmedPaydayAnchorID`, any frequency),

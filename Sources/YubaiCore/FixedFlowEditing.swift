@@ -86,6 +86,27 @@ extension FixedFlows {
         return change
     }
 
+    /// Saves an editor's form: `opening` is what it showed when it opened, `edited` what it holds now. Only the
+    /// fields the person changed are applied, onto the plan as it is now, so a save after sync settled or skipped an
+    /// installment, or changed another field, never writes the stale opening values back (a rename keeps the
+    /// schedule, installments and skips exactly). `monthlyDay` here is the editor's 1–31 day, not the plan's optional.
+    public static func update(planID: UUID, edited: FixedFlowEdit, opening: FixedFlowEdit, in ledger: Ledger,
+                              now: Date = Dates.now) throws -> ChangeSet {
+        guard let current = edit(planID: planID, in: ledger, now: now) else { throw YubaiError.invalid("找不到要修改的安排。") }
+        func pick<T: Equatable>(_ field: KeyPath<FixedFlowEdit, T>) -> T {
+            edited[keyPath: field] != opening[keyPath: field] ? edited[keyPath: field] : current[keyPath: field]
+        }
+        let frequency = pick(\.frequency)
+        let monthly = frequency == .monthly
+        // A monthly plan's day is picked on the grid: it is moved only when that day (or the switch to monthly) was.
+        let dayMoved = monthly && (opening.frequency != .monthly || edited.monthlyDay != opening.monthlyDay)
+        let date = !monthly && edited.date != opening.date ? edited.date : current.date
+        return try update(planID: planID, title: pick(\.title), amount: pick(\.amount), frequency: frequency, date: date,
+                          accountID: pick(\.accountID), category: pick(\.category), installments: pick(\.installments),
+                          autoPay: pick(\.autoPay), estimated: pick(\.estimated), in: ledger, now: now,
+                          intoFixedSavings: pick(\.intoFixedSavings), monthlyDay: dayMoved ? edited.monthlyDay : nil)
+    }
+
     private static func validDate(_ date: Date) -> Bool { (-2_208_988_800...7_258_118_400).contains(date.timeIntervalSince1970) }
 
     static func validateUpdateFields(_ plan: Plan) throws {
