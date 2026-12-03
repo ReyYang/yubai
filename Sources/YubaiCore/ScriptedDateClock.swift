@@ -11,6 +11,15 @@ extension Dates {
         #endif
     }
 
+    /// A scripted UI-test clock: `now` does not move, so nothing should wait for it to.
+    public static var clockIsScripted: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        scriptedInstant != nil
+        #else
+        false
+        #endif
+    }
+
     #if DEBUG && targetEnvironment(simulator)
     private static let scriptedInstant = ScriptedDateClock.capture(
         arguments: ProcessInfo.processInfo.arguments,

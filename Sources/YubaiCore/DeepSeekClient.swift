@@ -221,12 +221,15 @@ public enum DeepSeekError: Error, LocalizedError, Equatable, Sendable {
     case network
     case http(Int)
     case invalidResponse
+    /// 401 / 403: the key is wrong or has no access. Retrying cannot help; the key settings can.
+    case unauthorized
     public var errorDescription: String? {
         switch self {
         case .modelUnavailable(let model): return "模型「\(model)」现在用不了。请到智能与隐私换一个模型名字再试。"
         case .network: return "云端请求失败：网络或超时。本机计算结果已保留，可稍后重试。"
         case .http(let status): return "DeepSeek 返回错误（HTTP \(status)）。"
         case .invalidResponse: return "云端响应无法解析。"
+        case .unauthorized: return "云端密钥无效或无权访问，请检查密钥设置。"
         }
     }
     static func modelError(status: Int, body: Data, model: String) -> DeepSeekError? {
@@ -423,7 +426,7 @@ public struct DeepSeekClient: ChatTransport {
                         if organizing { throw DeepSeekError.http(http.statusCode) }
                         if let error = DeepSeekError.modelError(status: http.statusCode, body: data, model: model) { throw error }
                         if http.statusCode == 401 || http.statusCode == 403 {
-                            throw YubaiError.invalid("云端密钥无效或无权访问，请检查密钥设置。")
+                            throw DeepSeekError.unauthorized
                         }
                         throw YubaiError.invalid("云端服务返回错误（HTTP \(http.statusCode)）。本机计算结果已保留。")
                     }

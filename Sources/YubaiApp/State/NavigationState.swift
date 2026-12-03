@@ -19,10 +19,19 @@ import YubaiCore
     #endif
 
     // MARK: Sheets
-    var sheet: AppSheet?
+    /// 导入 leaving takes the 拍小票 it hosts (`importReceipt`) with it.
+    var sheet: AppSheet? { didSet { if importReceipt != nil, sheet?.id != AppSheet.imports.id { importReceipt = nil } } }
     var sheetSource: String?
     var settingsSheet: SettingsSheet?
+    /// 加固定收支 / 改固定收支: the self-drawn reveal sheet over the root.
+    var fixedFlowEditor: FixedFlowEditorRequest? { didSet { dropOrphanedCapture() } }
+    /// 拍小票: the camera first, then the self-drawn reveal sheet over the root.
+    var receipt: ReceiptRequest? { didSet { dropOrphanedCapture() } }
+    /// 拍小票 opened from 导入, over 导入's own sheet: registered here so a shortcut sees its changes too.
+    var importReceipt: ReceiptRequest? { didSet { dropOrphanedCapture() } }
     var pendingQuickSheet: AppSheet?
+    /// A shortcut's sheet held back while the 固定收支 or 拍小票 request `owner` asks whether to drop its changes.
+    var captureAwaitingDiscard: PendingCapture?
     var pendingSavingPage = false
     var pendingOpenURL: URL?
     var importedURL: URL?
@@ -75,6 +84,7 @@ import YubaiCore
         #if os(iOS)
         if pagingLocked { pagingLocked = false }
         #endif
+        clearRevealDrafts()
         navigationRevision &+= 1
     }
 }
@@ -100,3 +110,80 @@ struct WarningBar: Equatable, Identifiable {
         message.hasSuffix("。") ? String(message.dropLast()) : message
     }
 }
+
+/// A shortcut waiting on a draft's discard confirm. Each one has its own `id` (its token): the confirm and its
+/// buttons answer this request only, never one an earlier or later shortcut left.
+struct PendingCapture {
+    let id = UUID()
+    /// The request whose sheet asks: the top one with changes.
+    let owner: UUID
+    let sheet: AppSheet
+}
+
+/// The one place that owns the reveal drafts (固定收支, 拍小票 at the root or over 导入) and the shortcut waiting on
+/// them. A draft counts as having changes only while `dirty` and neither saved nor leaving (its 不保存 accepted):
+/// those two are only closing, and a shortcut then opens at once.
+extension NavigationState {
+    /// The draft that was asking went without its 不保存 (the ledger switched, the draft expired, 去设置, 导入 closed,
+    /// a newer shortcut replaced it): the shortcut goes with it and is never opened unasked.
+    fileprivate func dropOrphanedCapture() {
+        guard let owner = captureAwaitingDiscard?.owner,
+              fixedFlowEditor?.id != owner, receipt?.id != owner, importReceipt?.id != owner else { return }
+        captureAwaitingDiscard = nil
+    }
+
+    /// The draft that must ask before a shortcut replaces it: the top one with unsaved changes.
+    func captureOwner() -> UUID? {
+        if let r = importReceipt, r.dirty, !r.saved, !r.leaving { return r.id }
+        if let r = receipt, r.dirty, !r.saved, !r.leaving { return r.id }
+        if let r = fixedFlowEditor, r.dirty, !r.saved, !r.leaving { return r.id }
+        return nil
+    }
+
+    /// Writes the draft `id`'s flags wherever it is registered; a request that is not (any more) is left alone.
+    func updateDraft(_ id: UUID, dirty: Bool? = nil, saved: Bool? = nil, leaving: Bool? = nil) {
+        func apply<R: RevealDraft>(_ request: inout R?) {
+            guard var value = request, value.id == id else { return }
+            if let dirty { value.dirty = dirty }
+            if let saved { value.saved = saved }
+            if let leaving { value.leaving = leaving }
+            if value != request { request = value }
+        }
+        apply(&fixedFlowEditor); apply(&receipt); apply(&importReceipt)
+    }
+
+    /// 不保存 answering shortcut `token`: what it asked to open, taken before the sheet goes. Nil once a newer
+    /// shortcut has replaced it (that one opened, or is asking).
+    func takeCapture(_ token: UUID?) -> AppSheet? {
+        guard let token, let pending = captureAwaitingDiscard, pending.id == token else { return nil }
+        captureAwaitingDiscard = nil
+        return pending.sheet
+    }
+
+    /// 继续改 answering shortcut `token`: that shortcut is dropped; a newer one is not.
+    func dropCapture(_ token: UUID?) {
+        if let token, captureAwaitingDiscard?.id == token { captureAwaitingDiscard = nil }
+    }
+
+    /// After unlocking: a shortcut whose draft is still there with its changes asks again (the lock folded its
+    /// confirm away); one whose draft went under the lock has already been dropped with it.
+    func reissueCaptureAfterUnlock() {
+        guard let pending = captureAwaitingDiscard else { return }
+        captureAwaitingDiscard = captureOwner() == pending.owner ? PendingCapture(owner: pending.owner, sheet: pending.sheet) : nil
+    }
+
+    /// A ledger switch or restore: drafts and the shortcut waiting on them belong to the old ledger.
+    func clearRevealDrafts() {
+        captureAwaitingDiscard = nil
+        fixedFlowEditor = nil; receipt = nil; importReceipt = nil
+    }
+}
+
+/// 固定收支 and 拍小票 requests, as `NavigationState` coordinates them.
+protocol RevealDraft: Equatable, Identifiable where ID == UUID {
+    var dirty: Bool { get set }
+    var saved: Bool { get set }
+    var leaving: Bool { get set }
+}
+extension FixedFlowEditorRequest: RevealDraft {}
+extension ReceiptRequest: RevealDraft {}

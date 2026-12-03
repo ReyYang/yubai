@@ -184,7 +184,7 @@ public struct ImportOrganizer: Sendable {
             case .network: return "整理请求网络中断或超时。"
             case .http(let status): return "DeepSeek 返回错误（HTTP \(status)）。"
             case .invalidResponse: return "整理返回格式无效。"
-            case .modelUnavailable: return error.localizedDescription
+            case .modelUnavailable, .unauthorized: return error.localizedDescription
             }
         }
         if error is URLError { return "整理请求网络中断或超时。" }

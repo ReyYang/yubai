@@ -1,5 +1,6 @@
 import SwiftUI
 import YubaiCore
+import YubaiDesignSystem
 
 /// 旧页面重画 · 第一轮: `-YubaiRedrawFixture {Board}` opens one canvas board with exactly its data.
 /// Dark boards also pass `-YubaiTheme dark`. Nothing reads or writes the person's ledger, nothing goes out.
@@ -9,6 +10,13 @@ enum RedrawFixture: String, CaseIterable {
     case versions = "Versions", versionsConfirm = "Versions-Confirm", versionsRestoring = "Versions-Restoring", versionsAX = "Versions-AX"
     case triage = "Triage", triageSource = "Triage-Source", triageCoffee = "Triage-Coffee", triageNone = "Triage-None"
     case triageLast = "Triage-Last", triageDark = "Triage-Dark"
+    case plan = "Plan", planFilled = "Plan-Filled", planFilledMore = "Plan-Filled-More", planDay = "Plan-Day"
+    case planIncome = "Plan-Income", planIncomeMore = "Plan-Income-More", planEdit = "Plan-Edit", planDiscard = "Plan-Discard"
+    case receipt = "Receipt", receiptPicked = "Receipt-Picked", receiptMerged = "Receipt-Merged", receiptReading = "Receipt-Reading"
+    case receiptFail = "Receipt-Fail", receiptNetFail = "Receipt-NetFail", receiptNoAI = "Receipt-NoAI", receiptDark = "Receipt-Dark"
+    case receiptCamera = "Receipt-Camera"
+    /// Not boards: the home page first, then the sheet opens with its real reveal (recordings, render counts).
+    case planReveal = "Plan-Reveal", receiptReveal = "Receipt-Reveal"
 
     static let current: RedrawFixture? = {
         #if DEBUG
@@ -24,6 +32,9 @@ enum RedrawFixture: String, CaseIterable {
     var isLock: Bool { [.lock, .lockFail, .lockLocked, .lockDark].contains(self) }
     var isVersions: Bool { [.versions, .versionsConfirm, .versionsRestoring, .versionsAX].contains(self) }
     var isTriage: Bool { [.triage, .triageSource, .triageCoffee, .triageNone, .triageLast, .triageDark].contains(self) }
+    var isPlan: Bool { rawValue.hasPrefix("Plan") }
+    var isReceipt: Bool { rawValue.hasPrefix("Receipt") }
+    var revealsLive: Bool { self == .planReveal || self == .receiptReveal }
 
     var lockFeedback: LockFeedback? { self == .lockFail ? .notRecognized : nil }
     /// The boards draw a Face ID phone; -Locked and -Dark after the sensor locked out.
@@ -75,8 +86,9 @@ enum RedrawFixture: String, CaseIterable {
         ledger.updatedAt = now
         // 医疗 has no name rule of its own; the board draws it with the 药箱.
         ledger.categories = Self.categories.map { $0 == "医疗" ? Category($0, "cross.case") : Category($0) }
-            + [Category("其他支出"), Category("工资", income: true)]
+            + [Category("其他支出"), Category("工资", income: true), Category("其他收入", income: true)]
         ledger.preferences.categoryOrder = Self.categories
+        if isPlan { seedPlans(&ledger, bank: bank.id) }
         guard isTriage else { return (ledger, []) }
         var ids: [UUID] = []
         for _ in 0..<29 {
@@ -89,6 +101,122 @@ enum RedrawFixture: String, CaseIterable {
             ids.append(entry.id)
         }
         return (ledger, ids)
+    }
+}
+
+// MARK: 固定收支 (第二轮)
+
+extension RedrawFixture {
+    /// C1-Plan-Edit's 房租: every quarter from 3月15日, paid automatically from 招行储蓄卡.
+    static let editedPlanID = UUID(uuidString: "C1C1C1C1-0000-4000-8000-000000000001")!
+
+    var opensPlanEditor: Bool { isPlan }
+    var editsPlan: Bool { self == .planEdit || self == .planDiscard }
+
+    fileprivate func seedPlans(_ ledger: inout Ledger, bank: UUID) {
+        if editsPlan {
+            var plan = Plan(title: "房租", amount: 420_000, dueDate: Dates.parse("2027-03-15")!, frequency: .quarterly, category: "居住")
+            plan.id = Self.editedPlanID
+            plan.accountID = bank
+            plan.autoPay = true
+            plan.autoPaySince = Dates.parse("2026-11-01")
+            ledger.plans = [plan]
+        }
+        // Arrival confirmation is on: a monthly salary saved here becomes the payday anchor (C1-Plan-Income-More).
+        if self == .planIncomeMore { ledger.paydayConfirmSince = Dates.parse("2026-12-15") }
+    }
+
+    /// What the board shows typed in or picked, over the form as it opens.
+    func adjustPlanForm(_ form: inout FixedFlowForm) {
+        guard isPlan else { return }
+        if !editsPlan { form.monthlyDay = 15 }
+        switch self {
+        case .planFilled, .planFilledMore, .planDay:
+            form.title = "房租"; form.amount = "4200"; form.category = "居住"
+            if self == .planFilledMore { form.autoPay = true }
+        case .planIncome, .planIncomeMore:
+            form.inflow = true; form.title = "工资"; form.amount = "15000"; form.category = "工资"
+            if self == .planIncomeMore { form.intoFixedSavings = true }
+        case .planEdit, .planDiscard:
+            form.amount = "4500"
+        default: break
+        }
+    }
+
+    var planMoreOpen: Bool? {
+        switch self {
+        case .planFilledMore, .planIncomeMore, .planEdit, .planDiscard: true
+        case .plan, .planFilled, .planDay, .planIncome: false
+        default: nil
+        }
+    }
+
+    var planExpansion: FixedFlowExpansion? { self == .planDay ? .day : nil }
+}
+
+// MARK: 拍小票 (第二轮)
+
+struct ReceiptFixtureSeed {
+    struct Line { let draft: ReceiptTextParser.Draft; let category: String }
+    let shop: String
+    let lines: [Line]
+    let selected: Set<Int>
+    let mode: ReceiptEntryMode
+    let shopCategory: String
+    let reading: Bool
+    let failure: ReceiptFailure?
+}
+
+extension RedrawFixture {
+    /// 全家便利店, 11月28日: five rows, all expenses.
+    var receiptSeed: ReceiptFixtureSeed? {
+        guard isReceipt, self != .receiptNoAI, self != .receiptCamera else { return nil }
+        let day = Dates.parse("2026-11-28 12:03:00")!
+        let rows: [(String, Int64, String)] = [("鲜牛奶 950ml", 1_290, "买菜"), ("全麦吐司", 980, "买菜"), ("抽纸 3 包", 1_590, "日用"),
+                                               ("冰美式", 1_800, "咖啡"), ("关东煮", 2_990, "餐饮")]
+        let failure: ReceiptFailure? = switch self {
+        case .receiptFail: .photo("没认出金额")
+        case .receiptNetFail: .request("没连上 AI")
+        default: nil
+        }
+        let read = self != .receiptReading && failure == nil
+        return ReceiptFixtureSeed(shop: "全家便利店",
+                                  lines: read ? rows.map { .init(draft: .init(date: day, amount: $0.1, title: $0.0), category: $0.2) } : [],
+                                  selected: self == .receiptPicked ? [0, 1, 2, 4] : Set(0..<5),
+                                  mode: self == .receiptMerged ? .merged : .separate, shopCategory: "日用",
+                                  reading: self == .receiptReading, failure: failure)
+    }
+
+    /// 还能花 before these rows: the boards show 1,129.50 after 86.50.
+    var receiptAvailableBefore: Int64? { isReceipt ? 121_600 : nil }
+
+    /// The drawn paper the reading and failing boards show, as the photo.
+    @MainActor var receiptPhoto: Data? {
+        guard [.receiptReading, .receiptFail, .receiptNetFail].contains(self) else { return nil }
+        #if os(iOS)
+        let renderer = ImageRenderer(content: ReceiptFixturePaper())
+        renderer.scale = 3
+        return renderer.uiImage?.pngData()
+        #else
+        return nil
+        #endif
+    }
+}
+
+/// canvas C1-Receipt-Reading's paper: eight grey lines on a 250 × 304 slip.
+private struct ReceiptFixturePaper: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: RedrawSpec.receiptFixtureLineGap) {
+            ForEach(RedrawSpec.receiptFixtureLines.indices, id: \.self) { index in
+                Capsule().fill(DS.Color.separator)
+                    .frame(width: RedrawSpec.receiptFixtureWide * RedrawSpec.receiptFixtureLines[index],
+                           height: RedrawSpec.receiptFixtureLine)
+            }
+            Spacer(minLength: .zero)
+        }
+        .padding(.top, RedrawSpec.receiptFixtureLineGap).padding(.horizontal, RedrawSpec.receiptFixtureInset)
+        .frame(width: RedrawSpec.receiptFixtureWide, height: RedrawSpec.receiptFixtureTall, alignment: .topLeading)
+        .background(DS.Color.raised)
     }
 }
 

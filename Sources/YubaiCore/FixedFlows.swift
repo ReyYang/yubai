@@ -178,8 +178,15 @@ extension FixedFlows {
             return $0.occurrence.id < $1.occurrence.id
         }.prefix(3).map(\.occurrence))
     }
+    /// The plan `autoSettle` never records: with arrival confirmation on, the payday anchor waits for its 到账
+    /// confirmation, whatever its frequency (a calendar-month ledger can anchor on a fortnightly income).
+    /// The fixed-flow editor locks 到日子自动记一笔 by this same rule.
+    public static func confirmedPaydayAnchorID(in ledger: Ledger, now: Date) -> UUID? {
+        ledger.paydayConfirmSince != nil ? Finance.anchorPlan(in: ledger, now: now)?.id : nil
+    }
+
     public static func autoSettle(in ledger: Ledger, now: Date = Dates.now) -> ChangeSet? {
-        let anchor = ledger.paydayConfirmSince != nil ? Finance.anchorPlan(in: ledger, now: now)?.id : nil
+        let anchor = confirmedPaydayAnchorID(in: ledger, now: now)
         let plans = Dictionary(uniqueKeysWithValues: ledger.plans.filter { $0.autoPay && $0.accountID != nil && $0.id != anchor }.map { ($0.id, $0) })
         let today = Dates.day(now)
         let scheduled = Set(ledger.entries.compactMap { entry -> FixedFlowPaymentKey? in

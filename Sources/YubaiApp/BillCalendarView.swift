@@ -33,7 +33,7 @@ struct BillCalendarRow: View {
     var body: some View {
         Group {
             if let plan {
-                Button { store.navigation.sheet = .editPlan(plan.id) } label: { summary }
+                Button { store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: plan.id) } label: { summary }
                     .buttonStyle(PressButtonStyle()).accessibilityIdentifier("editFixedFlow_" + plan.id.uuidString)
             } else { summary }
         }.opacity(row.state == .paid ? 0.45 : 1).accessibilityElement(children: .contain)

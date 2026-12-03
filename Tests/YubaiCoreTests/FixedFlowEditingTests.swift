@@ -387,4 +387,71 @@ extension FixedFlowEditingTests {
         XCTAssertFalse(l.plans[0].intoFixedSavings)
         XCTAssertTrue(try XCTUnwrap(l.entries.last).intoFixedSavings)
     }
+
+    // MARK: Saving against the editor's opening snapshot
+
+    /// Three installments from October: the first is paid (or skipped), so the editor opens on a later one than
+    /// the plan's own start.
+    private func instalments(skipFirst: Bool = false) -> Ledger {
+        var ledger = fixture()
+        ledger.plans[0].dueDate = day("2026-10-01"); ledger.plans[0].installments = 3
+        if skipFirst { ledger.plans[0].skippedOccurrences = [day("2026-10-01")] } else { pay("2026-10-01", in: &ledger) }
+        return ledger
+    }
+    private func plan(_ change: ChangeSet) throws -> Plan {
+        guard case .updatePlan(let plan) = try XCTUnwrap(change.items.first) else { throw XCTSkip("需要 updatePlan") }
+        return plan
+    }
+
+    func testRenameAfterSyncSettledAnInstalmentKeepsTheSchedule() throws {
+        var ledger = instalments()
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now))
+        XCTAssertEqual(opening.date, day("2026-11-01"))
+        pay("2026-11-01", in: &ledger)                      // sync settles it while the editor is open
+        let before = ledger.plans[0]
+        var edited = opening; edited.title = "新房租"
+        let saved = try plan(FixedFlows.update(planID: before.id, edited: edited, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(saved.title, "新房租")
+        XCTAssertEqual(saved.dueDate, before.dueDate); XCTAssertEqual(saved.installments, 3)
+        XCTAssertEqual(saved.previousOccurrences, before.previousOccurrences)
+        XCTAssertEqual(saved.skippedOccurrences, before.skippedOccurrences)
+        XCTAssertEqual(saved.schedule(through: day("2027-12-31")).map(\.date), before.schedule(through: day("2027-12-31")).map(\.date))
+    }
+
+    func testRenameKeepsASkippedFirstInstalment() throws {
+        var ledger = instalments(skipFirst: true)
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now))
+        XCTAssertEqual(opening.date, day("2026-11-01"))
+        pay("2026-11-01", in: &ledger)                      // sync settles the second one while the editor is open
+        let before = ledger.plans[0]
+        var edited = opening; edited.title = "新房租"
+        var after = ledger
+        try FixedFlows.update(planID: before.id, edited: edited, opening: opening, in: ledger, now: now).apply(to: &after)
+        let saved = after.plans[0]
+        XCTAssertEqual(saved.skippedOccurrences, [day("2026-10-01")])
+        XCTAssertEqual(saved.dueDate, before.dueDate); XCTAssertEqual(saved.installments, 3)
+        XCTAssertEqual(saved.schedule(through: day("2027-12-31")).map(\.date), before.schedule(through: day("2027-12-31")).map(\.date),
+                       "no extra installment appears")
+    }
+
+    func testFieldsSyncChangedAreNotWrittenBack() throws {
+        var ledger = fixture()
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now))
+        ledger.plans[0].category = "其他支出"                 // changed elsewhere while the editor was open
+        var edited = opening; edited.title = "新房租"
+        let saved = try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: edited, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(saved.category, "其他支出")
+    }
+
+    func testEditingTheScheduleStillApplies() throws {
+        let ledger = instalments()
+        var opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now)); opening.monthlyDay = 1
+        var day15 = opening; day15.monthlyDay = 15
+        XCTAssertEqual(try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: day15, opening: opening, in: ledger, now: now)).monthlyDay, 15)
+        var yearly = opening; yearly.frequency = .yearly; yearly.date = day("2027-03-10")
+        let moved = try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: yearly, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(moved.frequency, .yearly); XCTAssertEqual(moved.dueDate, day("2027-03-10"))
+        var fewer = opening; fewer.installments = 2
+        XCTAssertEqual(try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: fewer, opening: opening, in: ledger, now: now)).installments, 2)
+    }
 }

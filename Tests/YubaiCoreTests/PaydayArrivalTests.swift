@@ -155,4 +155,19 @@ final class PaydayArrivalTests: XCTestCase {
         XCTAssertEqual(info.start, d("2026-11-01")); XCTAssertEqual(info.end, d("2026-11-30"))
         XCTAssertNil(Payday.due(in: value, now: d("2026-11-15")))
     }
+
+    /// A calendar-month ledger anchors on its only income whatever the frequency: a fortnightly salary there is still
+    /// confirmed by hand, so auto-settle never records it, and the editor's lock uses this same rule.
+    func testFortnightlyAnchorOnCalendarMonthLedgerIsNeverAutoSettled() {
+        var value = ledger()
+        value.cycleAnchor = .calendarMonth
+        value.plans[0].frequency = .fortnightly
+        value.plans[0].autoPay = true
+        let now = d("2026-11-20 09:00")
+        XCTAssertEqual(FixedFlows.confirmedPaydayAnchorID(in: value, now: now), value.plans[0].id)
+        let settled = FixedFlows.autoSettle(in: value, now: now)?.items ?? []
+        XCTAssertFalse(settled.contains { if case .addEntry(let draft) = $0 { draft.planID == value.plans[0].id } else { false } })
+        value.paydayConfirmSince = nil
+        XCTAssertNil(FixedFlows.confirmedPaydayAnchorID(in: value, now: now))
+    }
 }

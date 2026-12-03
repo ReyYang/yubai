@@ -52,11 +52,23 @@ extension AppStore {
         selection.end()
         if ledger.loadingLedger || ledger.locked { navigation.pendingQuickSheet = next }
         else {
+            // 固定收支 / 拍小票 sit above every other sheet: one with changes asks before it goes (its 不保存 opens
+            // `next`), one without closes first, so the new sheet never opens underneath or replaces a draft unasked.
+            if let owner = navigation.captureOwner() {
+                navigation.captureAwaitingDiscard = PendingCapture(owner: owner, sheet: next)
+                return
+            }
+            navigation.captureAwaitingDiscard = nil
+            navigation.fixedFlowEditor = nil; navigation.receipt = nil; navigation.importReceipt = nil
+            // Whatever opens next opens on the root: 导入 (or any other presented sheet) goes first, not left in front.
+            navigation.sheet = nil
             if ledger.accounts.isEmpty || !ledger.preferences.onboardingComplete { _ = update("开始记账", recordUndo: false, entryMotion: false, showToast: false) { FirstUse.prepareForEntry(&$0, now: Dates.now) } }
             switch next {
             case .addEntry: openEntrySheet()
             case .prefilledEntry(let prefill): openEntrySheet(prefill)
             case .ask(let text): openAsk(text, send: !text.isEmpty)
+            case .screenshotCapture(let data): navigation.sheet = nil; navigation.receipt = ReceiptRequest(imageData: data)
+            case .screenshotReview(let data): navigation.sheet = nil; navigation.receipt = ReceiptRequest(imageData: data)
             case .editEntry(let id):
                 if let entry = ledger.current.entries.first(where: { $0.id == id && $0.deletedAt == nil }) { openBillEditor(entry) }
                 else { navigation.error = "找不到账单。" }
@@ -94,13 +106,6 @@ extension AppStore {
 
 #if os(iOS)
 #endif
-
-struct ScreenshotCaptureView: View {
-    var imageData: Data?
-    var body: some View {
-        ReceiptCapturePage(imageData: imageData)
-    }
-}
 
 extension QuickEntryPrefill {
     init(entry: Entry) {

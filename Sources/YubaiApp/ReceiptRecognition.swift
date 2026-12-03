@@ -8,6 +8,14 @@ struct RecognizedReceipt: Sendable {
     let assignments: [CategoryAssignment?]
 }
 
+/// Why the read rows cannot be trusted: both are about the photo, so 重拍 fixes them.
+enum ReceiptReadError: Error, Equatable {
+    /// Nothing that reads as an amount.
+    case noAmounts
+    /// An amount or date the photo does not show.
+    case mismatch
+}
+
 enum ReceiptRecognition {
     static func read(_ receipt: ReceiptCandidate, transport: any ChatTransport, redactor: Redactor, categories: [YubaiCore.Category], now: Date) async throws -> RecognizedReceipt {
         let system = """
@@ -37,22 +45,22 @@ enum ReceiptRecognition {
         let reply = try await transport.send(request)
         try Task.checkCancellation()
         guard reply.role == .assistant, reply.toolCalls?.isEmpty ?? true,
-              let content = reply.content else { throw YubaiError.invalid("没认出金额") }
+              let content = reply.content else { throw ReceiptReadError.noAmounts }
         let result = try JSONValue.parseModelResponse(content)
         let shop = (result["shop"]?.stringValue ?? receipt.title).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !shop.isEmpty, shop.count <= 4000, let rows = result["rows"]?.arrayValue, !rows.isEmpty, rows.count <= 1000 else {
-            throw YubaiError.invalid("没认出金额")
+            throw ReceiptReadError.noAmounts
         }
         var localAmounts = Dictionary(grouping: ReceiptTextParser.drafts(lines: receipt.text.components(separatedBy: .newlines), now: now), by: \.amount).mapValues(\.count)
         let lines = try rows.map { row -> ReceiptTextParser.Draft in
             let title = (row["title"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty, title.count <= 4000, let text = row["amount"]?.stringValue,
                   let amount = try? Money.parse(text), (1...Money.limit).contains(amount), localAmounts[amount, default: 0] > 0 else {
-                throw YubaiError.invalid("请核对金额和日期。")
+                throw ReceiptReadError.mismatch
             }
             localAmounts[amount, default: 0] -= 1
             let rawDate = row["date"]?.stringValue ?? ""
-            guard let date = rawDate.isEmpty ? Dates.day(now) : Dates.parse(rawDate) else { throw YubaiError.invalid("请核对金额和日期。") }
+            guard let date = rawDate.isEmpty ? Dates.day(now) : Dates.parse(rawDate) else { throw ReceiptReadError.mismatch }
             return ReceiptTextParser.Draft(date: date, amount: amount, title: title, nature: row["income"] == .bool(true) ? .income : .expense)
         }
         let assignments = rows.map { row -> CategoryAssignment? in

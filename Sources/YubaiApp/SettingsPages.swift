@@ -65,7 +65,7 @@ struct RecurringView: View {
         }
         let detail = [(plan.inflow ? "+" : "") + OverviewDisplay.money(plan.amount),
                       schedule, plan.accountID.map { store.ledger.accountName($0) }].compactMap { $0 }.joined(separator: " · ")
-        return Button { store.navigation.sheet = .editPlan(plan.id) } label: {
+        return Button { store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: plan.id) } label: {
             HStack(spacing: DS.Space.s12) {
                 DSBrandTile(name: plan.title, slug: plan.iconSlug, size: SettingsSpec.rowTile)
                 VStack(alignment: .leading, spacing: .zero) {

@@ -12,7 +12,7 @@
 
 ## 不放什么
 
-- 不 import 功能代码，不依赖 `AppStore`、`Destination`、`UITestSupport` 或任何页面。要读这些的组件留在 `Sources/YubaiApp`，按功能命名（例如 `Page.swift`、`SurfacePresentations.swift`、`MoneyInputRow.swift`）。
+- 不 import 功能代码，不依赖 `AppStore`、`Destination`、`UITestSupport` 或任何页面。要读这些的组件留在 `Sources/YubaiApp`，按功能命名（例如 `Page.swift`、`SurfacePresentations.swift`）。
 - 不放页面、fixture、业务规则。
 
 ## 规则

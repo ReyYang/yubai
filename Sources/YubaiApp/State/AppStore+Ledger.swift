@@ -41,19 +41,23 @@ extension AppStore {
         guard next != ledger.current else { return }
         _ = update("攒钱", recordUndo: false, entryMotion: false, showToast: false) { Savings.closeCycles(&$0) }
     }
+    /// What every write does after its own change: savings kept in step, and new entries linked to the wishlist
+    /// and the fixed flows they pay. A preview of a write (拍小票's 记完还能花) runs this too, so it shows what saving will.
+    nonisolated static func followUp(_ next: inout Ledger, after before: Ledger, now: Date) {
+        ButlerSavings.synchronize(&next, now: now)
+        guard next.entries.count > before.entries.count else { return }
+        let oldIDs = Set(before.entries.map(\.id))
+        let addedIDs = Set(next.entries.lazy.filter { !oldIDs.contains($0.id) }.map(\.id))
+        if next.wishlist.contains(where: { $0.status == .thinking }) { Wishlist.autoLink(&next, addedEntryIDs: addedIDs, now: now) }
+        FixedFlows.autoLink(&next, addedEntryIDs: addedIDs, now: now)
+    }
     @discardableResult func update(_ reason: String, preservingUpdatedAt: Bool = false, preservingRecovery: Bool = true, undoSnapshot: Ledger? = nil, recordUndo: Bool = true, reportError: Bool = true, entryMotion: Bool = true, allowLockedCapture: Bool = false, showToast: Bool = true, recoveryReason: String? = nil, _ change: (inout Ledger) throws -> Void) -> Bool {
         guard canEditLedger(allowLockedCapture: allowLockedCapture) else { return false }
         guard ledger.loadFailure == nil else { navigation.error = "请先恢复账本，原文件将保持不变。"; return false }
         let before = ledger.current; var next = before
         do {
             try change(&next)
-            ButlerSavings.synchronize(&next, now: Dates.now)
-            if next.entries.count > before.entries.count {
-                let oldIDs = Set(before.entries.map(\.id))
-                let addedIDs = Set(next.entries.lazy.filter { !oldIDs.contains($0.id) }.map(\.id))
-                if next.wishlist.contains(where: { $0.status == .thinking }) { Wishlist.autoLink(&next, addedEntryIDs: addedIDs, now: Dates.now) }
-                FixedFlows.autoLink(&next, addedEntryIDs: addedIDs, now: Dates.now)
-            }
+            AppStore.followUp(&next, after: before, now: Dates.now)
             if !preservingUpdatedAt { next.updatedAt = Date() }
             next = try persist(next, reason: recoveryReason ?? reason, preservingRecovery: preservingRecovery)
             let motion = MotionEntryChange(previous: before.entries.map(\.id), previousActive: before.activeEntries.map(\.id), currentActive: next.activeEntries.map(\.id))
