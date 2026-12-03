@@ -144,7 +144,6 @@ extension View {
 struct SettingsSheetFrame<Content: View>: View {
     let title: String
     var identifier = "settingsSheet"
-    var after: SettingsSheet? = nil
     var action: SheetHeaderAction? = nil
     @ViewBuilder var content: (_ close: @escaping () -> Void) -> Content
     @Environment(AppStore.self) private var store
@@ -165,7 +164,7 @@ struct SettingsSheetFrame<Content: View>: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func finish() { store.navigation.settingsSheet = after }
+    private func finish() { store.navigation.settingsSheet = nil }
 }
 
 /// Fields above, a primary button 14 above the 280 pt digits tray.
