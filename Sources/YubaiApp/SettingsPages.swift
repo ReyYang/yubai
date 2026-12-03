@@ -42,12 +42,13 @@ struct RecurringView: View {
                         .padding(.horizontal, SettingsSpec.cardInset)
                         .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
                         .padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.cardTop)
+                        // 加上 / a save that moves a plan: rows slide to their due order (smooth); with reduced motion
+                        // they only fade. Scoped to the list: the total and the calendar change without motion.
+                        .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: subscriptions.map(\.plan.id))
                         .transition(appear)
                     }
                 }
                 .padding(.bottom, DS.Space.s28)
-                // 加上 / a save that moves a plan: rows slide to their due order (smooth); with reduced motion they only fade.
-                .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: subscriptions.map(\.plan.id))
             }.scrollIndicators(.hidden).accessibilityIdentifier("recurringScroll")
         }
         .background(DS.Color.bg.ignoresSafeArea())
@@ -57,7 +58,7 @@ struct RecurringView: View {
         #endif
     }
 
-    /// A new row, the list card and a calendar mark fade in, also with reduced motion.
+    /// A new row and the list card fade in, also with reduced motion.
     private var appear: AnyTransition {
         .opacity.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity))
     }
@@ -136,6 +137,9 @@ struct SubscriptionCalendar: View {
                     cell(day, marks: marks[day] ?? [], inCycle: date >= Dates.day(cycle.start) && date <= Dates.day(cycle.end))
                 }
             }
+            // A plan added or stopped: its marks fade in or out. Stepping months keeps the same plans, so only the
+            // whole grid's crossfade runs then.
+            .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity), value: Set(marks.values.joined().map(\.id)))
             .id(month)
             .transition(.opacity)
         }
@@ -170,7 +174,7 @@ struct SubscriptionCalendar: View {
                         Text("+\(marks.count - 2)").dsText(SettingsSpec.more).foregroundStyle(DS.Color.ink3).padding(.leading, SettingsSpec.markOverlap)
                     }
                 }
-                .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)))
+                .transition(.opacity)
             }
         }
         .padding(.top, SettingsSpec.markTop)

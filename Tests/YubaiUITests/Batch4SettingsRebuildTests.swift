@@ -74,11 +74,25 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         XCTAssertTrue(element("planIcon_spotify").isSelected, "the pick is preselected")
         tap("planIconDone")
         XCTAssertTrue(waitForDisappearance(element("planIconSheet")))
+        // A new plan repeats: 其他 offers no 一次 (the page lists only repeating plans).
+        // The editor's own identifier covers its chips', so they are found by label.
+        let other = app.buttons["其他"]
+        tapControl(other, in: app)
+        XCTAssertTrue(app.buttons["每周"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["一次"].exists)
+        tapControl(other, in: app)
         let add = app.buttons["加上"]
         tapControl(add, in: app)
         XCTAssertTrue(waitForDisappearance(add))
-        XCTAssertTrue(element("subscription_Netflix 家庭").waitForExistence(timeout: 5))
-        XCTAssertTrue(element("subscription_Netflix 家庭").waitForExistence(timeout: 5))
+        let row = element("subscription_Netflix 家庭")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        // Reopened, the plan keeps the picked icon.
+        tapControl(row, in: app)
+        XCTAssertTrue(element("fixedFlowEditor").waitForExistence(timeout: 5))
+        label("fixedFlowIcon", contains: "Spotify")
+        tap("fixedFlowIcon")
+        XCTAssertTrue(element("planIcon_spotify").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("planIcon_spotify").isSelected, "the saved icon is selected")
     }
 
     func testCycleSheetPreviewsAndSavesWeekendShift() {
