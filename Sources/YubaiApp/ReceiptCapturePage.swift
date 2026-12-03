@@ -15,6 +15,8 @@ struct ReceiptRequest: Equatable, Identifiable {
     var saved = false
     /// The page holds changes a replacement would lose (`AppStore.requestCaptureSheet` asks first).
     var dirty = false
+    /// 不保存 was accepted: only the close spring is left, so like `saved` it holds nothing a shortcut would lose.
+    var leaving = false
 }
 
 private struct ReceiptLine: Identifiable {
@@ -134,6 +136,8 @@ struct ReceiptCapturePage: View {
     @State private var categoryPicker: EntrySheetViewModel?
     @State private var pickingAccount = false
     @State private var confirmingDiscard = false
+    /// The shortcut the confirm is answering (nil: the person's own close or 去设置). Its buttons act on this one only.
+    @State private var askingFor: UUID?
     @State private var confirmingRetake = false
     /// 去设置 asked to discard first: once discarded, the settings open.
     @State private var settingsAfterDiscard = false
@@ -143,8 +147,9 @@ struct ReceiptCapturePage: View {
     @State private var readInterrupted = false
     /// Bumped when a prepared draft's time arrives: what saving counts changes then, so the preview is worked out again.
     @State private var previewClock = 0
-    /// The account the page opened on: picking another one is a change too.
-    private let initialAccountID: UUID?
+    /// The account the page opened on: picking another one is a change too. Kept in state, so a rebuild after the
+    /// default account changed does not make an account-only edit look clean.
+    @State private var initialAccountID: UUID?
     private let fixture = RedrawFixture.current
 
     init(store: AppStore, requestID: UUID, photo: Data?, retake: @escaping () -> Void, close: @escaping () -> Void) {
@@ -156,7 +161,7 @@ struct ReceiptCapturePage: View {
         _motion = State(initialValue: EntrySheetMotion(settled: RedrawFixture.current.map { !$0.revealsLive } ?? false, reveals: true))
         let account = ManualBookkeeping.defaultAccount(in: store.ledger.current)?.id
         _accountID = State(initialValue: account)
-        initialAccountID = account
+        _initialAccountID = State(initialValue: account)
         if let seed = RedrawFixture.current?.receiptSeed {
             _shop = State(initialValue: seed.shop)
             _lines = State(initialValue: seed.lines.enumerated().map {
@@ -181,14 +186,6 @@ struct ReceiptCapturePage: View {
     }
 
     private var unavailable: String? { ReceiptCapturePage.unavailableReason(store) }
-    /// Writes this page's own request, wherever it is registered.
-    private func updateRequest(_ change: (inout ReceiptRequest) -> Void) {
-        if store.navigation.receipt?.id == requestID, var request = store.navigation.receipt {
-            change(&request); if request != store.navigation.receipt { store.navigation.receipt = request }
-        } else if store.navigation.importReceipt?.id == requestID, var request = store.navigation.importReceipt {
-            change(&request); if request != store.navigation.importReceipt { store.navigation.importReceipt = request }
-        }
-    }
     private var accounts: [Account] { store.ledger.current.visibleAccounts.filter { !$0.archived } }
     private var account: Account? { accounts.first { $0.id == accountID } }
     private var checked: [ReceiptLine] { lines.filter { selected.contains($0.id) } }
@@ -249,7 +246,7 @@ struct ReceiptCapturePage: View {
             }
             if confirmingDiscard {
                 RevealDiscardSheet(title: "不保存改动？", consequence: nil,
-                                   keep: { confirmingDiscard = false; settingsAfterDiscard = false; store.navigation.dropCapture(for: requestID) },
+                                   keep: { confirmingDiscard = false; settingsAfterDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil },
                                    leave: leaveDraft)
             }
             if confirmingRetake {
@@ -267,8 +264,11 @@ struct ReceiptCapturePage: View {
         .task(id: motion.opened ? selectionKey : "") {
             guard motion.opened, let due = await prepare() else { return }
             // A draft dated a little ahead counts once its time comes: work the preview out again then.
-            try? await Task.sleep(for: .seconds(max(1, due.timeIntervalSince(Dates.now))))
-            if !Task.isCancelled { previewClock &+= 1 }
+            // Not on a scripted clock or a fixture's still frame: there time does not move, so nothing would change.
+            guard fixture == nil, !Dates.clockIsScripted else { return }
+            let before = Dates.now
+            try? await Task.sleep(for: .seconds(max(1, due.timeIntervalSince(before))))
+            if !Task.isCancelled, Dates.now > before { previewClock &+= 1 }
         }
         .onChange(of: canMerge) { _, can in if !can && mode == .merged { mode = .separate } }
         // A category picked for expenses does not carry over to merging income.
@@ -277,10 +277,11 @@ struct ReceiptCapturePage: View {
         .onChange(of: unavailable) { _, reason in if reason != nil { request?.cancel(); reading = false; if lines.isEmpty { prepared = [] } } }
         .onChange(of: store.ledger.current.id) { _, _ in request?.cancel(); close() }
         .onChange(of: store.ledger.locked) { _, locked in lockChanged(locked) }
-        .onChange(of: dirty, initial: true) { _, dirty in updateRequest { $0.dirty = dirty } }
+        .onChange(of: dirty, initial: true) { _, dirty in store.navigation.updateDraft(requestID, dirty: dirty) }
         // A shortcut waits to open something else and this draft is the one to ask (`AppStore.requestCaptureSheet`).
         .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
-            if store.navigation.captureAwaitingDiscard?.owner == requestID { confirmingDiscard = true }
+            guard let pending = store.navigation.captureAwaitingDiscard, pending.owner == requestID else { return }
+            askingFor = pending.id; confirmingDiscard = true
         }
         .onDisappear { request?.cancel() }
     }
@@ -604,13 +605,16 @@ struct ReceiptCapturePage: View {
 
     private func leaveDraft() {
         confirmingDiscard = false
+        // Leaving from now on: a shortcut arriving during the close spring opens at once.
+        store.navigation.updateDraft(requestID, leaving: true)
         if settingsAfterDiscard {
             // 去设置 wins: a shortcut that was also waiting goes.
-            settingsAfterDiscard = false; store.navigation.dropCapture(for: requestID); openSettings(); return
+            settingsAfterDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil; openSettings(); return
         }
-        // Taken now: closing drops a shortcut whose draft is gone.
-        let next = store.navigation.takeCapture(for: requestID)
+        let token = askingFor
         motion.close(reduced: reduced) {
+            // Taken before closing (closing drops it); nil if a newer shortcut took over meanwhile.
+            let next = store.navigation.takeCapture(token)
             close()
             if let next { store.requestCaptureSheet(next) }
         }
@@ -633,7 +637,7 @@ struct ReceiptCapturePage: View {
     private func lockChanged(_ locked: Bool) {
         if locked {
             categoryPicker = nil; pickingAccount = false
-            confirmingDiscard = false; confirmingRetake = false; settingsAfterDiscard = false
+            confirmingDiscard = false; confirmingRetake = false; settingsAfterDiscard = false; askingFor = nil
             if reading { request?.cancel(); reading = false; readInterrupted = true }
         } else if readInterrupted {
             readInterrupted = false
@@ -763,8 +767,12 @@ struct ReceiptCapturePage: View {
                 }.value) ?? nil
             }
             guard !Task.isCancelled, preparationID == runID, revision == store.ledger.ledgerRevision, key == selectionKey else { return nil }
+            // A draft's time passed while this was worked out: the result counted it as ahead, so it is thrown away
+            // and worked out again at once.
+            let later = Dates.now
+            if drafts.contains(where: { $0.date > now && $0.date <= later }) { previewClock &+= 1; return nil }
             prepared = drafts; availableAfter = after; preparedKey = key
-            return drafts.map(\.date).filter { $0 > now }.min()
+            return drafts.map(\.date).filter { $0 > later }.min()
         } catch {
             if !Task.isCancelled, preparationID == runID { prepared = []; availableAfter = nil }
             return nil
@@ -786,7 +794,7 @@ struct ReceiptCapturePage: View {
         }) {
             saved = true
             store.setEntrySaveToast("已记下 \(drafts.count) 笔")
-            updateRequest { $0.saved = true }
+            store.navigation.updateDraft(requestID, saved: true)
             motion.close(reduced: reduced, sealed: true, onClose: close)
         }
     }

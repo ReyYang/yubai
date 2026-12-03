@@ -150,11 +150,12 @@ struct ImportView: View {
             if let request = store.navigation.importReceipt {
                 ReceiptCaptureFlow(store: store, request: request, close: {
                     if store.navigation.importReceipt?.id == request.id { store.navigation.importReceipt = nil }
-                    prepareQueue()
                 })
                 .id(request.id)
             }
         }
+        // However the receipt went (its own close, a shortcut, the ledger switching), the queue goes on.
+        .onChange(of: store.navigation.importReceipt?.id) { old, new in if old != nil, new == nil { prepareQueue() } }
         .sheet(isPresented: $showCategories) { NavigationStack { categoryCorrespondence }.environment(store).yubaiSheetBackground() }
         .sheet(isPresented: $showScreenshot) { NavigationStack { screenshotOriginal }.environment(store).yubaiSheetBackground() }
         .sheet(item: $editingScreenshotRow) { row in
@@ -581,6 +582,8 @@ struct ImportView: View {
                         guard store.ledger.preferences.isAIEnabled(for: .receiptRecognition), IntelligenceRuntime.isConfigured else { throw YubaiError.invalid("云端智能没开") }
                         queue.removeAll { $0.id == id }
                         processed += 1
+                        // Only over 导入 still open and unlocked: never a receipt for a sheet that has gone.
+                        guard store.navigation.sheet?.id == AppSheet.imports.id, !store.ledger.locked else { return }
                         store.navigation.importReceipt = ReceiptRequest(imageData: original)
                         return
                     }

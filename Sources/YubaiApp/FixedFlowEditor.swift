@@ -10,6 +10,8 @@ struct FixedFlowEditorRequest: Equatable, Identifiable {
     var saved = false
     /// The editor holds changes a replacement would lose (`AppStore.requestCaptureSheet` asks first).
     var dirty = false
+    /// 不保存 was accepted: only the close spring is left, so like `saved` it holds nothing a shortcut would lose.
+    var leaving = false
 }
 
 /// What 加固定收支 / 改固定收支 holds while open. An edit is unsaved while it differs from where it started.
@@ -149,6 +151,8 @@ struct FixedFlowEditor: View {
     @State private var pickingAccount = false
     @State private var categoryPicker: EntrySheetViewModel?
     @State private var confirmingDiscard = false
+    /// The shortcut the confirm is answering (nil: the person's own close). Its buttons act on this one only.
+    @State private var askingFor: UUID?
     /// 到日子自动记一笔 is off and cannot be turned on for the payday anchor (see `FixedFlowForm.anchorLocked`).
     /// Worked out when what it depends on changes, not on every keystroke or reveal frame; again at save.
     @State private var autoPayLocked: Bool
@@ -205,12 +209,18 @@ struct FixedFlowEditor: View {
             }
             if confirmingDiscard {
                 RevealDiscardSheet(title: "不保存改动？", consequence: consequence,
-                                   keep: { confirmingDiscard = false; store.navigation.dropCapture(for: requestID) },
+                                   keep: { confirmingDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil },
                                    leave: {
                                        confirmingDiscard = false
-                                       // Taken now: closing drops a shortcut whose draft is gone.
-                                       let next = store.navigation.takeCapture(for: requestID)
-                                       motion.close(reduced: reduced) { close(); if let next { store.requestCaptureSheet(next) } }
+                                       // Leaving from now on: a shortcut arriving during the close spring opens at once.
+                                       store.navigation.updateDraft(requestID, leaving: true)
+                                       let token = askingFor
+                                       motion.close(reduced: reduced) {
+                                           // Taken before closing (closing drops it); nil if a newer shortcut took over.
+                                           let next = store.navigation.takeCapture(token)
+                                           close()
+                                           if let next { store.requestCaptureSheet(next) }
+                                       }
                                    })
             }
         }
@@ -222,13 +232,12 @@ struct FixedFlowEditor: View {
         }
         .onChange(of: form.anchorInputs) { _, _ in refreshAnchorLock() }
         .onChange(of: dirty, initial: true) { _, dirty in
-            if store.navigation.fixedFlowEditor?.id == requestID, store.navigation.fixedFlowEditor?.dirty != dirty {
-                store.navigation.fixedFlowEditor?.dirty = dirty
-            }
+            store.navigation.updateDraft(requestID, dirty: dirty)
         }
         // A shortcut waits to open something else and this draft is the one to ask (`AppStore.requestCaptureSheet`).
         .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
-            if store.navigation.captureAwaitingDiscard?.owner == requestID { focus = nil; confirmingDiscard = true }
+            guard let pending = store.navigation.captureAwaitingDiscard, pending.owner == requestID else { return }
+            focus = nil; askingFor = pending.id; confirmingDiscard = true
         }
         .onChange(of: store.ledger.ledgerRevision) { _, _ in refreshAnchorLock() }
         .onChange(of: store.ledger.timeRevision) { _, _ in refreshAnchorLock() }
@@ -243,7 +252,7 @@ struct FixedFlowEditor: View {
         .onChange(of: form.frequency) { _, frequency in if frequency == .once { form.installments = nil } }
         // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it, and panels on top fold
         // away as 拍小票's do (a shortcut the confirm held waits for the unlock: `AppStore.parkCaptureForUnlock`).
-        .onChange(of: store.ledger.locked) { _, locked in if locked { focus = nil; categoryPicker = nil; confirmingDiscard = false } }
+        .onChange(of: store.ledger.locked) { _, locked in if locked { focus = nil; categoryPicker = nil; confirmingDiscard = false; askingFor = nil } }
     }
 
     /// The consequence line: only an amount that changed has somewhere to go back to.
@@ -629,7 +638,7 @@ struct FixedFlowEditor: View {
         }) {
             saved = true
             focus = nil
-            store.navigation.fixedFlowEditor?.saved = true
+            store.navigation.updateDraft(requestID, saved: true)
             motion.close(reduced: reduced, sealed: true, onClose: close)
         }
     }

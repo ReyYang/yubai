@@ -60,6 +60,8 @@ extension AppStore {
             }
             navigation.captureAwaitingDiscard = nil
             navigation.fixedFlowEditor = nil; navigation.receipt = nil; navigation.importReceipt = nil
+            // Whatever opens next opens on the root: 导入 (or any other presented sheet) goes first, not left in front.
+            navigation.sheet = nil
             if ledger.accounts.isEmpty || !ledger.preferences.onboardingComplete { _ = update("开始记账", recordUndo: false, entryMotion: false, showToast: false) { FirstUse.prepareForEntry(&$0, now: Dates.now) } }
             switch next {
             case .addEntry: openEntrySheet()
@@ -73,13 +75,6 @@ extension AppStore {
             default: navigation.sheetSource = nil; navigation.sheet = next
             }
         }
-    }
-    /// The lock is coming down over a draft that was asking: the shortcut waits for the unlock with the rest,
-    /// and asks again then, instead of being lost with the confirm the lock folds away.
-    func parkCaptureForUnlock() {
-        guard let pending = navigation.captureAwaitingDiscard else { return }
-        navigation.captureAwaitingDiscard = nil
-        if navigation.pendingQuickSheet == nil { navigation.pendingQuickSheet = pending.sheet }
     }
     func handleCaptureURL(_ url: URL) {
         if ledger.loadingLedger { navigation.pendingOpenURL = url; return }
