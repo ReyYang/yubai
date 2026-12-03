@@ -92,7 +92,7 @@ Ledger.categoryMemory保存规范化标题到用户确认分类的对照；Categ
 
 refresh压缩dismissedAt早于365天的卡片正文、facts、evidence、letter和importQuestion，保留身份、标题、主题去重键、时间、反馈与提案标记、领域ID；不会按归档删除卡片。无变化刷新不产生写入。
 
-iCloud选定版本后、持久化前调用LedgerMemoryMerge，仅合并同ledger.id的记忆：领域按id取较新confirmedAt（同时间chosen优先，缺失日期视为未知）；chosen缺失的领域／原则，仅在对侧确认时间（无时间时用对侧profile.updatedAt）晚于chosen.profile.updatedAt时加入，避免复活较早删除项。原则按文字和principleDates合并。保留任一侧反馈，冲突取较早的反馈时间（缺失用卡片createdAt），dismissedAt取较早的非空值，保留feedbackProposalID；静音主题取并集，分类对照chosen优先。资金、记录、底线和其余账本内容仍沿用用户选择；未选原始版本照旧存入恢复历史。合并后校验失败不会写回或标记冲突已解决。
+iCloud选定版本后、持久化前调用LedgerMemoryMerge，仅合并同ledger.id的记忆：领域按id取较新confirmedAt（同时间chosen优先，缺失日期视为未知）；chosen缺失的领域／原则，仅在对侧确认时间（无时间时用对侧profile.updatedAt）晚于chosen.profile.updatedAt时加入，避免复活较早删除项。原则按文字和principleDates合并。保留任一侧反馈，冲突取较早的反馈时间（缺失用卡片createdAt），dismissedAt取较早的非空值，保留feedbackProposalID；静音主题取并集；商户分类对照只用所选版本（对照没有时间，并集会复活所选版本里已删的规则）。资金、记录、底线和其余账本内容仍沿用用户选择；未选原始版本照旧存入恢复历史。合并后校验失败不会写回或标记冲突已解决。
 
 ## 余白记得的（记忆层 core，2026-10-20）
 
