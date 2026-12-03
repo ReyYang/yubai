@@ -118,5 +118,26 @@ final class FixedFlowFormTests: XCTestCase {
         var instalments = typed; instalments.installments = 3
         XCTAssertNotEqual(typed.anchorInputs, instalments.anchorInputs)
     }
+    /// 图标: a pick alone makes the edit unsaved and is what 保存 writes; 自动 writes none; a new plan keeps its pick.
+    func testIconPickIsAnEditOfItsOwn() throws {
+        let value = ledger(), now = d("2026-11-20 09:00"), rent = value.plans[2]
+        let initial = FixedFlowForm.load(planID: rent.id, in: value, now: now)
+        XCTAssertNil(initial.iconSlug)
+        var picked = initial; picked.iconSlug = "netflix"
+        XCTAssertNotEqual(picked, initial, "an icon-only change is dirty")
+        let saved = try XCTUnwrap(picked.saving(planID: rent.id, initial: initial, in: value, now: now))
+        XCTAssertNotNil(saved.change); XCTAssertEqual(saved.plan.iconSlug, "netflix")
+        XCTAssertEqual(saved.plan.title, rent.title); XCTAssertEqual(saved.plan.dueDate, rent.dueDate)
+
+        var withIcon = value; withIcon.plans[2].iconSlug = "apple"
+        let opened = FixedFlowForm.load(planID: rent.id, in: withIcon, now: now)
+        XCTAssertEqual(opened.iconSlug, "apple", "editing preselects the stored icon")
+        var auto = opened; auto.iconSlug = nil
+        XCTAssertNil(try XCTUnwrap(auto.saving(planID: rent.id, initial: opened, in: withIcon, now: now)).plan.iconSlug)
+
+        var fresh = FixedFlowForm.load(planID: nil, in: value, now: now)
+        fresh.title = "Netflix"; fresh.amount = "68"; fresh.iconSlug = "spotify"
+        XCTAssertEqual(try XCTUnwrap(fresh.saving(planID: nil, initial: fresh, in: value, now: now)).plan.iconSlug, "spotify")
+    }
 }
 #endif

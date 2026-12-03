@@ -47,6 +47,33 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         XCTAssertTrue(element("addSubcategory").waitForExistence(timeout: 5))
     }
 
+    /// 固定收支「+」opens 加固定收支; the name tile follows the name until 图标 picks one, and 加上 lists the plan.
+    func testPlusAddsAFixedFlowWithAPickedIcon() {
+        launch(["-YubaiSettingsFixture", "recurring"])
+        XCTAssertTrue(element("recurringScroll").waitForExistence(timeout: 5))
+        XCTAssertEqual(element("navAdd").label, "加固定收支")
+        tap("navAdd")
+        XCTAssertTrue(element("fixedFlowEditor").waitForExistence(timeout: 5))
+        let name = app.textFields["fixedFlowTitle"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap(); name.typeText("Netflix")
+        label("fixedFlowIcon", contains: "Netflix")
+        tap("fixedFlowIcon")
+        XCTAssertTrue(element("planIconSheet").waitForExistence(timeout: 5))
+        XCTAssertEqual(element("planIcon_auto").label, "自动")
+        tap("planIcon_spotify")
+        tap("planIconDone")
+        XCTAssertTrue(waitForDisappearance(element("planIconSheet")))
+        label("fixedFlowIcon", contains: "Spotify")
+        name.tap(); name.typeText(" 家庭")
+        label("fixedFlowIcon", contains: "Spotify")
+        let amount = app.textFields["fixedFlowAmount"]
+        amount.tap(); amount.typeText("68")
+        tap("fixedFlowSave")
+        XCTAssertTrue(waitForDisappearance(element("fixedFlowEditor")))
+        XCTAssertTrue(element("subscription_Netflix 家庭").waitForExistence(timeout: 5))
+    }
+
     func testCycleSheetPreviewsAndSavesWeekendShift() {
         launch(["-YubaiSettingsFixture", "cycle"])
         XCTAssertTrue(element("cycleSheet").waitForExistence(timeout: 5))
