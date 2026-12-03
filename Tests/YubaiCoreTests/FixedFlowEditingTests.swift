@@ -454,4 +454,31 @@ extension FixedFlowEditingTests {
         var fewer = opening; fewer.installments = 2
         XCTAssertEqual(try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: fewer, opening: opening, in: ledger, now: now)).installments, 2)
     }
+
+    func testIconOnlyChangeIsAChangeAndKeepsEverythingElse() throws {
+        let ledger = fixture(); let before = ledger.plans[0]
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: before.id, in: ledger, now: now))
+        XCTAssertNil(opening.iconSlug)
+        var edited = opening; edited.iconSlug = "netflix"
+        var saved = try plan(FixedFlows.update(planID: before.id, edited: edited, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(saved.iconSlug, "netflix")
+        saved.iconSlug = nil
+        XCTAssertEqual(saved, before, "only the icon changes")
+        XCTAssertThrowsError(try FixedFlows.update(planID: before.id, edited: opening, opening: opening, in: ledger, now: now)) {
+            XCTAssertEqual($0 as? FixedFlowEditError, .noChanges)
+        }
+    }
+
+    func testPickingAutoClearsTheIconAndAnUntouchedIconIsKept() throws {
+        var ledger = fixture(); ledger.plans[0].iconSlug = "apple"
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now))
+        XCTAssertEqual(opening.iconSlug, "apple")
+        var auto = opening; auto.iconSlug = nil
+        XCTAssertNil(try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: auto, opening: opening, in: ledger, now: now)).iconSlug)
+        ledger.plans[0].iconSlug = "spotify"                 // changed elsewhere while the editor was open
+        var renamed = opening; renamed.title = "新房租"
+        XCTAssertEqual(try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: renamed, opening: opening, in: ledger, now: now)).iconSlug,
+                       "spotify", "an icon the person did not touch is not written back")
+        XCTAssertEqual(try plan(update(ledger) { $0.title = "新房租" }).iconSlug, "spotify", "the field-list update keeps the icon")
+    }
 }

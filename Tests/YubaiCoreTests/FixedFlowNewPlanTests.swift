@@ -64,6 +64,15 @@ final class FixedFlowNewPlanTests: XCTestCase {
         XCTAssertEqual(later.monthlyDay, 31)
         XCTAssertEqual(dates(later, count: 2), ["2027-01-31", "2027-02-28"])
     }
+
+    func testNewPlanStoresAPickedIconAndAutoStoresNone() {
+        let picked = FixedFlowDraft(title: "Netflix", amount: 6_800, frequency: .monthly, monthlyDay: 20, firstDate: day("2026-12-01"), iconSlug: "netflix")
+        XCTAssertEqual(FixedFlows.newPlan(picked, now: day("2026-12-01")).iconSlug, "netflix")
+        var auto = picked; auto.iconSlug = nil
+        XCTAssertNil(FixedFlows.newPlan(auto, now: day("2026-12-01")).iconSlug)
+        auto.iconSlug = ""
+        XCTAssertNil(FixedFlows.newPlan(auto, now: day("2026-12-01")).iconSlug)
+    }
 }
 
 final class FixedFlowPaydayCutoffTests: XCTestCase {

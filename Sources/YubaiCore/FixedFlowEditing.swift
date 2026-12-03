@@ -5,6 +5,8 @@ public struct FixedFlowEdit: Equatable, Sendable {
     public var accountID: UUID?; public var category: String; public var installments: Int?
     public var monthlyDay: Int? = nil
     public var intoFixedSavings = false
+    /// A manually picked brand icon; nil follows the name (`BrandIcons.match`).
+    public var iconSlug: String? = nil
     public var autoPay: Bool; public var estimated: Bool; public var inflow: Bool; public var stopped: Bool
 }
 
@@ -30,7 +32,7 @@ extension FixedFlows {
         }
         return FixedFlowEdit(title: plan.title, amount: payments.amount(for: plan), frequency: plan.frequency,
                              date: Dates.day(date), accountID: plan.accountID,
-                             category: plan.category, installments: plan.installments, monthlyDay: plan.monthlyDay, intoFixedSavings: plan.intoFixedSavings, autoPay: plan.autoPay,
+                             category: plan.category, installments: plan.installments, monthlyDay: plan.monthlyDay, intoFixedSavings: plan.intoFixedSavings, iconSlug: plan.iconSlug, autoPay: plan.autoPay,
                              estimated: plan.estimated, inflow: plan.inflow,
                              stopped: !plan.active || ((plan.stoppedAt ?? plan.endDate).map { $0 <= now } ?? false))
     }
@@ -41,17 +43,20 @@ extension FixedFlows {
 
     public static func update(planID: UUID, title: String, amount: Int64, frequency: Frequency, date: Date,
                               accountID: UUID?, category: String, installments: Int?, autoPay: Bool, estimated: Bool,
-                              in ledger: Ledger, now: Date = Dates.now, intoFixedSavings: Bool? = nil, monthlyDay: Int? = nil) throws -> ChangeSet {
+                              in ledger: Ledger, now: Date = Dates.now, intoFixedSavings: Bool? = nil, monthlyDay: Int? = nil,
+                              iconSlug: String?? = nil) throws -> ChangeSet {
         guard let old = ledger.plans.first(where: { $0.id == planID }), let edit = edit(planID: planID, in: ledger, now: now) else {
             throw YubaiError.invalid("找不到要修改的安排。")
         }
         guard validDate(date), validDate(now) else { throw YubaiError.invalid("资金安排的日期无效。") }
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (monthlyDay != nil && monthlyDay != old.monthlyDay) || title != edit.title || amount != edit.amount || frequency != edit.frequency || Dates.day(date) != edit.date ||
+        // `iconSlug` nil keeps the stored icon; `.some(nil)` (or an empty slug) clears it back to following the name.
+        let icon = iconSlug.map { $0.flatMap { $0.isEmpty ? nil : $0 } } ?? old.iconSlug
+        guard icon != old.iconSlug || (monthlyDay != nil && monthlyDay != old.monthlyDay) || title != edit.title || amount != edit.amount || frequency != edit.frequency || Dates.day(date) != edit.date ||
                 accountID != edit.accountID || category != edit.category || installments != edit.installments ||
                 autoPay != edit.autoPay || estimated != edit.estimated || (intoFixedSavings ?? old.intoFixedSavings) != old.intoFixedSavings else { throw FixedFlowEditError.noChanges }
         var plan = old
-        plan.title = title
+        plan.title = title; plan.iconSlug = icon
         if frequency == .yearly && old.frequency != .yearly { plan.yearlyReserveSince = Dates.day(now) }
         plan.intoFixedSavings = plan.inflow && plan.nature == .income && (intoFixedSavings ?? old.intoFixedSavings)
         // Saving another field must not overwrite an estimate's stored fallback.
@@ -104,7 +109,8 @@ extension FixedFlows {
         return try update(planID: planID, title: pick(\.title), amount: pick(\.amount), frequency: frequency, date: date,
                           accountID: pick(\.accountID), category: pick(\.category), installments: pick(\.installments),
                           autoPay: pick(\.autoPay), estimated: pick(\.estimated), in: ledger, now: now,
-                          intoFixedSavings: pick(\.intoFixedSavings), monthlyDay: dayMoved ? edited.monthlyDay : nil)
+                          intoFixedSavings: pick(\.intoFixedSavings), monthlyDay: dayMoved ? edited.monthlyDay : nil,
+                          iconSlug: .some(pick(\.iconSlug)))
     }
 
     private static func validDate(_ date: Date) -> Bool { (-2_208_988_800...7_258_118_400).contains(date.timeIntervalSince1970) }
@@ -187,13 +193,16 @@ public struct FixedFlowDraft: Equatable, Sendable {
     public var firstDate: Date
     public var inflow: Bool; public var category: String; public var accountID: UUID?
     public var installments: Int?; public var autoPay: Bool; public var estimated: Bool; public var intoFixedSavings: Bool
+    /// A manually picked brand icon; nil follows the name.
+    public var iconSlug: String?
 
     public init(title: String, amount: Int64, frequency: Frequency, monthlyDay: Int? = nil, firstDate: Date, inflow: Bool = false,
                 category: String = FixedFlows.defaultExpenseCategory, accountID: UUID? = nil, installments: Int? = nil,
-                autoPay: Bool = false, estimated: Bool = false, intoFixedSavings: Bool = false) {
+                autoPay: Bool = false, estimated: Bool = false, intoFixedSavings: Bool = false, iconSlug: String? = nil) {
         self.title = title; self.amount = amount; self.frequency = frequency; self.monthlyDay = monthlyDay; self.firstDate = firstDate
         self.inflow = inflow; self.category = category; self.accountID = accountID; self.installments = installments
         self.autoPay = autoPay; self.estimated = estimated; self.intoFixedSavings = intoFixedSavings
+        self.iconSlug = iconSlug
     }
 }
 
@@ -216,7 +225,7 @@ extension FixedFlows {
         let due = draft.frequency == .monthly && draft.monthlyDay != nil ? firstMonthlyDate(day: monthlyDay!, now: now) : Dates.day(draft.firstDate)
         var plan = Plan(title: draft.title, amount: draft.amount, dueDate: due, frequency: draft.frequency, inflow: draft.inflow,
                         category: draft.category, nature: draft.inflow ? .income : .expense, intoFixedSavings: draft.intoFixedSavings)
-        plan.monthlyDay = monthlyDay
+        plan.monthlyDay = monthlyDay; plan.iconSlug = draft.iconSlug.flatMap { $0.isEmpty ? nil : $0 }
         plan.accountID = draft.accountID; plan.installments = draft.installments
         plan.estimated = draft.estimated; plan.autoPay = draft.autoPay; plan.autoPaySince = draft.autoPay ? Dates.day(now) : nil
         plan.yearlyReserveSince = draft.frequency == .yearly ? Dates.day(now) : nil
