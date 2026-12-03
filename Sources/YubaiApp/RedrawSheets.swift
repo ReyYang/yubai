@@ -263,6 +263,104 @@ struct RevealDiscardSheet: View {
     private func dismissKeep() { motion.close(reduced: reduced, onClose: keep) }
 }
 
+/// 图标 (canvas C1-Plan-Icon), over 加固定收支 / 改固定收支's name tile: 自动 (the plan follows its name: a matching
+/// brand, else its category's icon) or a brand from the catalog. 完成 hands back the choice, nil for 自动.
+struct PlanIconSheet: View {
+    let categoryIcon: DS.Icon
+    let done: (String?) -> Void
+    let close: () -> Void
+    @Environment(\.dsReduceMotion) private var reduced
+    @State private var motion = EntrySheetMotion(settled: RedrawFixture.current == .planIcon)
+    @State private var query = ""
+    @State private var choice: String?
+
+    init(categoryIcon: DS.Icon, selected: String?, done: @escaping (String?) -> Void, close: @escaping () -> Void) {
+        self.categoryIcon = categoryIcon; self.done = done; self.close = close
+        _choice = State(initialValue: selected)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismiss).ignoresSafeArea()
+                VStack(spacing: .zero) {
+                    RevealSheetHeader(title: "图标") { RevealSheetCloseButton(action: dismiss) }
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
+                            .onChanged { motion.drag($0) }
+                            .onEnded { motion.release($0, reduced: reduced, onClose: close) })
+                    ViewThatFits(in: .vertical) {
+                        content
+                        ScrollView { content }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
+                    }
+                    .padding(.bottom, geo.safeAreaInsets.bottom)
+                }
+                .background {
+                    UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
+                        .fill(DS.Color.bg)
+                }
+                .frame(maxHeight: geo.size.height, alignment: .bottom)
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape, dismiss)
+                .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close))
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .ignoresSafeArea(.keyboard)
+        .accessibilityIdentifier("planIconSheet")
+    }
+
+    private var content: some View {
+        VStack(spacing: .zero) {
+            HStack(spacing: DS.Space.s8) {
+                DSIconView(icon: .search, size: DS.Font.tTitle.size, color: DS.Color.ink3)
+                DSInlineTextField(title: "搜索", text: $query, autoFocus: false, embedded: true).accessibilityIdentifier("planIconSearch")
+            }
+            .padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.tapMin)
+            .background(DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+            // Five equal columns edge to edge, each tile centred in its own (canvas C1-Plan-Icon).
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: .zero), count: DSLayout.categoryRow), spacing: SettingsSpec.cardInset) {
+                tile(nil)
+                ForEach(DSBrandCatalog.search(query), id: \.self) { slug in tile(slug) }
+            }
+            .padding(.top, SettingsSpec.previewTop)
+            DSButton("完成") { motion.close(reduced: reduced) { done(choice); close() } }
+                .accessibilityIdentifier("planIconDone").padding(.top, DS.Space.s28)
+        }
+        .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4)
+    }
+
+    private func tile(_ slug: String?) -> some View {
+        let on = choice == slug
+        let size = RedrawSpec.planIconTile, radius = RedrawSpec.planIconTile * SettingsSpec.tileRadius
+        return Button { choice = slug } label: {
+            Group {
+                if let slug { DSBrandTile(name: slug, slug: slug, size: size) }
+                else {
+                    DSIconView(icon: categoryIcon, size: RedrawSpec.planIconAutoGlyph, color: DS.Color.ink2)
+                        .frame(width: size, height: size)
+                        .background(DS.Color.surface, in: .rect(cornerRadius: radius, style: .continuous))
+                }
+            }
+            .overlay {
+                if on {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).inset(by: -DS.Size.segmentedInset)
+                        .stroke(DS.Color.accent, lineWidth: SettingsSpec.markGap)
+                } else {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(DS.Color.separator, lineWidth: DS.Stroke.hairline)
+                }
+            }
+        }
+        .dsPressStyle()
+        .accessibilityLabel(slug.flatMap { s in BrandIcons.catalog.first { $0.slug == s }?.name } ?? "自动")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("planIcon_" + (slug ?? "auto"))
+    }
+
+    private func dismiss() { motion.close(reduced: reduced, onClose: close) }
+}
+
 /// Which account: a half sheet listing the usable accounts, the chosen one ticked. Shared by 加固定收支 (从哪付 /
 /// 收到哪里) and 拍小票's account pill.
 struct AccountListSheet: View {

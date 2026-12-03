@@ -5,7 +5,7 @@ import YubaiDesignSystem
 /// Canvas data for the settings, account and first-open boards. Debug launch arguments only.
 enum SettingsFixture: Equatable {
     case main, mainEnd, cycle, recurring, categories, ai, aiKey, aiKeySaved, aiKeyDelete, hub
-    case accountAdd, accountEdit, saving, subAdd, subIcon, export
+    case accountAdd, accountEdit, saving, export
     case quick, quickCards, quickMerchants
     case onboard(Int)
 
@@ -30,8 +30,6 @@ enum SettingsFixture: Equatable {
         case "account-add": return .accountAdd
         case "account-edit": return .accountEdit
         case "saving": return .saving
-        case "sub-add": return .subAdd
-        case "sub-icon": return .subIcon
         case "quick": return .quick
         case "quick-cards": return .quickCards
         case "quick-merchants": return .quickMerchants
@@ -51,7 +49,6 @@ enum SettingsFixture: Equatable {
     var storageBytes: Int64 { 126_000_000 }
     var calendarMonth: Date? { self == .recurring ? Dates.parse("2026-12-01") : nil }
     var openCategory: String? { self == .categories ? "购物" : nil }
-    var iconSelection: String? { self == .subIcon ? "apple" : nil }
     var savingInput: Int64? { self == .saving ? 500_000 : nil }
     var accountAdd: (name: String, amount: Int64)? { self == .accountAdd ? ("招行储蓄", 3_218_000) : nil }
 
@@ -60,7 +57,6 @@ enum SettingsFixture: Equatable {
         var ledger: Ledger
         var route: [TabRoute] = []
         var sheet: SettingsSheet?
-        var draft = SubscriptionDraft()
         var onboarding: OnboardingDraft?
     }
 
@@ -166,12 +162,6 @@ enum SettingsFixture: Equatable {
         case .accountAdd: seed.route = []; seed.sheet = .accountAdd(.debit, onboarding: false)
         case .accountEdit: seed.route = [.accountDetail(credit.id), .accountEdit(credit.id)]
         case .saving: seed.route = [.settings]; seed.sheet = .saving
-        case .subAdd:
-            seed.route = [.settings, .recurring]; seed.sheet = .subAdd
-            seed.draft = SubscriptionDraft(name: "Apple One", amount: 6_800, day: 12, yearly: false, slug: "apple")
-        case .subIcon:
-            seed.route = [.settings, .recurring]; seed.sheet = .subIcon
-            seed.draft = SubscriptionDraft(name: "Apple One", amount: 6_800, day: 12, yearly: false, slug: nil)
         case .quick: seed.route = [.settings, .quickCapture]
         case .quickCards: seed.route = [.settings, .quickCapture, .quickCards]
         case .quickMerchants: seed.route = [.settings, .quickCapture, .quickMerchants]

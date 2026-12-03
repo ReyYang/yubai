@@ -30,6 +30,8 @@ struct FixedFlowForm: Equatable {
     var estimated = false
     var intoFixedSavings = false
     var installments: Int?
+    /// A brand picked on 图标; nil (自动) follows the name, so renaming never changes a picked one.
+    var iconSlug: String?
 
     var cents: Int64? { (try? Money.parse(amount)).flatMap { $0 > 0 ? $0 : nil } }
     var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -42,7 +44,7 @@ struct FixedFlowForm: Equatable {
         return FixedFlowDraft(title: trimmedTitle, amount: cents, frequency: frequency,
                               monthlyDay: frequency == .monthly ? monthlyDay : nil, firstDate: firstDate, inflow: inflow,
                               category: category, accountID: accountID, installments: installments, autoPay: autoPay,
-                              estimated: estimated, intoFixedSavings: inflow && intoFixedSavings)
+                              estimated: estimated, intoFixedSavings: inflow && intoFixedSavings, iconSlug: iconSlug)
     }
 }
 
@@ -65,6 +67,7 @@ extension FixedFlowForm {
             form.estimated = edit.estimated
             form.intoFixedSavings = edit.intoFixedSavings
             form.installments = edit.installments
+            form.iconSlug = edit.iconSlug
         } else {
             form.monthlyDay = Dates.calendar.component(.day, from: now)
             form.firstDate = Dates.day(now)
@@ -104,6 +107,7 @@ extension FixedFlowForm {
         edit.title = trimmedTitle; edit.amount = cents ?? 0; edit.frequency = frequency; edit.date = Dates.day(firstDate)
         edit.monthlyDay = monthlyDay; edit.accountID = accountID; edit.category = category; edit.installments = installments
         edit.autoPay = autoPay; edit.estimated = estimated; edit.intoFixedSavings = inflow && intoFixedSavings
+        edit.iconSlug = iconSlug
         return edit
     }
 
@@ -149,6 +153,7 @@ struct FixedFlowEditor: View {
     @State private var moreOpen: Bool
     @State private var expansion: FixedFlowExpansion?
     @State private var pickingAccount = false
+    @State private var pickingIcon: Bool
     @State private var categoryPicker: EntrySheetViewModel?
     @State private var confirmingDiscard = false
     /// The shortcut the confirm is answering (nil: the person's own close). Its buttons act on this one only.
@@ -177,6 +182,7 @@ struct FixedFlowEditor: View {
         _moreOpen = State(initialValue: fixture?.planMoreOpen ?? (planID != nil && start.moreIsSet))
         _expansion = State(initialValue: fixture?.planExpansion)
         _confirmingDiscard = State(initialValue: fixture == .planDiscard)
+        _pickingIcon = State(initialValue: fixture == .planIcon)
         _motion = State(initialValue: EntrySheetMotion(settled: fixture != nil && fixture?.revealsLive != true, reveals: true))
     }
 
@@ -203,6 +209,10 @@ struct FixedFlowEditor: View {
                                  unassigned: "不指定",
                                  pick: { id in form.accountID = id; if id == nil { form.autoPay = false } },
                                  close: { pickingAccount = false })
+            }
+            if pickingIcon {
+                PlanIconSheet(categoryIcon: categoryIcon, selected: form.iconSlug,
+                              done: { form.iconSlug = $0 }, close: { pickingIcon = false })
             }
             if let picker = categoryPicker {
                 EntrySheetOverlay(model: picker, onClose: { categoryPicker = nil }).id(picker.id)
@@ -252,7 +262,9 @@ struct FixedFlowEditor: View {
         .onChange(of: form.frequency) { _, frequency in if frequency == .once { form.installments = nil } }
         // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it, and panels on top fold
         // away as 拍小票's do (a shortcut the confirm held waits for the unlock: `AppStore.parkCaptureForUnlock`).
-        .onChange(of: store.ledger.locked) { _, locked in if locked { focus = nil; categoryPicker = nil; confirmingDiscard = false; askingFor = nil } }
+        .onChange(of: store.ledger.locked) { _, locked in
+            if locked { focus = nil; categoryPicker = nil; pickingIcon = false; confirmingDiscard = false; askingFor = nil }
+        }
     }
 
     /// The consequence line: only an amount that changed has somewhere to go back to.
@@ -321,10 +333,12 @@ struct FixedFlowEditor: View {
     @ViewBuilder private var nameAndAmount: some View {
         let filled = !form.trimmedTitle.isEmpty
         HStack(spacing: DS.Space.s12) {
-            DSIconView(icon: categoryIcon, size: DS.Size.icon, color: filled ? DS.Color.accentInk : DS.Color.ink3)
-                .frame(width: DS.Size.iconTile, height: DS.Size.iconTile)
-                .background(filled ? DS.Color.accentSoft : DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-                .accessibilityHidden(true)
+            Button { focus = nil; pickingIcon = true } label: { nameTile(filled: filled) }
+                .dsPressStyle()
+                .padding(-RedrawSpec.planNameTileReach)
+                .accessibilityLabel("图标，" + iconName)
+                .accessibilityIdentifier("fixedFlowIcon")
+                .allowsHitTesting(motion.opened)
             DSFormTextField(label: "名字", prompt: "名字", text: $form.title, font: DS.Font.tTitle, weight: .regular, identifier: "fixedFlowTitle")
                 .focused($focus, equals: .title)
                 .submitLabel(.next)
@@ -340,6 +354,36 @@ struct FixedFlowEditor: View {
                 .focused($focus, equals: .amount)
                 .allowsHitTesting(motion.opened)
         }
+    }
+
+    /// What the name tile shows: the picked brand, else the brand the name reads as (`BrandIcons.match`, the rule
+    /// list rows and calendar marks use), else the category's icon. Following the name, it crossfades (snappy).
+    private var tileBrand: String? {
+        form.iconSlug ?? (form.trimmedTitle.isEmpty ? nil : DSBrandCatalog.resolve(name: form.trimmedTitle, slug: nil)?.slug)
+    }
+
+    /// What VoiceOver reads after 图标: the brand's name, else the category.
+    private var iconName: String {
+        tileBrand.flatMap { slug in BrandIcons.catalog.first { $0.slug == slug }?.name } ?? Classification.displayCategory(form.category)
+    }
+
+    private func nameTile(filled: Bool) -> some View {
+        let brand = tileBrand
+        return ZStack {
+            Group {
+                if let brand { DSBrandTile(name: brand, slug: brand, size: DS.Size.iconTile) }
+                else {
+                    DSIconView(icon: categoryIcon, size: DS.Size.icon, color: filled ? DS.Color.accentInk : DS.Color.ink3)
+                        .frame(width: DS.Size.iconTile, height: DS.Size.iconTile)
+                        .background(filled ? DS.Color.accentSoft : DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+                }
+            }
+            .id(brand ?? "")
+            .transition(.opacity)
+        }
+        .frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
+        .contentShape(Rectangle())
+        .animation(DSMotion.animation(.control, reduceMotion: reduced), value: brand)
     }
 
     /// 9 integer digits shrink from n-spine-lg 20 to t-title 17 rather than wrap.

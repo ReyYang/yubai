@@ -36,7 +36,6 @@ import YubaiCore
     var pendingOpenURL: URL?
     var importedURL: URL?
     /// Drafts the settings pages keep while their sheets come and go.
-    var subscriptionDraft = SubscriptionDraft()
     var onboarding = OnboardingDraft()
 
     // MARK: Messages

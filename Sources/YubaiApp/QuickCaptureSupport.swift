@@ -67,6 +67,7 @@ extension AppStore {
             case .addEntry: openEntrySheet()
             case .prefilledEntry(let prefill): openEntrySheet(prefill)
             case .ask(let text): openAsk(text, send: !text.isEmpty)
+            case .newFixedFlow: navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: nil)
             case .screenshotCapture(let data): navigation.sheet = nil; navigation.receipt = ReceiptRequest(imageData: data)
             case .screenshotReview(let data): navigation.sheet = nil; navigation.receipt = ReceiptRequest(imageData: data)
             case .editEntry(let id):

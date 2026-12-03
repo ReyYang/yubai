@@ -46,7 +46,6 @@ extension SettingsSpec {
     static let markOverlap: CGFloat = 6 // canvas Settings.dc.html: second mark offset
     static let subRow: CGFloat = 56 // canvas Settings.dc.html: subscription rows
     static let rowTile: CGFloat = 32 // canvas Settings.dc.html: list brand tile, SettingsMore.dc.html: name field tile
-    static let pickTile: CGFloat = 56 // canvas SettingsMore.dc.html: icon picker tile
     static let tileRadius: CGFloat = 0.25 // canvas SettingsMore.dc.html: brand tile radius / size
     static let glyphShare: CGFloat = 0.56 // canvas SettingsMore.dc.html: glyph / tile
     static let monogramShare: CGFloat = 0.44 // canvas Settings.dc.html: 14 pt monogram on a 32 pt tile
@@ -77,7 +76,6 @@ extension SettingsSpec {
 
     // Amount sheets
     static let amountVertical: CGFloat = 14 // canvas SettingsMore.dc.html: amount box padding
-    static let nameFieldInset: CGFloat = 10 // canvas SettingsMore.dc.html: subscription name field
     static let chipsTop: CGFloat = 12 // canvas SettingsMore.dc.html: chips and split bar top
 
     // 添加账户 / 编辑账户
@@ -121,7 +119,6 @@ extension SettingsSpec {
     static let key = DS.TextStyle(size: 16, lineHeight: 22, weight: .regular, tracking: 1, family: .num, relativeTo: .body, monospacedDigit: true)
     // canvas SettingsMore.dc.html: HK$ symbol
     // canvas SettingsMore.dc.html: icon picker monogram
-    static let pickMonogram = DS.TextStyle(size: 22, lineHeight: 26, weight: .semibold, tracking: 0, family: .text, relativeTo: .title2, monospacedDigit: false)
     // canvas Onboard.dc.html: step titles
     static let onboardTitle = DS.TextStyle(size: 28, lineHeight: 36, weight: .semibold, tracking: -0.3, family: .text, relativeTo: .largeTitle, monospacedDigit: false)
     // canvas Onboard.dc.html: account tile name

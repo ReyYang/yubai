@@ -72,6 +72,8 @@ enum AppSheet: Identifiable {
     case editEntry(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
     case ask(String)
     case frequentEntries
+    /// 固定收支「+」: the 加固定收支 editor, which reveals above every sheet (`FixedFlowEditorRequest`).
+    case newFixedFlow
     var id: String { String(describing: self) }
     var motionSource: String? {
         switch self {
@@ -577,7 +579,7 @@ struct RootView: View {
     }
     @ViewBuilder func sheetView(_ sheet: AppSheet) -> some View {
         switch sheet {
-        case .addEntry, .prefilledEntry, .editEntry, .screenshotCapture, .screenshotReview: EmptyView()
+        case .addEntry, .prefilledEntry, .editEntry, .screenshotCapture, .screenshotReview, .newFixedFlow: EmptyView()
         case .imports: ImportView()
         case .ask: EmptyView()
         case .backup: BackupView()
