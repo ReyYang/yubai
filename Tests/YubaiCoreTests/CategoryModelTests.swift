@@ -640,15 +640,17 @@ final class CategoryModelTests: XCTestCase {
         XCTAssertFalse(ledger.categories.first { $0.name == "自定进账" }!.isCatchAll)
         XCTAssertThrowsError(try CategoryModel.rename("其他支出", to: "新支出", income: false, in: &ledger))
     }
-    func testMemoryMergeKeepsOppositeDirectionChoicesAndAliasResolution() throws {
+    func testMemoryMergeKeepsOnlyTheChosenVersionsMerchantRules() throws {
         var chosen = seed(); try CategoryModel.add(Category("红包", subcategories: ["送礼"]), in: &chosen)
-        chosen.classificationMemory = ["对方": "红包/送礼"]
-        var other = chosen; other.categories.removeAll { $0.name == "红包" }; other.categories.append(Category("红包", income: true, subcategories: ["收礼"]))
-        other.classificationMemory = ["对方": "红包/收礼"]
         try CategoryModel.add(Category("红包", income: true, subcategories: ["收礼"]), in: &chosen)
+        chosen.classificationMemory = ["对方": "红包/送礼"]
+        var other = chosen
+        other.classificationMemory = ["/income/对方": "红包/收礼", "瑞幸": "餐饮", "已删商户": "餐饮"]
+        // 已删商户 was deleted in the chosen version; the other version still has it.
         let merged = LedgerMemoryMerge.merge(chosen: chosen, others: [other])
+        XCTAssertEqual(merged.classificationMemory, chosen.classificationMemory)
+        XCTAssertNil(CategoryMemory.value("已删商户", income: false, in: merged))
         XCTAssertEqual(CategoryMemory.value("对方", income: false, in: merged), "红包/送礼")
-        XCTAssertEqual(CategoryMemory.value("对方", income: true, in: merged), "红包/收礼")
         XCTAssertEqual(try LedgerCodec.decode(LedgerCodec.encode(merged)), merged)
     }
     func testAIProposalsRejectOppositeDirectionCategoryAndHonorSameNamePair() throws {

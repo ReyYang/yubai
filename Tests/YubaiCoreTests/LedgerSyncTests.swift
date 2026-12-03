@@ -248,12 +248,12 @@ final class LedgerSyncTests: XCTestCase {
     func testMemoryPreparationIsPersistedBeforeResolvingAndOriginalRemainsRecoverable() throws {
         try withDirectories { _, repository, _ in
             let chosen = ledger("选定交易")
-            var other = chosen; other.entries[0].title = "另一版本交易"; other.categoryMemory["午饭"] = "餐饮"
+            var other = chosen; other.entries[0].title = "另一版本交易"; other.mutedTopics = ["off:午饭"]
             let source = Versions([chosen, other]); let versions = try source.versions()
             try repository.save(chosen)
-            source.onResolve = { XCTAssertEqual(try repository.load().categoryMemory["午饭"], "餐饮") }
+            source.onResolve = { XCTAssertEqual(try repository.load().mutedTopics, ["off:午饭"]) }
             let result = try repository.resolve(versions, choosing: "0", source: source, prepare: { LedgerMemoryMerge.merge(chosen: $0, others: [other]) })
-            XCTAssertEqual(result.entries, chosen.entries); XCTAssertEqual(result.categoryMemory, other.categoryMemory)
+            XCTAssertEqual(result.entries, chosen.entries); XCTAssertEqual(result.mutedTopics, other.mutedTopics)
             XCTAssertEqual(try repository.load(), result); XCTAssertTrue(source.resolved)
             let recovery = try XCTUnwrap(repository.recoveries().first { $0.name.hasSuffix("同步冲突时的另一版本") })
             XCTAssertEqual(try repository.readRecovery(recovery), other)
@@ -307,7 +307,7 @@ final class LedgerMemoryMergeTests: XCTestCase {
         XCTAssertEqual(result.profile, reverse.profile)
         XCTAssertNoThrow(try result.validate())
     }
-    func testFeedbackEarliestTimeDismissalUnionAndCategoryChosenPriority() throws {
+    func testFeedbackEarliestTimeDismissalUnionAndChosenCategoryRulesOnly() throws {
         var chosen = AssistantFixtures.context().ledger
         var card = ButlerCard(kind: .restrain, title: "观察", body: "正文", dedupeKey: "test:memory")
         card.feedback = .regret; card.feedbackAt = now; card.dismissedAt = now
@@ -324,7 +324,7 @@ final class LedgerMemoryMergeTests: XCTestCase {
         XCTAssertEqual(result.cards[0].feedbackAt, Dates.addDays(-2, to: now))
         XCTAssertEqual(result.cards[0].dismissedAt, Dates.addDays(-1, to: now)); XCTAssertEqual(result.cards[0].feedbackProposalID, proposalID)
         XCTAssertEqual(Set(result.mutedTopics), Set(["restrain:a", "off:b"]))
-        XCTAssertEqual(result.categoryMemory, ["咖啡": "餐饮", "书": "学习"])
+        XCTAssertEqual(result.categoryMemory, ["咖啡": "餐饮"])
         var withoutFeedback = chosen; withoutFeedback.cards[0].feedback = nil; withoutFeedback.cards[0].feedbackAt = nil
         XCTAssertEqual(LedgerMemoryMerge.merge(chosen: withoutFeedback, others: [other]).cards[0].feedback, .worth)
         XCTAssertNoThrow(try result.validate())
