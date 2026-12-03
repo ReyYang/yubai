@@ -37,7 +37,8 @@ final class CaptureOverRevealSheetsTests: XCTestCase {
         XCTAssertEqual(token.owner, receipt.id)
         // 不保存: leaving, then the shortcut is taken as the sheet closes, then it opens.
         store.navigation.updateDraft(receipt.id, leaving: true)
-        let next = try XCTUnwrap(store.navigation.takeCapture(token.id))
+        store.navigation.acceptDiscard(token.id)
+        let next = try XCTUnwrap(store.navigation.takeAfterLeave(receipt.id))
         store.navigation.receipt = nil
         store.requestCaptureSheet(next)
         XCTAssertNil(store.navigation.captureAwaitingDiscard)
@@ -71,11 +72,12 @@ final class CaptureOverRevealSheetsTests: XCTestCase {
         store.requestCaptureSheet(.ask("A"))
         let a = try XCTUnwrap(store.navigation.captureAwaitingDiscard?.id)
         store.navigation.updateDraft(receipt.id, leaving: true)
+        store.navigation.acceptDiscard(a)
         store.requestCaptureSheet(.addEntry)                      // B
         XCTAssertNil(store.navigation.captureAwaitingDiscard, "a leaving draft does not hold B")
         XCTAssertNil(store.navigation.receipt)
         XCTAssertNotNil(store.entry.entrySheet)
-        XCTAssertNil(store.navigation.takeCapture(a), "the close spring's end replays nothing")
+        XCTAssertNil(store.navigation.takeAfterLeave(receipt.id), "the close spring's end replays nothing")
     }
 
     /// A late 继续改 answers its own shortcut only.
@@ -89,8 +91,10 @@ final class CaptureOverRevealSheetsTests: XCTestCase {
         let b = try XCTUnwrap(store.navigation.captureAwaitingDiscard?.id)
         store.navigation.dropCapture(a)
         XCTAssertEqual(store.navigation.captureAwaitingDiscard?.id, b)
-        XCTAssertNil(store.navigation.takeCapture(a))
-        guard case .ask = try XCTUnwrap(store.navigation.takeCapture(b)) else { return XCTFail("B is the newest") }
+        store.navigation.acceptDiscard(a)
+        XCTAssertNil(store.navigation.takeAfterLeave(editor.id), "A was already answered")
+        store.navigation.acceptDiscard(b)
+        guard case .ask = try XCTUnwrap(store.navigation.takeAfterLeave(editor.id)) else { return XCTFail("B is the newest") }
     }
 
     func testShortcutGoesWithTheDraftThatHeldIt() throws {
@@ -103,7 +107,8 @@ final class CaptureOverRevealSheetsTests: XCTestCase {
         XCTAssertNil(store.navigation.captureAwaitingDiscard)
         // A later, unrelated draft's 不保存 resumes nothing.
         store.navigation.fixedFlowEditor = dirtyEditor()
-        XCTAssertNil(store.navigation.takeCapture(token))
+        store.navigation.acceptDiscard(token)
+        XCTAssertNil(store.navigation.captureAfterLeave)
     }
 
     func testLockKeepsTheShortcutBoundToItsDraft() throws {
@@ -121,6 +126,43 @@ final class CaptureOverRevealSheetsTests: XCTestCase {
         store.navigation.fixedFlowEditor = nil
         store.navigation.reissueCaptureAfterUnlock()
         XCTAssertNil(store.navigation.captureAwaitingDiscard)
+    }
+
+    /// 不保存 accepted, then the app locks before the close spring ends: the lock removes the leaving editor, and
+    /// the shortcut waits for the unlock instead of going with it.
+    func testShortcutAcceptedBeforeALockOpensAfterUnlocking() throws {
+        let store = try store()
+        let editor = dirtyEditor()
+        store.navigation.fixedFlowEditor = editor
+        store.requestCaptureSheet(.addEntry)
+        let token = try XCTUnwrap(store.navigation.captureAwaitingDiscard?.id)
+        store.navigation.updateDraft(editor.id, leaving: true)
+        store.navigation.acceptDiscard(token)
+        store.navigation.parkClosingDraftsForLock()
+        XCTAssertNil(store.navigation.fixedFlowEditor, "a discarded draft was only closing")
+        guard case .addEntry = try XCTUnwrap(store.navigation.pendingQuickSheet) else { return XCTFail("记一笔 waits for the unlock") }
+        XCTAssertNil(store.navigation.takeAfterLeave(editor.id), "the close spring's end opens nothing twice")
+        // A draft still being edited stays under the lock.
+        let open = dirtyEditor()
+        store.navigation.pendingQuickSheet = nil
+        store.navigation.fixedFlowEditor = open
+        store.navigation.parkClosingDraftsForLock()
+        XCTAssertEqual(store.navigation.fixedFlowEditor?.id, open.id)
+        XCTAssertNil(store.navigation.pendingQuickSheet)
+    }
+
+    /// A newer shortcut wins over one waiting for its discarded draft to finish closing.
+    func testNewerShortcutReplacesOneWaitingOnTheClose() throws {
+        let store = try store()
+        let editor = dirtyEditor()
+        store.navigation.fixedFlowEditor = editor
+        store.requestCaptureSheet(.addEntry)
+        store.navigation.updateDraft(editor.id, leaving: true)
+        store.navigation.acceptDiscard(store.navigation.captureAwaitingDiscard?.id)
+        store.ledger.locked = true
+        store.requestCaptureSheet(.ask("x"))
+        guard case .ask = try XCTUnwrap(store.navigation.pendingQuickSheet) else { return XCTFail("the newest shortcut waits") }
+        XCTAssertNil(store.navigation.takeAfterLeave(editor.id))
     }
 
     func testSavedDraftIsOnlyClosing() throws {

@@ -149,7 +149,8 @@ struct FixedFlowEditor: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var motion: EntrySheetMotion
     @State private var form: FixedFlowForm
-    private let initial: FixedFlowForm
+    /// The form as it opened: taken once per request, not again when a ledger change rebuilds this view.
+    @State private var initial: FixedFlowForm
     @State private var moreOpen: Bool
     @State private var expansion: FixedFlowExpansion?
     @State private var pickingAccount = false
@@ -173,7 +174,7 @@ struct FixedFlowEditor: View {
         let fixture = RedrawFixture.current
         var start = FixedFlowForm.load(planID: planID, in: store.ledger.current, now: store.ledger.financialNow)
         if start.anchorLocked(planID: planID, initial: start, in: store.ledger.current, now: store.ledger.financialNow) { start.autoPay = false }
-        initial = start
+        _initial = State(initialValue: start)
         var current = start
         fixture?.adjustPlanForm(&current)
         _form = State(initialValue: current)
@@ -224,10 +225,11 @@ struct FixedFlowEditor: View {
                                        confirmingDiscard = false
                                        // Leaving from now on: a shortcut arriving during the close spring opens at once.
                                        store.navigation.updateDraft(requestID, leaving: true)
-                                       let token = askingFor
+                                       // The shortcut now waits on this closing draft, a lock in between included.
+                                       store.navigation.acceptDiscard(askingFor); askingFor = nil
                                        motion.close(reduced: reduced) {
-                                           // Taken before closing (closing drops it); nil if a newer shortcut took over.
-                                           let next = store.navigation.takeCapture(token)
+                                           // Nil if a newer shortcut took over meanwhile.
+                                           let next = store.navigation.takeAfterLeave(requestID)
                                            close()
                                            if let next { store.requestCaptureSheet(next) }
                                        }
@@ -247,7 +249,8 @@ struct FixedFlowEditor: View {
         // A shortcut waits to open something else and this draft is the one to ask (`AppStore.requestCaptureSheet`).
         .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
             guard let pending = store.navigation.captureAwaitingDiscard, pending.owner == requestID else { return }
-            focus = nil; askingFor = pending.id; confirmingDiscard = true
+            // The 图标 search keeps its own focus: the sheet goes, so the confirm is not under the keyboard.
+            focus = nil; pickingIcon = false; askingFor = pending.id; confirmingDiscard = true
         }
         .onChange(of: store.ledger.ledgerRevision) { _, _ in refreshAnchorLock() }
         .onChange(of: store.ledger.timeRevision) { _, _ in refreshAnchorLock() }
@@ -420,7 +423,7 @@ struct FixedFlowEditor: View {
         .accessibilityIdentifier("fixedFlowSchedule")
         if expansion == .otherFrequency {
             HStack(spacing: RedrawSpec.planChipGap) {
-                ForEach(FixedFlowEditor.otherFrequencies) { value in frequencyChip(value, title: value.label) }
+                ForEach(otherFrequencies) { value in frequencyChip(value, title: value.label) }
             }
             .padding(.horizontal, DS.Space.s16).padding(.bottom, DS.Space.s12)
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -489,7 +492,7 @@ struct FixedFlowEditor: View {
 
     /// 其他: once a frequency was picked from it, the chip says which.
     private var otherChip: some View {
-        let picked = !FixedFlowEditor.otherFrequencies.contains(form.frequency) ? nil : form.frequency
+        let picked = !otherFrequencies.contains(form.frequency) ? nil : form.frequency
         return Button { toggle(.otherFrequency) } label: {
             chipLabel(picked?.label ?? "其他", on: picked != nil, chevron: true)
         }
@@ -689,7 +692,10 @@ struct FixedFlowEditor: View {
 
     // MARK: Loading
 
-    static let otherFrequencies: [Frequency] = [.once, .weekly, .fortnightly, .quarterly, .halfYearly]
+    /// 其他's choices. A new plan has no 一次: the 固定收支 page lists only repeating ones, so it would vanish once added.
+    private var otherFrequencies: [Frequency] {
+        [.once, .weekly, .fortnightly, .quarterly, .halfYearly].filter { $0 != .once || planID != nil }
+    }
 
     static func defaultIncomeCategory(in store: AppStore) -> String {
         let names = FixedFlows.categories(inflow: true, in: store.ledger.current)

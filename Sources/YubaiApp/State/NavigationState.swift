@@ -32,6 +32,9 @@ import YubaiCore
     var pendingQuickSheet: AppSheet?
     /// A shortcut's sheet held back while the 固定收支 or 拍小票 request `owner` asks whether to drop its changes.
     var captureAwaitingDiscard: PendingCapture?
+    /// 不保存 was accepted: the shortcut opens once its draft (`owner`) has gone, after the close spring or, when a
+    /// lock removes that draft first, after unlocking. A newer shortcut replaces it.
+    var captureAfterLeave: PendingCapture?
     var pendingSavingPage = false
     var pendingOpenURL: URL?
     var importedURL: URL?
@@ -151,12 +154,30 @@ extension NavigationState {
         apply(&fixedFlowEditor); apply(&receipt); apply(&importReceipt)
     }
 
-    /// 不保存 answering shortcut `token`: what it asked to open, taken before the sheet goes. Nil once a newer
-    /// shortcut has replaced it (that one opened, or is asking).
-    func takeCapture(_ token: UUID?) -> AppSheet? {
-        guard let token, let pending = captureAwaitingDiscard, pending.id == token else { return nil }
+    /// 不保存 answering shortcut `token`: from now on it belongs to the leaving draft, not to its confirm, so a lock
+    /// that removes the draft mid-spring keeps it (`parkClosingDraftsForLock`). Nil once a newer shortcut took over.
+    func acceptDiscard(_ token: UUID?) {
+        guard let token, let pending = captureAwaitingDiscard, pending.id == token else { return }
         captureAwaitingDiscard = nil
+        captureAfterLeave = pending
+    }
+
+    /// The closing draft `owner` is gone: what its accepted 不保存 opens now.
+    func takeAfterLeave(_ owner: UUID) -> AppSheet? {
+        guard let pending = captureAfterLeave, pending.owner == owner else { return nil }
+        captureAfterLeave = nil
         return pending.sheet
+    }
+
+    /// Locking: drafts already saved or discarded were only closing, so they go now; a shortcut whose 不保存 was
+    /// accepted waits for the unlock instead of going with them.
+    func parkClosingDraftsForLock() {
+        let closing = [fixedFlowEditor.flatMap { $0.saved || $0.leaving ? $0.id : nil },
+                       receipt.flatMap { $0.saved || $0.leaving ? $0.id : nil },
+                       importReceipt.flatMap { $0.saved || $0.leaving ? $0.id : nil }].compactMap { $0 }
+        for id in closing { if let sheet = takeAfterLeave(id) { pendingQuickSheet = sheet } }
+        if let r = fixedFlowEditor, r.saved || r.leaving { fixedFlowEditor = nil }
+        if let r = receipt, r.saved || r.leaving { receipt = nil }
     }
 
     /// 继续改 answering shortcut `token`: that shortcut is dropped; a newer one is not.
@@ -173,7 +194,7 @@ extension NavigationState {
 
     /// A ledger switch or restore: drafts and the shortcut waiting on them belong to the old ledger.
     func clearRevealDrafts() {
-        captureAwaitingDiscard = nil
+        captureAwaitingDiscard = nil; captureAfterLeave = nil
         fixedFlowEditor = nil; receipt = nil; importReceipt = nil
     }
 }

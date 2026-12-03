@@ -314,8 +314,8 @@ struct RootView: View {
                 // One already saved or discarded was only closing: it goes now. A shortcut waiting on a draft stays
                 // bound to it (`NavigationState.captureAwaitingDiscard`) and asks again after unlocking; one whose
                 // draft goes here (导入's 拍小票 goes with 导入) is dropped with it, never opened unasked.
-                if let r = store.navigation.fixedFlowEditor, r.saved || r.leaving { store.navigation.fixedFlowEditor = nil }
-                if let r = store.navigation.receipt, r.saved || r.leaving { store.navigation.receipt = nil }
+                // A shortcut whose 不保存 was already accepted opens after unlocking (`parkClosingDraftsForLock`).
+                store.navigation.parkClosingDraftsForLock()
                 store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.navigation.warning = nil; store.ledger.locked = true
                 backgroundedAt = .now
             }

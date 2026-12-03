@@ -611,10 +611,11 @@ struct ReceiptCapturePage: View {
             // 去设置 wins: a shortcut that was also waiting goes.
             settingsAfterDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil; openSettings(); return
         }
-        let token = askingFor
+        // The shortcut now waits on this closing draft, a lock in between included.
+        store.navigation.acceptDiscard(askingFor); askingFor = nil
         motion.close(reduced: reduced) {
-            // Taken before closing (closing drops it); nil if a newer shortcut took over meanwhile.
-            let next = store.navigation.takeCapture(token)
+            // Nil if a newer shortcut took over meanwhile.
+            let next = store.navigation.takeAfterLeave(requestID)
             close()
             if let next { store.requestCaptureSheet(next) }
         }
