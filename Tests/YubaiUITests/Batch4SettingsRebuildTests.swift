@@ -58,6 +58,9 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap(); name.typeText("Netflix")
         label("fixedFlowIcon", contains: "Netflix")
+        let amount = app.textFields["fixedFlowAmount"]
+        amount.tap(); amount.typeText("68")
+        // The tile takes the keyboard down as it opens 图标.
         tap("fixedFlowIcon")
         XCTAssertTrue(element("planIconSheet").waitForExistence(timeout: 5))
         XCTAssertEqual(element("planIcon_auto").label, "自动")
@@ -67,10 +70,14 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         label("fixedFlowIcon", contains: "Spotify")
         name.tap(); name.typeText(" 家庭")
         label("fixedFlowIcon", contains: "Spotify")
-        let amount = app.textFields["fixedFlowAmount"]
-        amount.tap(); amount.typeText("68")
-        tap("fixedFlowSave")
-        XCTAssertTrue(waitForDisappearance(element("fixedFlowEditor")))
+        tap("fixedFlowIcon")
+        XCTAssertTrue(element("planIcon_spotify").isSelected, "the pick is preselected")
+        tap("planIconDone")
+        XCTAssertTrue(waitForDisappearance(element("planIconSheet")))
+        let add = app.buttons["加上"]
+        tapControl(add, in: app)
+        XCTAssertTrue(waitForDisappearance(add))
+        XCTAssertTrue(element("subscription_Netflix 家庭").waitForExistence(timeout: 5))
         XCTAssertTrue(element("subscription_Netflix 家庭").waitForExistence(timeout: 5))
     }
 
