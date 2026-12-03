@@ -247,13 +247,14 @@ final class LedgerSyncTests: XCTestCase {
     }
     func testMemoryPreparationIsPersistedBeforeResolvingAndOriginalRemainsRecoverable() throws {
         try withDirectories { _, repository, _ in
-            let chosen = ledger("选定交易")
-            var other = chosen; other.entries[0].title = "另一版本交易"; other.mutedTopics = ["off:午饭"]
+            var chosen = ledger("选定交易"); chosen.categoryMemory = ["咖啡": "餐饮"]
+            var other = chosen; other.entries[0].title = "另一版本交易"; other.mutedTopics = ["off:午饭"]; other.categoryMemory = ["午饭": "餐饮"]
             let source = Versions([chosen, other]); let versions = try source.versions()
             try repository.save(chosen)
             source.onResolve = { XCTAssertEqual(try repository.load().mutedTopics, ["off:午饭"]) }
             let result = try repository.resolve(versions, choosing: "0", source: source, prepare: { LedgerMemoryMerge.merge(chosen: $0, others: [other]) })
             XCTAssertEqual(result.entries, chosen.entries); XCTAssertEqual(result.mutedTopics, other.mutedTopics)
+            XCTAssertEqual(result.categoryMemory, chosen.categoryMemory)
             XCTAssertEqual(try repository.load(), result); XCTAssertTrue(source.resolved)
             let recovery = try XCTUnwrap(repository.recoveries().first { $0.name.hasSuffix("同步冲突时的另一版本") })
             XCTAssertEqual(try repository.readRecovery(recovery), other)
