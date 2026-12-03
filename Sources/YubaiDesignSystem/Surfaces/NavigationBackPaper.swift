@@ -105,6 +105,9 @@ extension View {
             .environment(\.yubaiRootSurface, false).environment(\.yubaiFormSurface, false)
             #if os(iOS)
             .background { NavigationBackPaper().frame(width: YubaiSpace.none, height: YubaiSpace.none) }
+            // SwiftUI owns the navigation item and rewrites hidesBackButton whenever it updates it (a save, a toast);
+            // declared here, it stays hidden and only NavigationBackPaper's DS back item shows on pushed pages.
+            .navigationBarBackButtonHidden(true)
             .toolbar(.visible, for: .navigationBar)
             .toolbarBackground(YubaiColor.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)

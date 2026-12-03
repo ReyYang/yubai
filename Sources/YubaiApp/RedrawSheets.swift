@@ -60,6 +60,7 @@ struct RevealSheetContainer<Content: View>: View {
     @ViewBuilder let content: (Binding<Bool>, CGFloat) -> Content
     @Environment(\.dsReduceMotion) private var reduced
     @State private var atTop = true
+    @State private var keyboard = RevealKeyboard()
     /// nil until a drag decides; true once the sheet took it over, false when it stays with the content.
     @State private var dragOwned: Bool?
     /// Goes false however the drag ends, including when the system cancels it without `onEnded`.
@@ -72,6 +73,7 @@ struct RevealSheetContainer<Content: View>: View {
                 EntryScrimView(motion: motion, color: DS.Color.scrim, close: requestClose)
                     .ignoresSafeArea()
                 content($atTop, bottom)
+                    .modifier(RevealKeyboardLift(keyboard: keyboard, bottom: bottom))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     // Once the sheet owns the drag, the control under the finger lets go and the form stops scrolling.
                     .disabled(dragOwned == true)
@@ -87,6 +89,10 @@ struct RevealSheetContainer<Content: View>: View {
         }
         // The keyboard rises over the sheet; the sheet itself never moves for it.
         .ignoresSafeArea(.keyboard)
+        // Read outside the line above, which hides the keyboard from the sheet; `RevealKeyboardLift` lifts the form.
+        .background {
+            Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { keyboard.overlap = $0 }
+        }
         .onChange(of: dragging) { _, active in
             guard !active else { return }
             // Cleared after the touch is fully over, so the control under the finger stays off through its release.
@@ -117,6 +123,24 @@ struct RevealSheetContainer<Content: View>: View {
                 motion.release(value, reduced: reduced, canClose: !dirty, onClose: onClose)
                 if wouldClose && dirty { askDiscard() }
             }
+    }
+}
+
+/// How far the keyboard (or, without one, the bottom safe area) reaches up from the screen's bottom edge.
+@Observable private final class RevealKeyboard {
+    var overlap: CGFloat = .zero
+}
+
+/// The sheet and its base stay put while the keyboard is up; the content's safe area ends above the keyboard, so
+/// the form scrolls clear of it and the bottom button sits `DS.Space.s8` over it, moving with the system keyboard.
+/// Only this modifier reads the overlap: an interactive keyboard drag relayouts the form without rebuilding it.
+private struct RevealKeyboardLift: ViewModifier {
+    let keyboard: RevealKeyboard
+    let bottom: CGFloat
+
+    func body(content: Content) -> some View {
+        let overlap = keyboard.overlap
+        content.safeAreaPadding(.bottom, overlap > bottom ? overlap - bottom + DS.Space.s8 : .zero)
     }
 }
 
