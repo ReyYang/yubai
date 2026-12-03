@@ -1,4 +1,5 @@
 import SwiftUI
+import YubaiDesignSystem
 
 /// Batch C1 (旧页面重画 · 第一轮): numbers the canvas draws that have no design token yet.
 enum RedrawSpec {
@@ -89,6 +90,11 @@ enum RedrawSpec {
     static let planInstallmentsMax = 2400
     /// Day grid columns. canvas C1-Plan-Day
     static let planDayColumns = 7
+    /// The 图标 sheet's tiles, and the category glyph in its 自动 tile. canvas C1-Plan-Icon
+    static let planIconTile: CGFloat = 52
+    static let planIconAutoGlyph: CGFloat = 24
+    /// How far the name tile's 44 pt target reaches past its 36 pt tile on each side. canvas C1-Plus-Spec (热区 44)
+    static let planNameTileReach = (DS.Size.tapMin - DS.Size.iconTile) / 2
 
     // MARK: 拍小票 (第二轮)
     /// The sheet's top sits this far above the safe area's top edge. canvas C1-Receipt (top 52)

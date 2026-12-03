@@ -47,6 +47,54 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         XCTAssertTrue(element("addSubcategory").waitForExistence(timeout: 5))
     }
 
+    /// 固定收支「+」opens 加固定收支; the name tile follows the name until 图标 picks one, and 加上 lists the plan.
+    func testPlusAddsAFixedFlowWithAPickedIcon() {
+        launch(["-YubaiSettingsFixture", "recurring"])
+        XCTAssertTrue(element("recurringScroll").waitForExistence(timeout: 5))
+        XCTAssertEqual(element("navAdd").label, "加固定收支")
+        tap("navAdd")
+        XCTAssertTrue(element("fixedFlowEditor").waitForExistence(timeout: 5))
+        let name = app.textFields["fixedFlowTitle"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap(); name.typeText("Netflix")
+        label("fixedFlowIcon", contains: "Netflix")
+        let amount = app.textFields["fixedFlowAmount"]
+        amount.tap(); amount.typeText("68")
+        // The tile takes the keyboard down as it opens 图标.
+        tap("fixedFlowIcon")
+        XCTAssertTrue(element("planIconSheet").waitForExistence(timeout: 5))
+        XCTAssertEqual(element("planIcon_auto").label, "自动")
+        tap("planIcon_spotify")
+        tap("planIconDone")
+        XCTAssertTrue(waitForDisappearance(element("planIconSheet")))
+        label("fixedFlowIcon", contains: "Spotify")
+        name.tap(); name.typeText(" 家庭")
+        label("fixedFlowIcon", contains: "Spotify")
+        tap("fixedFlowIcon")
+        XCTAssertTrue(element("planIcon_spotify").isSelected, "the pick is preselected")
+        tap("planIconDone")
+        XCTAssertTrue(waitForDisappearance(element("planIconSheet")))
+        // A new plan repeats: 其他 offers no 一次 (the page lists only repeating plans).
+        // The editor's own identifier covers its chips', so they are found by label.
+        let other = app.buttons["其他"]
+        tapControl(other, in: app)
+        XCTAssertTrue(app.buttons["每周"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["一次"].exists)
+        tapControl(other, in: app)
+        let add = app.buttons["加上"]
+        tapControl(add, in: app)
+        XCTAssertTrue(waitForDisappearance(add))
+        let row = element("subscription_Netflix 家庭")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        // Reopened, the plan keeps the picked icon.
+        tapControl(row, in: app)
+        XCTAssertTrue(element("fixedFlowEditor").waitForExistence(timeout: 5))
+        label("fixedFlowIcon", contains: "Spotify")
+        tap("fixedFlowIcon")
+        XCTAssertTrue(element("planIcon_spotify").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("planIcon_spotify").isSelected, "the saved icon is selected")
+    }
+
     func testCycleSheetPreviewsAndSavesWeekendShift() {
         launch(["-YubaiSettingsFixture", "cycle"])
         XCTAssertTrue(element("cycleSheet").waitForExistence(timeout: 5))

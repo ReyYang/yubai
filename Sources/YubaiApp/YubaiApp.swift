@@ -72,6 +72,8 @@ enum AppSheet: Identifiable {
     case editEntry(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
     case ask(String)
     case frequentEntries
+    /// 固定收支「+」: the 加固定收支 editor, which reveals above every sheet (`FixedFlowEditorRequest`).
+    case newFixedFlow
     var id: String { String(describing: self) }
     var motionSource: String? {
         switch self {
@@ -312,8 +314,8 @@ struct RootView: View {
                 // One already saved or discarded was only closing: it goes now. A shortcut waiting on a draft stays
                 // bound to it (`NavigationState.captureAwaitingDiscard`) and asks again after unlocking; one whose
                 // draft goes here (导入's 拍小票 goes with 导入) is dropped with it, never opened unasked.
-                if let r = store.navigation.fixedFlowEditor, r.saved || r.leaving { store.navigation.fixedFlowEditor = nil }
-                if let r = store.navigation.receipt, r.saved || r.leaving { store.navigation.receipt = nil }
+                // A shortcut whose 不保存 was already accepted opens after unlocking (`NavigationState.dropOrphanedCapture`).
+                store.navigation.removeClosingDrafts()
                 store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.navigation.warning = nil; store.ledger.locked = true
                 backgroundedAt = .now
             }
@@ -410,6 +412,7 @@ struct RootView: View {
         }
         .onChange(of: store.ledger.locked) { _, value in if !value { Task { await store.configureSync(); store.runCycleMaintenance() }; if store.navigation.pendingSavingPage { store.navigation.pendingSavingPage = false; store.openSavingPage() }; store.navigation.reissueCaptureAfterUnlock(); if let pending = store.navigation.pendingQuickSheet { store.navigation.pendingQuickSheet = nil; store.requestCaptureSheet(pending) }
             else if let url = store.navigation.importedURL { store.navigation.sheet = url.pathExtension.lowercased() == "yubaibackup" ? .backup : .imports } } }
+        .modifier(PendingCaptureOpener())
     }
     private var mainContentWithInboxLifecycle: some View {
         mainContent.onAppear {
@@ -577,12 +580,25 @@ struct RootView: View {
     }
     @ViewBuilder func sheetView(_ sheet: AppSheet) -> some View {
         switch sheet {
-        case .addEntry, .prefilledEntry, .editEntry, .screenshotCapture, .screenshotReview: EmptyView()
+        case .addEntry, .prefilledEntry, .editEntry, .screenshotCapture, .screenshotReview, .newFixedFlow: EmptyView()
         case .imports: ImportView()
         case .ask: EmptyView()
         case .backup: BackupView()
         case .syncVersions: SyncVersionsView()
         case .frequentEntries: FrequentEntriesView().manualSheetHeader("编辑常用", cancelTitle: "关闭", showsAction: false)
+        }
+    }
+}
+
+/// A shortcut whose discarded draft was taken away mid-close (`NavigationState.dropOrphanedCapture`) opens now;
+/// under the lock or while loading, the unlock and the load open it instead.
+private struct PendingCaptureOpener: ViewModifier {
+    @Environment(AppStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content.onChange(of: store.navigation.pendingQuickSheet?.id) { _, _ in
+            guard !store.ledger.locked, !store.ledger.loadingLedger, let pending = store.navigation.pendingQuickSheet else { return }
+            store.navigation.pendingQuickSheet = nil; store.requestCaptureSheet(pending)
         }
     }
 }

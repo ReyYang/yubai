@@ -50,6 +50,8 @@ extension AppStore {
     func requestCaptureSheet(_ next: AppSheet) {
         // A deep link or shortcut opening a sheet ends picking bills.
         selection.end()
+        // The newest shortcut wins over one still waiting for a discarded draft to finish closing.
+        navigation.captureAfterLeave = nil
         if ledger.loadingLedger || ledger.locked { navigation.pendingQuickSheet = next }
         else {
             // 固定收支 / 拍小票 sit above every other sheet: one with changes asks before it goes (its 不保存 opens
@@ -67,6 +69,7 @@ extension AppStore {
             case .addEntry: openEntrySheet()
             case .prefilledEntry(let prefill): openEntrySheet(prefill)
             case .ask(let text): openAsk(text, send: !text.isEmpty)
+            case .newFixedFlow: navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: nil)
             case .screenshotCapture(let data): navigation.sheet = nil; navigation.receipt = ReceiptRequest(imageData: data)
             case .screenshotReview(let data): navigation.sheet = nil; navigation.receipt = ReceiptRequest(imageData: data)
             case .editEntry(let id):

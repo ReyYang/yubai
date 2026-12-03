@@ -139,8 +139,8 @@ struct AnyInsettableShape: InsettableShape {
         return brand
     }
 
-    /// Default picker order, matching the canvas.
-    static let featured = ["apple", "icloud", "apple-music", "apple-tv", "netflix", "spotify", "youtube", "bilibili",
+    /// Default picker order, matching the canvas (C1-Plan-Icon).
+    static let featured = ["netflix", "spotify", "youtube", "bilibili", "apple", "icloud", "apple-music", "apple-tv",
                            "netease-cloud-music", "notion", "github", "claude", "dropbox", "xiaohongshu"]
 
     static func search(_ query: String) -> [String] {
@@ -340,7 +340,7 @@ struct SettingsGallerySpecimen: View {
             switch component {
             case "BrandTile":
                 HStack(spacing: DS.Space.s12) {
-                    ForEach([DS.Size.brandTile, SettingsSpec.rowTile, SettingsSpec.pickTile], id: \.self) { size in
+                    ForEach([DS.Size.brandTile, SettingsSpec.rowTile, RedrawSpec.planIconTile], id: \.self) { size in
                         DSBrandTile(name: "Netflix", slug: "netflix", size: size)
                     }
                 }

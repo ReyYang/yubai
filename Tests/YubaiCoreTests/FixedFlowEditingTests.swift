@@ -454,4 +454,75 @@ extension FixedFlowEditingTests {
         var fewer = opening; fewer.installments = 2
         XCTAssertEqual(try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: fewer, opening: opening, in: ledger, now: now)).installments, 2)
     }
+
+    func testIconOnlyChangeIsAChangeAndKeepsEverythingElse() throws {
+        let ledger = fixture(); let before = ledger.plans[0]
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: before.id, in: ledger, now: now))
+        XCTAssertNil(opening.iconSlug)
+        var edited = opening; edited.iconSlug = "netflix"
+        var saved = try plan(FixedFlows.update(planID: before.id, edited: edited, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(saved.iconSlug, "netflix")
+        saved.iconSlug = nil
+        XCTAssertEqual(saved, before, "only the icon changes")
+        XCTAssertThrowsError(try FixedFlows.update(planID: before.id, edited: opening, opening: opening, in: ledger, now: now)) {
+            XCTAssertEqual($0 as? FixedFlowEditError, .noChanges)
+        }
+    }
+
+    /// A paid installment the plan has not recorded as settled stays unrecorded: changing the look of a plan is not
+    /// a reason to reconcile its payments.
+    func testIconOrNameOnlyLeavesSettlementUntouched() throws {
+        var ledger = fixture(); pay("2026-09-01", in: &ledger)
+        let before = ledger.plans[0]
+        XCTAssertTrue(before.settledOccurrences.isEmpty)
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: before.id, in: ledger, now: now))
+        var edited = opening; edited.iconSlug = "netflix"; edited.title = "新房租"
+        var saved = try plan(FixedFlows.update(planID: before.id, edited: edited, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(saved.iconSlug, "netflix"); XCTAssertEqual(saved.title, "新房租")
+        saved.iconSlug = before.iconSlug; saved.title = before.title
+        XCTAssertEqual(saved, before, "settledOccurrences and everything else are identical")
+        // Any other field still reconciles as before.
+        var moved = opening; moved.category = "其他支出"
+        XCTAssertEqual(try plan(FixedFlows.update(planID: before.id, edited: moved, opening: opening, in: ledger, now: now)).settledOccurrences,
+                       [day("2026-09-01")])
+        XCTAssertTrue(FixedFlows.describeUpdate(try plan(FixedFlows.update(planID: before.id, edited: edited, opening: opening, in: ledger, now: now)),
+                                                in: ledger).contains("图标"))
+    }
+
+    /// Sync made a weekly plan monthly on the 15th while the editor was open: an icon-only save keeps that day.
+    func testIconSaveAfterSyncMadeThePlanMonthlyKeepsItsDay() throws {
+        var ledger = fixture()
+        ledger.plans[0].frequency = .weekly; ledger.plans[0].monthlyDay = nil
+        // The editor always holds a grid day (`FixedFlowForm.monthlyDay`): the weekly plan's due date's, here 1.
+        var opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now)); opening.monthlyDay = 1
+        ledger.plans[0].frequency = .monthly; ledger.plans[0].monthlyDay = 15; ledger.plans[0].dueDate = day("2026-11-15")
+        let synced = ledger.plans[0]
+        var edited = opening; edited.iconSlug = "netflix"
+        var saved = try plan(FixedFlows.update(planID: synced.id, edited: edited, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(saved.iconSlug, "netflix")
+        saved.iconSlug = synced.iconSlug
+        XCTAssertEqual(saved, synced, "the synced monthly day and everything else stay")
+    }
+
+    func testALocalMonthlyDayChangeStillApplies() throws {
+        let ledger = fixture()
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now))
+        var edited = opening; edited.monthlyDay = 20
+        let saved = try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: edited, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(saved.monthlyDay, 20)
+        XCTAssertEqual(Dates.calendar.component(.day, from: saved.dueDate), 20)
+    }
+
+    func testPickingAutoClearsTheIconAndAnUntouchedIconIsKept() throws {
+        var ledger = fixture(); ledger.plans[0].iconSlug = "apple"
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now))
+        XCTAssertEqual(opening.iconSlug, "apple")
+        var auto = opening; auto.iconSlug = nil
+        XCTAssertNil(try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: auto, opening: opening, in: ledger, now: now)).iconSlug)
+        ledger.plans[0].iconSlug = "spotify"                 // changed elsewhere while the editor was open
+        var renamed = opening; renamed.title = "新房租"
+        XCTAssertEqual(try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: renamed, opening: opening, in: ledger, now: now)).iconSlug,
+                       "spotify", "an icon the person did not touch is not written back")
+        XCTAssertEqual(try plan(update(ledger) { $0.title = "新房租" }).iconSlug, "spotify", "the field-list update keeps the icon")
+    }
 }

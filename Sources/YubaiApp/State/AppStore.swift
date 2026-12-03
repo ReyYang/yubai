@@ -71,6 +71,8 @@ import YubaiDesignSystem
                 navigation.lockBiometry = redrawFixture.lockBiometry
             } else if redrawFixture == .restore || redrawFixture.isVersions {
                 ledger.loadFailure = RedrawFixture.unreadableReason
+            } else if redrawFixture.isRecurring {
+                navigation.fixtureRoutes = [.settings, .recurring]
             } else if redrawFixture.isTriage {
                 navigation.tabRouteRequest = .triage(seed.triage)
             } else if redrawFixture.revealsLive {
@@ -91,7 +93,6 @@ import YubaiDesignSystem
             let seed = settingsFixture.makeSeed()
             navigation.fixtureRoutes = seed.route
             navigation.settingsSheet = seed.sheet
-            navigation.subscriptionDraft = seed.draft
             if let draft = seed.onboarding { navigation.onboarding = draft }
             ledger.loadingLedger = false
             install(seed.ledger)

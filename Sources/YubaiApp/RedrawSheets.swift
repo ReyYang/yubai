@@ -8,6 +8,7 @@ import YubaiDesignSystem
 struct RevealSheetHosts: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var reduced
+    @State private var openings = FixedFlowOpening.Cache()
 
     func body(content: Content) -> some View {
         let locked = store.ledger.locked
@@ -25,7 +26,8 @@ struct RevealSheetHosts: ViewModifier {
     @ViewBuilder private var sheets: some View {
         ZStack {
             if let request = store.navigation.fixedFlowEditor {
-                FixedFlowEditor(store: store, requestID: request.id, planID: request.planID, close: {
+                FixedFlowEditor(store: store, requestID: request.id, planID: request.planID,
+                                opening: openings.opening(for: request, store: store), close: {
                     if store.navigation.fixedFlowEditor?.id == request.id { store.navigation.fixedFlowEditor = nil }
                 })
                 .id(request.id)
@@ -261,6 +263,128 @@ struct RevealDiscardSheet: View {
     }
 
     private func dismissKeep() { motion.close(reduced: reduced, onClose: keep) }
+}
+
+/// 图标 (canvas C1-Plan-Icon), over 加固定收支 / 改固定收支's name tile: 自动 (the plan follows its name: a matching
+/// brand, else its category's icon) or a brand from the catalog. 完成 hands back the choice, nil for 自动.
+struct PlanIconSheet: View {
+    let categoryIcon: DS.Icon
+    let done: (String?) -> Void
+    let close: () -> Void
+    @Environment(\.dsReduceMotion) private var reduced
+    @State private var motion = EntrySheetMotion(settled: RedrawFixture.current == .planIcon)
+    @State private var query = ""
+    @State private var choice: String?
+    /// The icon the plan had when the sheet opened: kept, so a pick that lands on 完成 adds no row mid-close.
+    @State private var stored: String?
+
+    init(categoryIcon: DS.Icon, selected: String?, done: @escaping (String?) -> Void, close: @escaping () -> Void) {
+        self.categoryIcon = categoryIcon; self.done = done; self.close = close
+        _choice = State(initialValue: selected); _stored = State(initialValue: selected)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismiss).ignoresSafeArea()
+                VStack(spacing: .zero) {
+                    RevealSheetHeader(title: "图标") { RevealSheetCloseButton(action: dismiss) }
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
+                            .onChanged { motion.drag($0) }
+                            .onEnded { motion.release($0, reduced: reduced, onClose: close) })
+                    content
+                }
+                .background {
+                    UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
+                        .fill(DS.Color.bg).ignoresSafeArea(.container, edges: .bottom)
+                }
+                .frame(maxHeight: geo.size.height, alignment: .bottom)
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape, dismiss)
+                .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close))
+            }
+        }
+        // Above the keyboard while searching, so the grid and 完成 stay in reach.
+        .accessibilityIdentifier("planIconSheet")
+    }
+
+    private var content: some View {
+        VStack(spacing: .zero) {
+            HStack(spacing: DS.Space.s8) {
+                DSIconView(icon: .search, size: DS.Font.tTitle.size, color: DS.Color.ink3)
+                DSInlineTextField(title: "搜索", text: $query, autoFocus: false, embedded: true).accessibilityIdentifier("planIconSearch")
+            }
+            .padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.tapMin)
+            .background(DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+            // One search field stays mounted (and focused) whatever the room. The unfiltered grid holds the
+            // results' height, so a search never moves 完成; with less room (keyboard, large type) the results
+            // area alone shrinks, to one row at least, and scrolls.
+            ViewThatFits(in: .vertical) {
+                grid(slugs(for: ""), live: false)
+                Color.clear.frame(height: RedrawSpec.planIconTile)
+            }
+                .hidden()
+                .layoutPriority(-1)
+                .overlay(alignment: .top) {
+                    // Room past the edge rows for the selection ring, which the scroll view would clip.
+                    ScrollView { grid(slugs(for: query), live: true).padding(.vertical, DS.Space.s8) }
+                        .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
+                        .padding(.vertical, -DS.Space.s8)
+                }
+                .padding(.top, SettingsSpec.previewTop)
+            // The pick lands at once; the close spring only takes the sheet away.
+            DSButton("完成") { done(choice); motion.close(reduced: reduced, onClose: close) }
+                .accessibilityIdentifier("planIconDone").padding(.top, DS.Space.s28)
+        }
+        .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4)
+    }
+
+    /// Five equal columns edge to edge, each tile centred in its own (canvas C1-Plan-Icon).
+    private func grid(_ slugs: [String], live: Bool) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: .zero), count: DSLayout.categoryRow), spacing: SettingsSpec.cardInset) {
+            tile(nil)
+            ForEach(slugs, id: \.self) { slug in tile(slug) }
+        }
+        .accessibilityHidden(!live)
+    }
+
+    /// A stored icon outside the featured brands still shows, first, before any search.
+    private func slugs(for query: String) -> [String] {
+        let found = DSBrandCatalog.search(query)
+        guard query.isEmpty, let stored, !found.contains(stored), DSBrandCatalog.brand(stored) != nil else { return found }
+        return [stored] + found
+    }
+
+    private func tile(_ slug: String?) -> some View {
+        let on = choice == slug
+        let size = RedrawSpec.planIconTile, radius = RedrawSpec.planIconTile * SettingsSpec.tileRadius
+        return Button { choice = slug } label: {
+            Group {
+                if let slug { DSBrandTile(name: slug, slug: slug, size: size) }
+                else {
+                    DSIconView(icon: categoryIcon, size: RedrawSpec.planIconAutoGlyph, color: DS.Color.ink2)
+                        .frame(width: size, height: size)
+                        .background(DS.Color.surface, in: .rect(cornerRadius: radius, style: .continuous))
+                }
+            }
+            .overlay {
+                if on {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).inset(by: -DS.Size.segmentedInset)
+                        .stroke(DS.Color.accent, lineWidth: SettingsSpec.markGap)
+                } else {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(DS.Color.separator, lineWidth: DS.Stroke.hairline)
+                }
+            }
+        }
+        .dsPressStyle()
+        .accessibilityLabel(slug.flatMap { s in BrandIcons.catalog.first { $0.slug == s }?.name } ?? "自动")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("planIcon_" + (slug ?? "auto"))
+    }
+
+    private func dismiss() { motion.close(reduced: reduced, onClose: close) }
 }
 
 /// Which account: a half sheet listing the usable accounts, the chosen one ticked. Shared by 加固定收支 (从哪付 /

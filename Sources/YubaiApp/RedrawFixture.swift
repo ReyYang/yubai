@@ -12,6 +12,8 @@ enum RedrawFixture: String, CaseIterable {
     case triageLast = "Triage-Last", triageDark = "Triage-Dark"
     case plan = "Plan", planFilled = "Plan-Filled", planFilledMore = "Plan-Filled-More", planDay = "Plan-Day"
     case planIncome = "Plan-Income", planIncomeMore = "Plan-Income-More", planEdit = "Plan-Edit", planDiscard = "Plan-Discard"
+    case planBrand = "Plan-Brand", planIcon = "Plan-Icon"
+    case recurring = "Recurring", recurringEmpty = "Recurring-Empty"
     case receipt = "Receipt", receiptPicked = "Receipt-Picked", receiptMerged = "Receipt-Merged", receiptReading = "Receipt-Reading"
     case receiptFail = "Receipt-Fail", receiptNetFail = "Receipt-NetFail", receiptNoAI = "Receipt-NoAI", receiptDark = "Receipt-Dark"
     case receiptCamera = "Receipt-Camera"
@@ -26,14 +28,15 @@ enum RedrawFixture: String, CaseIterable {
         #endif
     }()
 
-    /// The boards' 今天 (the triage bill is from 11月28日, the versions run back to it).
-    var now: Date { Dates.parse("2026-11-30 16:00:00")! }
+    /// The boards' 今天 (the triage bill is from 11月28日, the versions run back to it; 固定收支's list is on 12月3日).
+    var now: Date { Dates.parse(isRecurring ? "2026-12-03 09:00:00" : "2026-11-30 16:00:00")! }
 
     var isLock: Bool { [.lock, .lockFail, .lockLocked, .lockDark].contains(self) }
     var isVersions: Bool { [.versions, .versionsConfirm, .versionsRestoring, .versionsAX].contains(self) }
     var isTriage: Bool { [.triage, .triageSource, .triageCoffee, .triageNone, .triageLast, .triageDark].contains(self) }
     var isPlan: Bool { rawValue.hasPrefix("Plan") }
     var isReceipt: Bool { rawValue.hasPrefix("Receipt") }
+    var isRecurring: Bool { self == .recurring || self == .recurringEmpty }
     var revealsLive: Bool { self == .planReveal || self == .receiptReveal }
 
     var lockFeedback: LockFeedback? { self == .lockFail ? .notRecognized : nil }
@@ -89,6 +92,7 @@ enum RedrawFixture: String, CaseIterable {
             + [Category("其他支出"), Category("工资", income: true), Category("其他收入", income: true)]
         ledger.preferences.categoryOrder = Self.categories
         if isPlan { seedPlans(&ledger, bank: bank.id) }
+        if self == .recurring { seedRecurring(&ledger, bank: bank.id) }
         guard isTriage else { return (ledger, []) }
         var ids: [UUID] = []
         for _ in 0..<29 {
@@ -122,6 +126,8 @@ extension RedrawFixture {
             plan.autoPaySince = Dates.parse("2026-11-01")
             ledger.plans = [plan]
         }
+        // 认出品牌 / 选图标: 会员订阅 with its 循环 icon.
+        if self == .planBrand || self == .planIcon { ledger.categories.append(Category("会员订阅", "repeat")) }
         // Arrival confirmation is on: a monthly salary saved here becomes the payday anchor (C1-Plan-Income-More).
         if self == .planIncomeMore { ledger.paydayConfirmSince = Dates.parse("2026-12-15") }
     }
@@ -139,6 +145,10 @@ extension RedrawFixture {
             if self == .planIncomeMore { form.intoFixedSavings = true }
         case .planEdit, .planDiscard:
             form.amount = "4500"
+        case .planBrand, .planIcon:
+            form.title = "Netflix"; form.amount = "68"; form.category = "会员订阅"; form.monthlyDay = 20
+            // 选图标 shows Netflix picked; 认出品牌 has it from the name.
+            if self == .planIcon { form.iconSlug = "netflix" }
         default: break
         }
     }
@@ -146,12 +156,31 @@ extension RedrawFixture {
     var planMoreOpen: Bool? {
         switch self {
         case .planFilledMore, .planIncomeMore, .planEdit, .planDiscard: true
-        case .plan, .planFilled, .planDay, .planIncome: false
+        case .plan, .planFilled, .planDay, .planIncome, .planBrand, .planIcon: false
         default: nil
         }
     }
 
     var planExpansion: FixedFlowExpansion? { self == .planDay ? .day : nil }
+
+    /// C1-Recurring: five monthly plans, four paid from accounts the board names, 工资 coming in.
+    fileprivate func seedRecurring(_ ledger: inout Ledger, bank: UUID) {
+        let card = Account(name: "信用卡", kind: .credit, balance: 0, at: Dates.parse("2026-10-01")!)
+        let alipay = Account(name: "支付宝", kind: .cash, balance: 300_000, at: Dates.parse("2026-10-01")!)
+        ledger.accounts += [card, alipay]
+        ledger.categories += [Category("会员订阅", "repeat"), Category("运动")]
+        let rows: [(String, Int64, Int, UUID, Bool, String)] = [
+            ("iCloud", 2_100, 5, bank, false, "会员订阅"), ("工资", 1_500_000, 10, bank, true, "工资"),
+            ("房租", 420_000, 15, bank, false, "居住"), ("Netflix", 6_800, 20, card.id, false, "会员订阅"),
+            ("健身房", 29_900, 1, alipay.id, false, "运动"),
+        ]
+        ledger.plans = rows.map { title, amount, day, account, inflow, category in
+            var plan = FixedFlows.newPlan(FixedFlowDraft(title: title, amount: amount, frequency: .monthly, monthlyDay: day,
+                                                         firstDate: now, inflow: inflow, category: category, accountID: account), now: now)
+            plan.autoPaySince = nil
+            return plan
+        }
+    }
 }
 
 // MARK: 拍小票 (第二轮)

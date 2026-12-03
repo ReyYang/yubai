@@ -19,10 +19,7 @@ struct RecurringView: View {
         let subscriptions = SettingsSummary.fixedPlans(in: ledger, now: now)
         let shown = month ?? store.settingsFixture?.calendarMonth ?? Dates.calendar.dateInterval(of: .month, for: now)!.start
         VStack(spacing: .zero) {
-            OverviewNavigationBar(title: "固定收支", add: {
-                store.navigation.subscriptionDraft = SubscriptionDraft(day: Dates.calendar.component(.day, from: now))
-                store.navigation.settingsSheet = .subAdd
-            }, addLabel: "添加订阅")
+            OverviewNavigationBar(title: "固定收支", add: { store.requestCaptureSheet(.newFixedFlow) }, addLabel: "加固定收支")
             ScrollView {
                 VStack(alignment: .leading, spacing: .zero) {
                     HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
@@ -39,13 +36,19 @@ struct RecurringView: View {
                         VStack(spacing: .zero) {
                             ForEach(Array(subscriptions.enumerated()), id: \.element.plan.id) { index, item in
                                 subscriptionRow(item.plan, due: item.due, now: now, separator: index > 0)
+                                    .transition(appear)
                             }
                         }
                         .padding(.horizontal, SettingsSpec.cardInset)
                         .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
                         .padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.cardTop)
+                        // 加上 / a save that moves a plan: rows slide to their due order (smooth); with reduced motion
+                        // they only fade. Scoped to the list: the total and the calendar change without motion.
+                        .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: subscriptions.map(\.plan.id))
+                        .transition(appear)
                     }
-                }.padding(.bottom, DS.Space.s28)
+                }
+                .padding(.bottom, DS.Space.s28)
             }.scrollIndicators(.hidden).accessibilityIdentifier("recurringScroll")
         }
         .background(DS.Color.bg.ignoresSafeArea())
@@ -53,6 +56,11 @@ struct RecurringView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+    }
+
+    /// A new row and the list card fade in, also with reduced motion.
+    private var appear: AnyTransition {
+        .opacity.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity))
     }
 
     private func subscriptionRow(_ plan: Plan, due: Date, now: Date, separator: Bool) -> some View {
@@ -93,6 +101,7 @@ struct SubscriptionCalendar: View {
     let now: Date
     let ledger: Ledger
     let step: (Int) -> Void
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     private struct Mark: Identifiable {
         let id: UUID
@@ -128,6 +137,9 @@ struct SubscriptionCalendar: View {
                     cell(day, marks: marks[day] ?? [], inCycle: date >= Dates.day(cycle.start) && date <= Dates.day(cycle.end))
                 }
             }
+            // A plan added or stopped: its marks fade in or out. Stepping months keeps the same plans, so only the
+            // whole grid's crossfade runs then.
+            .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity), value: Set(marks.values.joined().map(\.id)))
             .id(month)
             .transition(.opacity)
         }
@@ -162,6 +174,7 @@ struct SubscriptionCalendar: View {
                         Text("+\(marks.count - 2)").dsText(SettingsSpec.more).foregroundStyle(DS.Color.ink3).padding(.leading, SettingsSpec.markOverlap)
                     }
                 }
+                .transition(.opacity)
             }
         }
         .padding(.top, SettingsSpec.markTop)

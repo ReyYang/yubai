@@ -3,6 +3,36 @@ import YubaiCore
 import YubaiDesignSystem
 
 /// Which fixed flow the editor is open for: a new one, or `planID`.
+/// 加固定收支 / 改固定收支 as it opens: the plan's form, the same form with a design fixture applied, and whether
+/// 到日子自动记一笔 is locked off.
+struct FixedFlowOpening {
+    let initial: FixedFlowForm
+    let form: FixedFlowForm
+    let autoPayLocked: Bool
+
+    @MainActor init(planID: UUID?, store: AppStore) {
+        let ledger = store.ledger.current, now = store.ledger.financialNow
+        var start = FixedFlowForm.load(planID: planID, in: ledger, now: now)
+        if start.anchorLocked(planID: planID, initial: start, in: ledger, now: now) { start.autoPay = false }
+        var form = start
+        RedrawFixture.current?.adjustPlanForm(&form)
+        initial = start; self.form = form
+        autoPayLocked = form.anchorLocked(planID: planID, initial: start, in: ledger, now: now)
+    }
+
+    /// Held by the host for its lifetime: the opening of the request on screen, loaded on its first pass only, so
+    /// later passes neither repeat the work nor make the host depend on the ledger.
+    @MainActor final class Cache {
+        private var entry: (id: UUID, opening: FixedFlowOpening)?
+        func opening(for request: FixedFlowEditorRequest, store: AppStore) -> FixedFlowOpening {
+            if let entry, entry.id == request.id { return entry.opening }
+            let opening = FixedFlowOpening(planID: request.planID, store: store)
+            entry = (request.id, opening)
+            return opening
+        }
+    }
+}
+
 struct FixedFlowEditorRequest: Equatable, Identifiable {
     let id = UUID()
     var planID: UUID?
@@ -30,6 +60,8 @@ struct FixedFlowForm: Equatable {
     var estimated = false
     var intoFixedSavings = false
     var installments: Int?
+    /// A brand picked on 图标; nil (自动) follows the name, so renaming never changes a picked one.
+    var iconSlug: String?
 
     var cents: Int64? { (try? Money.parse(amount)).flatMap { $0 > 0 ? $0 : nil } }
     var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -42,7 +74,7 @@ struct FixedFlowForm: Equatable {
         return FixedFlowDraft(title: trimmedTitle, amount: cents, frequency: frequency,
                               monthlyDay: frequency == .monthly ? monthlyDay : nil, firstDate: firstDate, inflow: inflow,
                               category: category, accountID: accountID, installments: installments, autoPay: autoPay,
-                              estimated: estimated, intoFixedSavings: inflow && intoFixedSavings)
+                              estimated: estimated, intoFixedSavings: inflow && intoFixedSavings, iconSlug: iconSlug)
     }
 }
 
@@ -65,6 +97,7 @@ extension FixedFlowForm {
             form.estimated = edit.estimated
             form.intoFixedSavings = edit.intoFixedSavings
             form.installments = edit.installments
+            form.iconSlug = edit.iconSlug
         } else {
             form.monthlyDay = Dates.calendar.component(.day, from: now)
             form.firstDate = Dates.day(now)
@@ -104,6 +137,7 @@ extension FixedFlowForm {
         edit.title = trimmedTitle; edit.amount = cents ?? 0; edit.frequency = frequency; edit.date = Dates.day(firstDate)
         edit.monthlyDay = monthlyDay; edit.accountID = accountID; edit.category = category; edit.installments = installments
         edit.autoPay = autoPay; edit.estimated = estimated; edit.intoFixedSavings = inflow && intoFixedSavings
+        edit.iconSlug = iconSlug
         return edit
     }
 
@@ -145,10 +179,12 @@ struct FixedFlowEditor: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var motion: EntrySheetMotion
     @State private var form: FixedFlowForm
-    private let initial: FixedFlowForm
+    /// The form as it opened: taken once per request, not again when a ledger change rebuilds this view.
+    @State private var initial: FixedFlowForm
     @State private var moreOpen: Bool
     @State private var expansion: FixedFlowExpansion?
     @State private var pickingAccount = false
+    @State private var pickingIcon: Bool
     @State private var categoryPicker: EntrySheetViewModel?
     @State private var confirmingDiscard = false
     /// The shortcut the confirm is answering (nil: the person's own close). Its buttons act on this one only.
@@ -160,23 +196,20 @@ struct FixedFlowEditor: View {
     @State private var saved = false
     @FocusState private var focus: FixedFlowField?
 
-    init(store: AppStore, requestID: UUID, planID: UUID?, close: @escaping () -> Void) {
+    /// The form as it opens, worked out once per request by the host (`FixedFlowOpening.Cache`), not on every rebuild.
+    init(store: AppStore, requestID: UUID, planID: UUID?, opening: FixedFlowOpening, close: @escaping () -> Void) {
         self.store = store
         self.requestID = requestID
         self.planID = planID
         self.close = close
         let fixture = RedrawFixture.current
-        var start = FixedFlowForm.load(planID: planID, in: store.ledger.current, now: store.ledger.financialNow)
-        if start.anchorLocked(planID: planID, initial: start, in: store.ledger.current, now: store.ledger.financialNow) { start.autoPay = false }
-        initial = start
-        var current = start
-        fixture?.adjustPlanForm(&current)
-        _form = State(initialValue: current)
-        _autoPayLocked = State(initialValue: current.anchorLocked(planID: planID, initial: start, in: store.ledger.current,
-                                                                  now: store.ledger.financialNow))
-        _moreOpen = State(initialValue: fixture?.planMoreOpen ?? (planID != nil && start.moreIsSet))
+        _initial = State(initialValue: opening.initial)
+        _form = State(initialValue: opening.form)
+        _autoPayLocked = State(initialValue: opening.autoPayLocked)
+        _moreOpen = State(initialValue: fixture?.planMoreOpen ?? (planID != nil && opening.initial.moreIsSet))
         _expansion = State(initialValue: fixture?.planExpansion)
         _confirmingDiscard = State(initialValue: fixture == .planDiscard)
+        _pickingIcon = State(initialValue: fixture == .planIcon)
         _motion = State(initialValue: EntrySheetMotion(settled: fixture != nil && fixture?.revealsLive != true, reveals: true))
     }
 
@@ -204,6 +237,10 @@ struct FixedFlowEditor: View {
                                  pick: { id in form.accountID = id; if id == nil { form.autoPay = false } },
                                  close: { pickingAccount = false })
             }
+            if pickingIcon {
+                PlanIconSheet(categoryIcon: categoryIcon, selected: form.iconSlug,
+                              done: { form.iconSlug = $0 }, close: { pickingIcon = false })
+            }
             if let picker = categoryPicker {
                 EntrySheetOverlay(model: picker, onClose: { categoryPicker = nil }).id(picker.id)
             }
@@ -211,13 +248,15 @@ struct FixedFlowEditor: View {
                 RevealDiscardSheet(title: "不保存改动？", consequence: consequence,
                                    keep: { confirmingDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil },
                                    leave: {
-                                       confirmingDiscard = false
-                                       // Leaving from now on: a shortcut arriving during the close spring opens at once.
-                                       store.navigation.updateDraft(requestID, leaving: true)
-                                       let token = askingFor
+                                       // Leaving from now on: a shortcut arriving during the close spring opens at
+                                       // once. A newer one than this confirm answers keeps the draft and is asked about.
+                                       guard store.navigation.leaveDraft(requestID, answering: askingFor) else {
+                                           askingFor = store.navigation.captureAwaitingDiscard?.id; return
+                                       }
+                                       confirmingDiscard = false; askingFor = nil
                                        motion.close(reduced: reduced) {
-                                           // Taken before closing (closing drops it); nil if a newer shortcut took over.
-                                           let next = store.navigation.takeCapture(token)
+                                           // Nil if a newer shortcut took over meanwhile.
+                                           let next = store.navigation.takeAfterLeave(requestID)
                                            close()
                                            if let next { store.requestCaptureSheet(next) }
                                        }
@@ -237,7 +276,8 @@ struct FixedFlowEditor: View {
         // A shortcut waits to open something else and this draft is the one to ask (`AppStore.requestCaptureSheet`).
         .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
             guard let pending = store.navigation.captureAwaitingDiscard, pending.owner == requestID else { return }
-            focus = nil; askingFor = pending.id; confirmingDiscard = true
+            // The 图标 search keeps its own focus: the sheet goes, so the confirm is not under the keyboard.
+            focus = nil; pickingIcon = false; askingFor = pending.id; confirmingDiscard = true
         }
         .onChange(of: store.ledger.ledgerRevision) { _, _ in refreshAnchorLock() }
         .onChange(of: store.ledger.timeRevision) { _, _ in refreshAnchorLock() }
@@ -251,8 +291,10 @@ struct FixedFlowEditor: View {
         .onChange(of: form.estimated) { _, estimated in if estimated { form.autoPay = false } }
         .onChange(of: form.frequency) { _, frequency in if frequency == .once { form.installments = nil } }
         // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it, and panels on top fold
-        // away as 拍小票's do (a shortcut the confirm held waits for the unlock: `AppStore.parkCaptureForUnlock`).
-        .onChange(of: store.ledger.locked) { _, locked in if locked { focus = nil; categoryPicker = nil; confirmingDiscard = false; askingFor = nil } }
+        // away as 拍小票's do (a shortcut the confirm held asks again after unlocking: `NavigationState.reissueCaptureAfterUnlock`).
+        .onChange(of: store.ledger.locked) { _, locked in
+            if locked { focus = nil; categoryPicker = nil; pickingIcon = false; confirmingDiscard = false; askingFor = nil }
+        }
     }
 
     /// The consequence line: only an amount that changed has somewhere to go back to.
@@ -321,10 +363,12 @@ struct FixedFlowEditor: View {
     @ViewBuilder private var nameAndAmount: some View {
         let filled = !form.trimmedTitle.isEmpty
         HStack(spacing: DS.Space.s12) {
-            DSIconView(icon: categoryIcon, size: DS.Size.icon, color: filled ? DS.Color.accentInk : DS.Color.ink3)
-                .frame(width: DS.Size.iconTile, height: DS.Size.iconTile)
-                .background(filled ? DS.Color.accentSoft : DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-                .accessibilityHidden(true)
+            Button { focus = nil; pickingIcon = true } label: { nameTile(filled: filled) }
+                .dsPressStyle()
+                .padding(-RedrawSpec.planNameTileReach)
+                .accessibilityLabel("图标，" + iconName)
+                .accessibilityIdentifier("fixedFlowIcon")
+                .allowsHitTesting(motion.opened)
             DSFormTextField(label: "名字", prompt: "名字", text: $form.title, font: DS.Font.tTitle, weight: .regular, identifier: "fixedFlowTitle")
                 .focused($focus, equals: .title)
                 .submitLabel(.next)
@@ -340,6 +384,36 @@ struct FixedFlowEditor: View {
                 .focused($focus, equals: .amount)
                 .allowsHitTesting(motion.opened)
         }
+    }
+
+    /// What the name tile shows: the picked brand, else the brand the name reads as (`BrandIcons.match`, the rule
+    /// list rows and calendar marks use), else the category's icon. Following the name, it crossfades (snappy).
+    private var tileBrand: String? {
+        form.iconSlug ?? (form.trimmedTitle.isEmpty ? nil : DSBrandCatalog.resolve(name: form.trimmedTitle, slug: nil)?.slug)
+    }
+
+    /// What VoiceOver reads after 图标: the brand's name, else the category.
+    private var iconName: String {
+        tileBrand.flatMap { slug in BrandIcons.catalog.first { $0.slug == slug }?.name } ?? Classification.displayCategory(form.category)
+    }
+
+    private func nameTile(filled: Bool) -> some View {
+        let brand = tileBrand
+        return ZStack {
+            Group {
+                if let brand { DSBrandTile(name: brand, slug: brand, size: DS.Size.iconTile) }
+                else {
+                    DSIconView(icon: categoryIcon, size: DS.Size.icon, color: filled ? DS.Color.accentInk : DS.Color.ink3)
+                        .frame(width: DS.Size.iconTile, height: DS.Size.iconTile)
+                        .background(filled ? DS.Color.accentSoft : DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+                }
+            }
+            .id(brand ?? "")
+            .transition(.opacity)
+        }
+        .frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
+        .contentShape(Rectangle())
+        .animation(DSMotion.animation(.control, reduceMotion: reduced), value: brand)
     }
 
     /// 9 integer digits shrink from n-spine-lg 20 to t-title 17 rather than wrap.
@@ -376,7 +450,7 @@ struct FixedFlowEditor: View {
         .accessibilityIdentifier("fixedFlowSchedule")
         if expansion == .otherFrequency {
             HStack(spacing: RedrawSpec.planChipGap) {
-                ForEach(FixedFlowEditor.otherFrequencies) { value in frequencyChip(value, title: value.label) }
+                ForEach(otherFrequencies) { value in frequencyChip(value, title: value.label) }
             }
             .padding(.horizontal, DS.Space.s16).padding(.bottom, DS.Space.s12)
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -445,7 +519,7 @@ struct FixedFlowEditor: View {
 
     /// 其他: once a frequency was picked from it, the chip says which.
     private var otherChip: some View {
-        let picked = !FixedFlowEditor.otherFrequencies.contains(form.frequency) ? nil : form.frequency
+        let picked = !otherFrequencies.contains(form.frequency) ? nil : form.frequency
         return Button { toggle(.otherFrequency) } label: {
             chipLabel(picked?.label ?? "其他", on: picked != nil, chevron: true)
         }
@@ -645,7 +719,10 @@ struct FixedFlowEditor: View {
 
     // MARK: Loading
 
-    static let otherFrequencies: [Frequency] = [.once, .weekly, .fortnightly, .quarterly, .halfYearly]
+    /// 其他's choices. A new plan has no 一次: the 固定收支 page lists only repeating ones, so it would vanish once added.
+    private var otherFrequencies: [Frequency] {
+        [.once, .weekly, .fortnightly, .quarterly, .halfYearly].filter { $0 != .once || planID != nil }
+    }
 
     static func defaultIncomeCategory(in store: AppStore) -> String {
         let names = FixedFlows.categories(inflow: true, in: store.ledger.current)

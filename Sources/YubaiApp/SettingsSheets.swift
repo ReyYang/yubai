@@ -8,7 +8,6 @@ import UIKit
 /// Every settings, account and first-open sheet. One stable root host presents them.
 enum SettingsSheet: Hashable, Identifiable {
     case cycle, saving, appearance, export, apiKey(enabling: Bool), weeklyTime
-    case subAdd, subIcon
     case addCategory(income: Bool), addSubcategory(category: String, income: Bool)
     case renameSubcategory(category: String, sub: String, income: Bool)
     case captureCard(String), captureMerchant(String), captureAddCard
@@ -62,15 +61,6 @@ enum AccountType: String, CaseIterable, Hashable, Identifiable {
     static var gridItems: [DSTypeGrid.Item] { allCases.map { DSTypeGrid.Item(id: $0.rawValue, title: $0.title, icon: $0.icon) } }
 }
 
-/// The subscription being added, kept while the icon picker is open.
-struct SubscriptionDraft: Equatable {
-    var name = ""
-    var amount: Int64?
-    var day = Dates.calendar.component(.day, from: Dates.now)
-    var yearly = false
-    var slug: String?
-}
-
 struct SettingsSheetHost: View {
     let sheet: SettingsSheet
     @Environment(AppStore.self) private var store
@@ -85,8 +75,6 @@ struct SettingsSheetHost: View {
         case .export: ExportSheet()
         case .apiKey(let enabling): APIKeySheet(enabling: enabling)
         case .weeklyTime: WeeklyTimeSheet()
-        case .subAdd: SubscriptionAddSheet()
-        case .subIcon: SubscriptionIconSheet()
         case .addCategory(let income): TextEntrySheet(title: income ? "添加收入分类" : "添加支出分类", placeholder: "名称", initial: "", identifier: "categoryName") { name, ledger in
             var added = YubaiCore.Category(name, income: income)
             added.icon = DS.Icon.newCategoryIcon(name: name.trimmingCharacters(in: .whitespacesAndNewlines), income: income, in: ledger)
@@ -156,7 +144,6 @@ extension View {
 struct SettingsSheetFrame<Content: View>: View {
     let title: String
     var identifier = "settingsSheet"
-    var after: SettingsSheet? = nil
     var action: SheetHeaderAction? = nil
     @ViewBuilder var content: (_ close: @escaping () -> Void) -> Content
     @Environment(AppStore.self) private var store
@@ -177,7 +164,7 @@ struct SettingsSheetFrame<Content: View>: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func finish() { store.navigation.settingsSheet = after }
+    private func finish() { store.navigation.settingsSheet = nil }
 }
 
 /// Fields above, a primary button 14 above the 280 pt digits tray.
@@ -536,153 +523,6 @@ struct TextEntrySheet: View {
             return
         }
         if store.update(title, entryMotion: false, showToast: false, { try save(clean, &$0) }) { close() }
-    }
-}
-
-// MARK: 订阅
-
-struct SubscriptionAddSheet: View {
-    @Environment(AppStore.self) private var store
-    @State private var keypad = EntryKeypad()
-    @State private var replace = false
-    @State private var pickingDay = false
-    @State private var loaded = false
-    @FocusState private var nameFocused: Bool
-
-    var body: some View {
-        @Bindable var navigation = store.navigation
-        let draft = store.navigation.subscriptionDraft
-        let canSave = !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && (keypad.amount ?? 0) > 0
-        SettingsSheetFrame(title: "添加订阅", identifier: "subscriptionAddSheet") { close in
-            VStack(spacing: .zero) {
-                VStack(spacing: .zero) {
-                    HStack(spacing: SettingsSpec.nameFieldInset) {
-                        Button { keep(); store.navigation.settingsSheet = .subIcon } label: {
-                            DSBrandTile(name: draft.name.isEmpty ? "?" : draft.name, slug: draft.slug)
-                        }.dsPressStyle().accessibilityLabel("订阅图标").accessibilityIdentifier("subscriptionIcon")
-                        DSInlineTextField(title: "名称", text: $navigation.subscriptionDraft.name, autoFocus: false, embedded: true)
-                            .focused($nameFocused)
-                            .accessibilityIdentifier("subscriptionName")
-                    }
-                    .padding(.horizontal, SettingsSpec.nameFieldInset).frame(minHeight: SettingsSpec.row)
-                    .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).strokeBorder(DS.Color.separator, lineWidth: DS.Stroke.hairline) }
-                    SettingsAmountBox(label: draft.yearly ? "每年" : "每月", value: SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText))
-                        .padding(.top, SettingsSpec.balanceTop)
-                        .onTapGesture { nameFocused = false }
-                    SettingsChips(chips: [.init(id: "day", title: "每月 \(draft.day) 日", selected: !draft.yearly),
-                                          .init(id: "yearly", title: "每年", selected: draft.yearly)]) { id in
-                        if id == "day" {
-                            if store.navigation.subscriptionDraft.yearly { store.navigation.subscriptionDraft.yearly = false } else { pickingDay.toggle() }
-                        } else { store.navigation.subscriptionDraft.yearly = true; pickingDay = false }
-                    }.padding(.top, SettingsSpec.chipsTop)
-                    if pickingDay {
-                        DSDayGrid(selection: draft.day, identifier: "subscriptionDay_") { day in
-                            store.navigation.subscriptionDraft.day = min(day, Dates.calendar.range(of: .day, in: .month, for: store.ledger.financialNow)?.count ?? day)
-                            pickingDay = false
-                        }.padding(.top, DS.Space.s8)
-                    }
-                }.padding(.top, DS.Space.s4)
-                DSButton("添加", enabled: canSave) { save(close) }.accessibilityIdentifier("subscriptionSave")
-                    .padding(.top, OverviewSpec.valuationApplyTop)
-            }.padding(.horizontal, DS.Space.s20).padding(.bottom, OverviewSpec.valuationApplyTop)
-            if !nameFocused {
-                DSKeypad(onKey: press, variant: .digits)
-                    .frame(height: OverviewSpec.valuationTrayHeight, alignment: .top)
-                    .background(DS.Color.tray)
-            }
-        }
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            if let amount = draft.amount { keypad = EntryKeypad(amount: amount); replace = true }
-        }
-    }
-
-    private func keep() { store.navigation.subscriptionDraft.amount = keypad.amount }
-
-    private func press(_ key: String) {
-        if replace { keypad.reset(); replace = false }
-        keypad.press(key)
-        store.navigation.subscriptionDraft.amount = keypad.amount
-    }
-
-    private func save(_ close: @escaping () -> Void) {
-        let draft = store.navigation.subscriptionDraft, now = store.ledger.financialNow
-        guard let amount = keypad.amount, amount > 0 else { return }
-        let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let today = Dates.day(now)
-        var due = Payday.nominalDate(day: draft.day, inMonthOf: today)
-        if due < today { due = Payday.nominalDate(day: draft.day, inMonthOf: Dates.addMonths(1, to: today)) }
-        let categories = FixedFlows.categories(inflow: false, in: store.ledger.current)
-        var plan = Plan(title: name, amount: amount, dueDate: due, frequency: draft.yearly ? .yearly : .monthly,
-                        category: categories.first { $0 == "会员订阅" } ?? categories.first ?? Classification.pendingCategory)
-        plan.monthlyDay = draft.yearly ? nil : draft.day
-        plan.iconSlug = draft.slug
-        plan.accountID = ManualBookkeeping.defaultAccount(in: store.ledger.current)?.id
-        if store.update("添加订阅", entryMotion: false, { try ChangeSet(source: "用户操作", reason: "添加订阅", items: [.addPlan(plan)]).apply(to: &$0) }) {
-            store.navigation.subscriptionDraft = SubscriptionDraft()
-            close()
-        }
-    }
-}
-
-struct SubscriptionIconSheet: View {
-    @Environment(AppStore.self) private var store
-    @State private var query = ""
-    @State private var selected: String?
-    @State private var loaded = false
-
-    var body: some View {
-        let name = store.navigation.subscriptionDraft.name
-        let slugs = DSBrandCatalog.search(query)
-        SettingsSheetFrame(title: "订阅图标", identifier: "subscriptionIconSheet", after: .subAdd) { close in
-            VStack(spacing: .zero) {
-                HStack(spacing: DS.Space.s8) {
-                    DSIconView(icon: .search, size: DS.Font.tTitle.size, color: DS.Color.ink3)
-                    DSInlineTextField(title: "搜索", text: $query, autoFocus: false, embedded: true).accessibilityIdentifier("subscriptionIconSearch")
-                }
-                .padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.tapMin)
-                .background(DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: DSLayout.categoryRow), spacing: SettingsSpec.cardInset) {
-                    tile(nil, name: name)
-                    ForEach(slugs, id: \.self) { slug in tile(slug, name: name) }
-                }.padding(.top, SettingsSpec.previewTop)
-                DSButton("完成") {
-                    store.navigation.subscriptionDraft.slug = selected
-                    close()
-                }.accessibilityIdentifier("subscriptionIconDone").padding(.top, DS.Space.s28)
-            }
-            .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4).padding(.bottom, OverviewSpec.periodBottom)
-        }
-        .onAppear { if !loaded { loaded = true; selected = store.navigation.subscriptionDraft.slug ?? store.settingsFixture?.iconSelection } }
-    }
-
-    private func tile(_ slug: String?, name: String) -> some View {
-        let on = selected == slug
-        return Button { selected = slug } label: {
-            Group {
-                if let slug { DSBrandTile(name: slug, slug: slug, size: SettingsSpec.pickTile) }
-                else {
-                    Text(DSBrandCatalog.monogram(name.isEmpty ? "A" : name)).dsText(SettingsSpec.pickMonogram).foregroundStyle(DS.Color.ink2)
-                        .frame(width: SettingsSpec.pickTile, height: SettingsSpec.pickTile)
-                        .background(DS.Color.surface, in: .rect(cornerRadius: SettingsSpec.pickTile * SettingsSpec.tileRadius, style: .continuous))
-                }
-            }
-            .overlay {
-                let radius = SettingsSpec.pickTile * SettingsSpec.tileRadius
-                if on {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous).inset(by: -DS.Size.segmentedInset)
-                        .stroke(DS.Color.accent, lineWidth: SettingsSpec.markGap)
-                } else {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(DS.Color.separator, lineWidth: DS.Stroke.hairline)
-                }
-            }
-        }
-        .dsPressStyle()
-        .accessibilityLabel(slug.flatMap { s in BrandIcons.catalog.first { $0.slug == s }?.name } ?? "首字")
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier("subscriptionIcon_" + (slug ?? "monogram"))
     }
 }
 
