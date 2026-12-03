@@ -116,8 +116,11 @@ extension FixedFlows {
         }
         let frequency = pick(\.frequency)
         let monthly = frequency == .monthly
-        // A monthly plan's day is picked on the grid: it is moved only when that day (or the switch to monthly) was.
-        let dayMoved = monthly && (opening.frequency != .monthly || edited.monthlyDay != opening.monthlyDay)
+        // A monthly plan's day is picked on the grid: it is moved only when the person moved that day or switched to
+        // monthly in this editor. Judged from edited against opening alone: a plan that sync made monthly meanwhile
+        // keeps its own day.
+        let dayMoved = edited.frequency == .monthly &&
+            (edited.frequency != opening.frequency || edited.monthlyDay != opening.monthlyDay)
         let date = !monthly && edited.date != opening.date ? edited.date : current.date
         return try update(planID: planID, title: pick(\.title), amount: pick(\.amount), frequency: frequency, date: date,
                           accountID: pick(\.accountID), category: pick(\.category), installments: pick(\.installments),

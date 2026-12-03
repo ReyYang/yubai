@@ -489,6 +489,30 @@ extension FixedFlowEditingTests {
                                                 in: ledger).contains("图标"))
     }
 
+    /// Sync made a weekly plan monthly on the 15th while the editor was open: an icon-only save keeps that day.
+    func testIconSaveAfterSyncMadeThePlanMonthlyKeepsItsDay() throws {
+        var ledger = fixture()
+        ledger.plans[0].frequency = .weekly; ledger.plans[0].monthlyDay = nil
+        // The editor always holds a grid day (`FixedFlowForm.monthlyDay`): the weekly plan's due date's, here 1.
+        var opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now)); opening.monthlyDay = 1
+        ledger.plans[0].frequency = .monthly; ledger.plans[0].monthlyDay = 15; ledger.plans[0].dueDate = day("2026-11-15")
+        let synced = ledger.plans[0]
+        var edited = opening; edited.iconSlug = "netflix"
+        var saved = try plan(FixedFlows.update(planID: synced.id, edited: edited, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(saved.iconSlug, "netflix")
+        saved.iconSlug = synced.iconSlug
+        XCTAssertEqual(saved, synced, "the synced monthly day and everything else stay")
+    }
+
+    func testALocalMonthlyDayChangeStillApplies() throws {
+        let ledger = fixture()
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now))
+        var edited = opening; edited.monthlyDay = 20
+        let saved = try plan(FixedFlows.update(planID: ledger.plans[0].id, edited: edited, opening: opening, in: ledger, now: now))
+        XCTAssertEqual(saved.monthlyDay, 20)
+        XCTAssertEqual(Dates.calendar.component(.day, from: saved.dueDate), 20)
+    }
+
     func testPickingAutoClearsTheIconAndAnUntouchedIconIsKept() throws {
         var ledger = fixture(); ledger.plans[0].iconSlug = "apple"
         let opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: now))
