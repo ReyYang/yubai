@@ -92,8 +92,7 @@ final class AskYubaiTests: XCTestCase {
         ledger.accounts = [account]
         ledger.fixedSavings = 6_000
         ledger.savingRule = .fixed(10_000)
-        ledger.entries = [Entry(date: now, amount: 3_000, nature: .income, accountID: account.id,
-                                title: "补贴", intoFixedSavings: true)]
+        try Reserve.transfer(.putBack, amount: 3_000, allocation: .cyclePlan, in: &ledger, now: now)
         let context = ToolContext(ledger: ledger, now: now)
         let funds = try ReadOnlyTool.getFunds.run(.object([:]), context)
         let judgment = try JudgePurchaseTool().judge(.object(["title": .string("咖啡"), "amount": .string("20")]), context)

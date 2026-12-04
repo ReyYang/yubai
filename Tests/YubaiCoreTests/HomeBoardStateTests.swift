@@ -56,7 +56,7 @@ final class HomeBoardStateTests: XCTestCase {
         XCTAssertEqual(Reserve.overview(l, now: now).total, 0)
         XCTAssertEqual(HomeButler.queue(l, now: now).first?.priority, 0)
     }
-    func testOpeningBalanceAndUnknownIncomeCountAndEarmarkedIncomeFulfillsPlan() {
+    func testOpeningBalanceAndUnknownIncomeCountAndEarmarkedIncomeStaysOrthogonalToPlan() {
         var l = ledger(); let before = value(l)
         l.accounts[0].anchorBalance += 900_000
         let wallet = Account(name: "现金", kind: .cash, at: d("2026-11-09"))
@@ -68,7 +68,9 @@ final class HomeBoardStateTests: XCTestCase {
             l.entries.append(Entry(date: now, amount: 5000, nature: nature, accountID: l.accounts[0].id, title: "其他"))
         }
         l.entries.append(Entry(date: now, amount: 5000, nature: .income, accountID: l.accounts[0].id, title: "直接存", intoFixedSavings: true))
-        XCTAssertEqual(value(l).rawR, before.rawR + 910_000)
+        XCTAssertEqual(value(l).rawR, before.rawR + 905_000)
+        XCTAssertEqual(value(l).remainingSaving, before.remainingSaving)
+        XCTAssertEqual(l.fixedSavingsTotal(now: now), 305_000)
     }
     func testFutureIncomeWaitsForItsPrecisePostingBoundary() {
         var l = ledger(); let date = now.addingTimeInterval(1), before = value(l)

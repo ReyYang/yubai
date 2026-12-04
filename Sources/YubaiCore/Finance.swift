@@ -298,7 +298,8 @@ public enum Finance {
         value.cycleStart = cycle.start; value.cycleEnd = cycle.end; value.cycleIsPayday = cycle.payday
         value.spendable = breakdown; value.cycleIncome = income; value.savingTarget = savingTarget
         value.cycleSpent = spent; value.dueRest = committed
-        value.savingRuleTarget = (ledger.savingRule?.target(income: income) ?? 0) + Reserve.paybackAmounts(ledger, cycleStart: cycle.start, now: now).reduce(0) { $0 + $1.amount }
+        let baseRule = ledger.isSavingSkipped(forCycleStart: cycle.start) ? 0 : (ledger.savingRule?.target(income: income) ?? 0)
+        value.savingRuleTarget = baseRule + Reserve.paybackAmounts(ledger, cycleStart: cycle.start, now: now).reduce(0) { $0 + $1.amount }
         value.salaryLateDays = cycle.lateSince.map { Dates.calendar.dateComponents([.day], from: $0, to: Dates.day(now)).day ?? 0 }
         ledger.calculations.storeFunds(value, in: ledger, now: now, days: horizon)
         return value

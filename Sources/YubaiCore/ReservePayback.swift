@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ReserveWithdrawal: Codable, Equatable, Sendable, Hashable {
-    case purchase(UUID), cover(UUID), transfer(UUID)
+    case purchase(UUID), cover(UUID), transfer(UUID), cycleShortfall(Date)
 }
 public struct ReservePaybackPayment: Codable, Equatable, Sendable {
     public var cycleStart: Date
@@ -51,6 +51,12 @@ extension Reserve {
         }
         result += ledger.savingsTransfers.filter { $0.direction == .take && $0.date <= now }.map {
             ReservePaybackOffer(withdrawal: .transfer($0.id), title: "", date: $0.date, amount: $0.amount)
+        }
+        let today = Dates.day(now)
+        result += ledger.savingHistory.compactMap { cycle -> ReservePaybackOffer? in
+            guard cycle.cycleEnd < today, let shortfall = cycle.shortfall, shortfall > 0 else { return nil }
+            return ReservePaybackOffer(withdrawal: .cycleShortfall(cycle.cycleStart), title: "",
+                                       date: Dates.addDays(1, to: cycle.cycleEnd), amount: shortfall)
         }
         return result.sorted { $0.date == $1.date ? String(describing: $0.id) < String(describing: $1.id) : $0.date > $1.date }
     }

@@ -87,8 +87,8 @@ extension Finance {
     public static func spendableBreakdown(_ ledger: Ledger, now: Date = Dates.now) -> SpendableBreakdown { funds(ledger, now: now).spendable }
 
     static func plannedSaving(in ledger: Ledger, income: Int64, cycleStart: Date, now: Date) -> Int64 {
-        let rule = (ledger.savingRule?.target(income: income) ?? 0) +
-            Reserve.paybackAmounts(ledger, cycleStart: cycleStart, now: now).reduce(0) { $0 + $1.amount }
+        let base = ledger.isSavingSkipped(forCycleStart: cycleStart) ? 0 : (ledger.savingRule?.target(income: income) ?? 0)
+        let rule = base + Reserve.paybackAmounts(ledger, cycleStart: cycleStart, now: now).reduce(0) { $0 + $1.amount }
         return ledger.effectiveSavingTarget(rule, cycleStart: cycleStart, now: now)
     }
 
@@ -143,7 +143,7 @@ extension Finance {
         let planned = plannedSaving(in: ledger, income: income, cycleStart: cycle.start, now: now)
         let periodEnd = Dates.addDays(1, to: cycle.end)
         let today = Dates.day(now)
-        let deposited = ledger.savingsDeposits(accountsByID: accountsByID, now: now)
+        let deposited = ledger.planDeposits(accountsByID: accountsByID, now: now)
             .filter {
                 $0.date >= cycle.start && $0.date < periodEnd && ledger.closedSavingCycle(containing: $0.date, by: today) == nil
             }.reduce(Int64(0)) { $0 + $1.amount }
@@ -166,7 +166,7 @@ extension Finance {
         if savings > 0 { rows.append(SpendableRow(kind: .savings, amount: -savings, originalAmount: savings)) }
         if remaining > 0 {
             rows.append(SpendableRow(kind: .saving, amount: -remaining, originalAmount: remaining,
-                transferIDs: ledger.savingsTransfers.filter { $0.date >= cycle.start && $0.date <= now && $0.fromSetAside > 0 }.map(\.id),
+                transferIDs: ledger.savingsTransfers.filter { $0.date >= cycle.start && $0.date <= now && ($0.fromSetAside > 0 || $0.countsTowardPlan) }.map(\.id),
                 coverIDs: ledger.cycleCovers.filter { $0.source == .saveLess && $0.cycleStart == cycle.start && $0.date <= now }.map(\.id),
                 paybackIDs: Reserve.paybackAmounts(ledger, cycleStart: cycle.start, now: now).map(\.id),
                 setting: ledger.savingRule))
