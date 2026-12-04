@@ -147,14 +147,15 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
     public var recordedAt: Date? // In-app recording time; imports and old ledgers keep nil.
     public var nature: Nature {
         didSet {
-            if nature != .income && nature != .transfer { intoFixedSavings = false }
-            if nature != .expense { fromReserve = false; pendingRecovery = nil; recoveryParticipants = nil }
+            if nature != .income && nature != .transfer && nature != .investSell { intoFixedSavings = false }
+            if nature != .expense && nature != .investBuy && nature != .transfer { fromReserve = false }
+            if nature != .expense { pendingRecovery = nil; recoveryParticipants = nil }
             if nature != .refund { recoveryParticipantID = nil; recoveryIntoReserve = nil }
             if nature != .income { countsFromCycleStart = nil }
         }
     }
-    public var intoFixedSavings = false { didSet { if nature != .income && nature != .transfer { intoFixedSavings = false } } }
-    public var fromReserve = false { didSet { if nature != .expense { fromReserve = false } } }
+    public var intoFixedSavings = false { didSet { if nature != .income && nature != .transfer && nature != .investSell { intoFixedSavings = false } } }
+    public var fromReserve = false { didSet { if nature != .expense && nature != .investBuy && nature != .transfer { fromReserve = false } } }
     public var pendingRecovery: PendingRecovery? { didSet { if nature != .expense { pendingRecovery = nil } } }
     public var recoveryParticipants: [RecoveryParticipant]?
     public var recoveryParticipantID: UUID?
@@ -180,8 +181,8 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
     public var otherDate: Date?; public var mergedIntoID: UUID?; public var personalExpense: Int64?
     public init(date: Date = Dates.now, amount: Int64, nature: Nature = .expense, accountID: UUID, title: String, category: String = Classification.pendingCategory, intoFixedSavings: Bool = false, fromReserve: Bool = false) {
         self.date = date; self.amount = amount; self.nature = nature; self.accountID = accountID; self.title = title; self.category = category
-        self.intoFixedSavings = (nature == .income || nature == .transfer) && intoFixedSavings
-        self.fromReserve = nature == .expense && fromReserve
+        self.intoFixedSavings = (nature == .income || nature == .transfer || nature == .investSell) && intoFixedSavings
+        self.fromReserve = (nature == .expense || nature == .investBuy || nature == .transfer) && fromReserve
     }
     private enum CodingKeys: String, CodingKey { case fromReserve, spreadFrom, intoFixedSavings, pendingRecovery, recoveryParticipants, recoveryParticipantID, recoveryIntoReserve, countsFromCycleStart, partID, id, date, amount, recordedAt, nature, accountID, otherAccountID, title, category, note, purpose, subcategory, subcategoryUserEdited, source, externalID, batchID, sourceIdentity, quickCapture, sourceRow, fingerprint, userEdited, deletedAt, relatedEntryID, planID, occurrence, rentID, rentPeriod, attachmentID, classificationReason, otherDate, mergedIntoID, personalExpense }
     public init(from decoder: Decoder) throws {
@@ -192,9 +193,9 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
         recordedAt = try c.decodeIfPresent(Date.self, forKey: .recordedAt)
         nature = try c.decode(Nature.self, forKey: .nature)
         let intoFixed = try c.decodeIfPresent(Bool.self, forKey: .intoFixedSavings) ?? false
-        intoFixedSavings = (nature == .income || nature == .transfer) && intoFixed
+        intoFixedSavings = (nature == .income || nature == .transfer || nature == .investSell) && intoFixed
         let reserve = try c.decodeIfPresent(Bool.self, forKey: .fromReserve) ?? false
-        fromReserve = nature == .expense && reserve
+        fromReserve = (nature == .expense || nature == .investBuy || nature == .transfer) && reserve
         pendingRecovery = nature == .expense ? try c.decodeIfPresent(PendingRecovery.self, forKey: .pendingRecovery) : nil
         recoveryParticipants = try c.decodeIfPresent([RecoveryParticipant].self, forKey: .recoveryParticipants)
         recoveryParticipantID = try c.decodeIfPresent(UUID.self, forKey: .recoveryParticipantID)
@@ -945,6 +946,11 @@ public struct Ledger: Codable, Equatable, Sendable {
     }
     public var lastFixedSavingTarget: Int64? { didSet { calculations = LedgerCalculations() } }
     public var lastSavingSharePercent: Int? { didSet { calculations = LedgerCalculations() } }
+    /// First-cycle skip marker ("下次发薪开始"). Automatically expires on any cycle with a different start.
+    public var skippedSavingCycleStart: Date? { didSet { calculations = LedgerCalculations() } }
+    public func isSavingSkipped(forCycleStart cycleStart: Date) -> Bool {
+        skippedSavingCycleStart.map { abs($0.timeIntervalSince(cycleStart)) <= 36 * 3600 } ?? false
+    }
     public var savingHistory: [CycleSaving] = [] { didSet { calculations = LedgerCalculations() } }
     public var goals: [Goal] = [] { didSet { calculations = LedgerCalculations() } }
     public var rents: [Rent] = [] { didSet { calculations = LedgerCalculations() } }
@@ -1007,7 +1013,7 @@ public struct Ledger: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case spendableModelVersion, migratedSavingCredit, carryReleases, periodReconciliations, lastReconciledAt
         case butlerSavings, butlerAnswers, salarySetupDeferral, butlerAI
-        case savingsTransfers, savingsTopupDecisions, reservePaybacks, repeatPreferences, paydayConfirmSince, cycleCovers, reserveAdjustments, cycleAnchor, lastFixedSavingTarget, lastSavingSharePercent, spendingParts, partsMode, partLeftover, partCarry, partCarryCycleStart, fixedSavings, savingRule, savingHistory, schema, id, updatedAt, isSample, accounts, entries, plans, goals, rents, categories, imports, attachments, categoryAliases, defaultCategoriesVersion, manualNotesMerged, categoryMemory, subcategoryMemory, classificationMemory, lastSubcategoryBatchDay, subscriptionChecks, stoppedSubscriptions, dismissedSalaryKeys, memories, lastReflectionWeek, preferences, profile, cards, pendingChanges, wishlist, mutedTopics
+        case savingsTransfers, savingsTopupDecisions, reservePaybacks, repeatPreferences, paydayConfirmSince, cycleCovers, reserveAdjustments, cycleAnchor, lastFixedSavingTarget, lastSavingSharePercent, skippedSavingCycleStart, spendingParts, partsMode, partLeftover, partCarry, partCarryCycleStart, fixedSavings, savingRule, savingHistory, schema, id, updatedAt, isSample, accounts, entries, plans, goals, rents, categories, imports, attachments, categoryAliases, defaultCategoriesVersion, manualNotesMerged, categoryMemory, subcategoryMemory, classificationMemory, lastSubcategoryBatchDay, subscriptionChecks, stoppedSubscriptions, dismissedSalaryKeys, memories, lastReflectionWeek, preferences, profile, cards, pendingChanges, wishlist, mutedTopics
     }
     private enum LegacyKeys: String, CodingKey { case advice }
     public init(from decoder: Decoder) throws {
@@ -1070,6 +1076,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         savingRule = try c.decodeIfPresent(SavingRule.self, forKey: .savingRule)
         lastFixedSavingTarget = try c.decodeIfPresent(Int64.self, forKey: .lastFixedSavingTarget)
         lastSavingSharePercent = try c.decodeIfPresent(Int.self, forKey: .lastSavingSharePercent)
+        skippedSavingCycleStart = try c.decodeIfPresent(Date.self, forKey: .skippedSavingCycleStart)
         // Property observers do not run during decoding. Seed memory from the active rule in old backups too.
         switch savingRule {
         case .fixed(let amount): lastFixedSavingTarget = amount
@@ -1143,6 +1150,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         try c.encodeIfPresent(savingRule, forKey: .savingRule)
         try c.encodeIfPresent(lastFixedSavingTarget, forKey: .lastFixedSavingTarget)
         try c.encodeIfPresent(lastSavingSharePercent, forKey: .lastSavingSharePercent)
+        try c.encodeIfPresent(skippedSavingCycleStart, forKey: .skippedSavingCycleStart)
         try c.encode(savingHistory, forKey: .savingHistory)
         try c.encode(goals, forKey: .goals)
         try c.encode(rents, forKey: .rents)
@@ -1200,6 +1208,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         lhs.savingRule == rhs.savingRule &&
         lhs.lastFixedSavingTarget == rhs.lastFixedSavingTarget &&
         lhs.lastSavingSharePercent == rhs.lastSavingSharePercent &&
+        lhs.skippedSavingCycleStart == rhs.skippedSavingCycleStart &&
         lhs.savingHistory == rhs.savingHistory &&
         lhs.goals == rhs.goals &&
         lhs.rents == rhs.rents &&
@@ -1279,11 +1288,13 @@ public struct Ledger: Codable, Equatable, Sendable {
               savingRule?.isValid ?? true,
               lastFixedSavingTarget.map({ SavingRule.fixed($0).isValid }) ?? true,
               lastSavingSharePercent.map({ SavingRule.share($0).isValid }) ?? true,
+              skippedSavingCycleStart.map(dateValid) ?? true,
               savingHistory.count <= 5000,
               Set(savingHistory.map(\.cycleStart)).count == savingHistory.count,
               savingHistory.allSatisfy({ dateValid($0.cycleStart) && dateValid($0.cycleEnd) && $0.cycleStart <= $0.cycleEnd &&
                   (0...Money.limit).contains($0.income) && (0...Money.limit).contains($0.target) && (0...$0.target).contains($0.saved) &&
                   (0...$0.saved).contains($0.depositsApplied ?? 0) &&
+                  (0...$0.target).contains($0.shortfall ?? 0) &&
                   (0...Money.limit).contains($0.leftover) && ($0.unspent.map { (0...Money.limit).contains($0) } ?? true) })
         else { throw YubaiError.invalid("攒钱的金额或周期无效。") }
         guard paydayConfirmSince.map(dateValid) ?? true,

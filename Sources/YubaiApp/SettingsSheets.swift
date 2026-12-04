@@ -350,7 +350,10 @@ struct SavingAmountSheet: View {
         SettingsSheetFrame(title: "每月先攒", identifier: "savingSheet") { close in
             KeypadSheetLayout(cta: "完成", enabled: keypad.amount != nil, onKey: press, action: {
                 let value = keypad.amount ?? 0
-                if store.update("先攒", entryMotion: false, showToast: false, { $0.savingRule = .fixed(value) }) { close() }
+                let now = store.ledger.financialNow
+                if store.update("先攒", entryMotion: false, showToast: false, {
+                    try SettingsSummary.updateSavingAmount(value, in: &$0, now: now)
+                }) { close() }
             }) {
                 SettingsAmountBox(label: "每月先攒", value: text()) {
                     if takeHome > 0 {

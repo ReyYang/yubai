@@ -50,8 +50,27 @@ struct OnboardingAccount: Identifiable, Equatable {
         accounts.filter { $0.id != id }.map(\.name)
     }
 
+    var accountDrafts: [Accounts.Draft] {
+        accounts.filter(\.selected).map {
+            Accounts.Draft(name: $0.name, kind: $0.type.kind, balance: ($0.type == .credit ? -1 : 1) * ($0.amount ?? 0))
+        }
+    }
+
     var liquidCash: Int64 {
         accounts.filter { $0.selected && $0.type.kind != .credit && $0.type.kind != .investment }.reduce(0) { $0 + ($1.amount ?? 0) }
+    }
+
+    var creditDebt: Int64 {
+        accounts.filter { $0.selected && $0.type.kind == .credit }.reduce(0) { $0 + max(0, $1.amount ?? 0) }
+    }
+
+    /// 流动现金 − 信用欠款 (used for cold-start first-cycle saving trigger).
+    var netLiquidCash: Int64 {
+        Onboarding.netLiquidCash(for: accountDrafts)
+    }
+
+    var needsFirstCycleSavingChoice: Bool {
+        Onboarding.needsFirstCycleSavingChoice(accounts: accountDrafts, saving: saving)
     }
 }
 

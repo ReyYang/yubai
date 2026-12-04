@@ -11,13 +11,14 @@ public struct EntryDraft: Codable, Equatable, Sendable {
     public var id = UUID(); public var date: Date; public var amount: Int64; public var amountConfirmed: Bool
     public var nature: Nature {
         didSet {
-            if nature != .income && nature != .transfer { intoFixedSavings = false }
-            if nature != .expense { fromReserve = false; pendingRecovery = nil; personalExpense = nil; recoveryParticipants = nil }
+            if nature != .income && nature != .transfer && nature != .investSell { intoFixedSavings = false }
+            if nature != .expense && nature != .investBuy && nature != .transfer { fromReserve = false }
+            if nature != .expense { pendingRecovery = nil; personalExpense = nil; recoveryParticipants = nil }
             if nature != .income { countsFromCycleStart = nil }
         }
     }
-    public var intoFixedSavings = false { didSet { if nature != .income && nature != .transfer { intoFixedSavings = false } } }
-    public var fromReserve = false { didSet { if nature != .expense { fromReserve = false } } }
+    public var intoFixedSavings = false { didSet { if nature != .income && nature != .transfer && nature != .investSell { intoFixedSavings = false } } }
+    public var fromReserve = false { didSet { if nature != .expense && nature != .investBuy && nature != .transfer { fromReserve = false } } }
     public var pendingRecovery: PendingRecovery? { didSet { if nature != .expense { pendingRecovery = nil } } }
     public var recoveryParticipants: [RecoveryParticipant]?
     public var personalExpense: Int64? { didSet { if nature != .expense { personalExpense = nil } } }
@@ -35,8 +36,8 @@ public struct EntryDraft: Codable, Equatable, Sendable {
         self.date = date; self.amount = amount; self.amountConfirmed = amountConfirmed; self.nature = nature
         self.accountID = accountID; self.title = title; self.category = category; self.subcategory = subcategory; self.purpose = purpose
         self.planID = planID; self.occurrence = occurrence
-        self.intoFixedSavings = (nature == .income || nature == .transfer) && intoFixedSavings
-        self.fromReserve = nature == .expense && fromReserve
+        self.intoFixedSavings = (nature == .income || nature == .transfer || nature == .investSell) && intoFixedSavings
+        self.fromReserve = (nature == .expense || nature == .investBuy || nature == .transfer) && fromReserve
         self.pendingRecovery = nature == .expense ? pendingRecovery : nil
         self.personalExpense = nature == .expense ? personalExpense : nil
         self.countsFromCycleStart = nature == .income ? countsFromCycleStart : nil
@@ -50,9 +51,9 @@ public struct EntryDraft: Codable, Equatable, Sendable {
         amount = try c.decode(Int64.self, forKey: .amount); amountConfirmed = try c.decode(Bool.self, forKey: .amountConfirmed)
         nature = try c.decode(Nature.self, forKey: .nature)
         let intoFixed = try c.decodeIfPresent(Bool.self, forKey: .intoFixedSavings) ?? false
-        intoFixedSavings = (nature == .income || nature == .transfer) && intoFixed
+        intoFixedSavings = (nature == .income || nature == .transfer || nature == .investSell) && intoFixed
         let reserve = try c.decodeIfPresent(Bool.self, forKey: .fromReserve) ?? false
-        fromReserve = nature == .expense && reserve
+        fromReserve = (nature == .expense || nature == .investBuy || nature == .transfer) && reserve
         pendingRecovery = nature == .expense ? try c.decodeIfPresent(PendingRecovery.self, forKey: .pendingRecovery) : nil
         recoveryParticipants = try c.decodeIfPresent([RecoveryParticipant].self, forKey: .recoveryParticipants)
         personalExpense = nature == .expense ? try c.decodeIfPresent(Int64.self, forKey: .personalExpense) : nil

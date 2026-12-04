@@ -33,12 +33,11 @@ final class WeeklyLetterTests: XCTestCase {
         XCTAssertEqual(candidate.letter?.availableChange, 0)
         XCTAssertEqual(candidate.body, "这一周消费 ¥0.00。还能花和上周持平。")
     }
-    func testLetterExpenseSavingsExcludeTheSavingPlanAndDeposits() {
+    func testLetterExpenseSavingsExcludeTheSavingPlanAndDeposits() throws {
         var ledger = seed()
         ledger.cycleAnchor = .calendarMonth
         ledger.savingRule = .fixed(40_000)
-        ledger.entries.append(Entry(date: sunday, amount: 10_000, nature: .income, accountID: ledger.accounts[0].id,
-                                    title: "补贴", intoFixedSavings: true))
+        try Reserve.transfer(.putBack, amount: 10_000, allocation: .cyclePlan, in: &ledger, now: sunday)
         let spendable = Finance.spendableBreakdown(ledger, now: sunday)
         XCTAssertEqual(spendable.depositsApplied, 10_000)
         XCTAssertEqual(spendable.remainingSaving, 30_000)

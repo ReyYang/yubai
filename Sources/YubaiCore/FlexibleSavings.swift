@@ -3,6 +3,12 @@ import Foundation
 /// A change of earmarking, never a bank transaction or an expense.
 public struct SavingsTransfer: Codable, Equatable, Identifiable, Sendable {
     public enum Direction: String, Codable, Sendable { case take, putBack }
+    public enum PutBackAllocation: String, Codable, Sendable {
+        /// Counts toward the current cycle's remaining saving plan first; any excess is extra savings.
+        case cyclePlan
+        /// Additional savings on top of the current cycle's remaining saving plan.
+        case extra
+    }
     public var id: UUID
     public var date: Date
     public var cycleStart: Date
@@ -11,7 +17,23 @@ public struct SavingsTransfer: Codable, Equatable, Identifiable, Sendable {
     /// Legacy withdrawals could release part of the cycle's saving target.
     /// That portion is already accounted for by the reduced target.
     public var fromSetAside: Int64
+    /// Optional for backward compatibility; nil means `.extra` (does not offset the cycle plan).
+    public var allocation: PutBackAllocation?
+    public var effectiveAllocation: PutBackAllocation { allocation ?? .extra }
+    public var countsTowardPlan: Bool { direction == .putBack && effectiveAllocation == .cyclePlan }
     public var delta: Int64 { direction == .putBack ? amount : -(amount - fromSetAside) }
+
+    public init(id: UUID, date: Date, cycleStart: Date, direction: Direction, amount: Int64, fromSetAside: Int64, allocation: PutBackAllocation? = nil) {
+        self.id = id; self.date = date; self.cycleStart = cycleStart; self.direction = direction
+        self.amount = amount; self.fromSetAside = fromSetAside; self.allocation = allocation
+    }
+}
+
+public enum SavingsTopupChoice: String, Codable, Equatable, Sendable {
+    /// 下期补齐: add the shortfall/withdrawal onto the current/next cycle's saving plan until satisfied.
+    case makeUpNextCycle
+    /// 本期认亏: waive the shortfall/withdrawal permanently and continue with the normal rule.
+    case forgive
 }
 
 public struct SavingsTopupDecision: Codable, Equatable, Identifiable, Sendable {
@@ -26,6 +48,8 @@ public struct SavingsTopupOffer: Equatable, Identifiable, Sendable {
     public var withdrawals: [ReserveWithdrawal]
     public var amount: Int64
     public var payday: Date
+    public var shortfallAmount: Int64 = 0
+    public var withdrawalAmount: Int64 = 0
     public var id: String { "savingsTopup:" + withdrawals.map(\.key).sorted().joined(separator: ":") }
 }
 
@@ -35,7 +59,12 @@ extension ReserveWithdrawal {
         case .purchase(let id): "purchase:" + id.uuidString
         case .cover(let id): "cover:" + id.uuidString
         case .transfer(let id): "transfer:" + id.uuidString
+        case .cycleShortfall(let start): "shortfall:" + String(start.timeIntervalSince1970)
         }
+    }
+    var isCycleShortfall: Bool {
+        if case .cycleShortfall = self { return true }
+        return false
     }
 }
 
@@ -46,35 +75,63 @@ extension Reserve {
         public var availableBefore: Int64
         public var availableAfter: Int64
         public var valid: Bool
+        public var remainingSavingBefore: Int64 = 0
+        public var remainingSavingAfter: Int64 = 0
     }
 
-    public static func transferPreview(_ ledger: Ledger, direction: SavingsTransfer.Direction, amount: Int64, now: Date) -> TransferPreview {
+    /// True when「存进去」needs the user to pick between「计入本月计划」and「额外存入」.
+    /// When false (`remainingSaving == 0`),「存进去」defaults directly to `.extra`.
+    public static func needsPutBackAllocationChoice(_ ledger: Ledger, now: Date) -> Bool {
+        Finance.spendableBreakdown(ledger, now: now).remainingSaving > 0
+    }
+
+    public static func transferPreview(_ ledger: Ledger, direction: SavingsTransfer.Direction, amount: Int64,
+                                       allocation: SavingsTransfer.PutBackAllocation = .extra, now: Date) -> TransferPreview {
         let funds = Finance.funds(ledger, now: now)
         let saved = funds.fixedSavingsTotal
-        guard let row = proposedTransfer(direction, amount: amount, funds: funds, now: now) else {
-            return TransferPreview(savedBefore: saved, savedAfter: saved, availableBefore: funds.available, availableAfter: funds.available, valid: false)
+        let remaining = funds.spendable.remainingSaving
+        guard let row = proposedTransfer(direction, amount: amount, allocation: allocation, funds: funds, now: now) else {
+            return TransferPreview(savedBefore: saved, savedAfter: saved, availableBefore: funds.available,
+                                   availableAfter: funds.available, valid: false,
+                                   remainingSavingBefore: remaining, remainingSavingAfter: remaining)
         }
         var projected = ledger
         projected.savingsTransfers.append(row)
         let after = Finance.funds(projected, now: now)
         return TransferPreview(savedBefore: saved, savedAfter: after.fixedSavingsTotal,
-                               availableBefore: funds.available, availableAfter: after.available, valid: true)
+                               availableBefore: funds.available, availableAfter: after.available, valid: true,
+                               remainingSavingBefore: remaining, remainingSavingAfter: after.spendable.remainingSaving)
     }
 
-    private static func proposedTransfer(_ direction: SavingsTransfer.Direction, amount: Int64, funds: Funds, now: Date) -> SavingsTransfer? {
+    private static func proposedTransfer(_ direction: SavingsTransfer.Direction, amount: Int64,
+                                         allocation: SavingsTransfer.PutBackAllocation, funds: Funds, now: Date) -> SavingsTransfer? {
         guard (1...Money.limit).contains(amount) else { return nil }
+        let storedAllocation: SavingsTransfer.PutBackAllocation?
         switch direction {
         case .take:
             guard amount <= funds.fixedSavingsTotal else { return nil }
+            storedAllocation = nil
         case .putBack:
-            guard amount <= funds.available, funds.fixedSavingsTotal + funds.savingTarget <= Money.limit - amount else { return nil }
+            let remaining = funds.spendable.remainingSaving
+            let effective: SavingsTransfer.PutBackAllocation = remaining > 0 ? allocation : .extra
+            let maxAmount: Int64 = effective == .cyclePlan
+                ? max(0, funds.spendable.rawR + remaining)
+                : funds.available
+            guard amount <= maxAmount else { return nil }
+            let applied = effective == .cyclePlan ? min(amount, remaining) : 0
+            guard funds.fixedSavingsTotal <= Money.limit - amount,
+                  funds.fixedSavingsTotal + max(0, funds.savingTarget - applied) <= Money.limit - amount else { return nil }
+            storedAllocation = effective == .cyclePlan ? .cyclePlan : nil
         }
-        return SavingsTransfer(id: UUID(), date: now, cycleStart: funds.cycleStart, direction: direction, amount: amount, fromSetAside: 0)
+        return SavingsTransfer(id: UUID(), date: now, cycleStart: funds.cycleStart, direction: direction,
+                               amount: amount, fromSetAside: 0, allocation: storedAllocation)
     }
 
-    @discardableResult public static func transfer(_ direction: SavingsTransfer.Direction, amount: Int64, in ledger: inout Ledger, now: Date) throws -> SavingsTransfer {
+    @discardableResult public static func transfer(_ direction: SavingsTransfer.Direction, amount: Int64,
+                                                   allocation: SavingsTransfer.PutBackAllocation = .extra,
+                                                   in ledger: inout Ledger, now: Date) throws -> SavingsTransfer {
         let funds = Finance.funds(ledger, now: now)
-        guard let row = proposedTransfer(direction, amount: amount, funds: funds, now: now) else {
+        guard let row = proposedTransfer(direction, amount: amount, allocation: allocation, funds: funds, now: now) else {
             throw YubaiError.invalid(direction == .take ? "存着的钱不够。" : "还能花的金额不够。")
         }
         var next = ledger
@@ -96,26 +153,72 @@ extension Reserve {
     }
 
     /// An unanswered question stays in the shared queue. A recorded answer,
-    /// including zero, consumes every included withdrawal permanently.
+    /// including zero or forgiving, consumes every included item permanently.
+    /// Aggregates both unfunded closed-cycle shortfalls and prior-cycle reserve withdrawals.
     public static func topupOffer(_ ledger: Ledger, now: Date) -> SavingsTopupOffer? {
-        guard let plan = Finance.anchorPlan(in: ledger, now: now) else { return nil }
         let answered = Set(ledger.savingsTopupDecisions.flatMap(\.withdrawals) + (ledger.reservePaybacks ?? []).map(\.withdrawal))
-        let receipts = ledger.activeEntries.filter { $0.nature == .income && $0.planID == plan.id && $0.occurrence != nil }
         let pending = withdrawals(ledger, now: now).filter { !answered.contains($0.withdrawal) }
         guard !pending.isEmpty else { return nil }
-        let schedule = plan.schedule(through: Dates.addDays(366, to: now)).filter { !plan.isSkipped(on: $0.date) }
+        let today = Dates.day(now)
+        let plan = Finance.anchorPlan(in: ledger, now: now)
+        let receipts: [Entry] = plan.map { plan in
+            ledger.activeEntries.filter { $0.nature == .income && $0.planID == plan.id && $0.occurrence != nil }
+        } ?? []
+        let schedule = plan.map { plan in
+            plan.schedule(through: Dates.addDays(366, to: now)).filter { !plan.isSkipped(on: $0.date) }
+        } ?? []
         var eligible: [(ReservePaybackOffer, Date)] = []
-        for withdrawal in pending {
-            let first = schedule.compactMap { item -> Date? in
-                let received = receipts.filter { Dates.day($0.occurrence!) == Dates.day(item.date) }.map(\.date).min()
-                let date = received.map(Dates.day) ?? Dates.day(item.date)
-                return date > Dates.day(withdrawal.date) ? date : nil
+        for item in pending {
+            if item.withdrawal.isCycleShortfall {
+                let trigger = Dates.day(item.date)
+                if trigger <= today { eligible.append((item, trigger)) }
+                continue
+            }
+            guard plan != nil else { continue }
+            let first = schedule.compactMap { occ -> Date? in
+                let received = receipts.filter { Dates.day($0.occurrence!) == Dates.day(occ.date) }.map(\.date).min()
+                let date = received.map(Dates.day) ?? Dates.day(occ.date)
+                return date > Dates.day(item.date) ? date : nil
             }.min()
-            if let first, first <= Dates.day(now) { eligible.append((withdrawal, first)) }
+            if let first, first <= today { eligible.append((item, first)) }
         }
         guard !eligible.isEmpty else { return nil }
+        let shortfallAmount = eligible.filter { $0.0.withdrawal.isCycleShortfall }.reduce(Int64(0)) { $0 + $1.0.amount }
+        let withdrawalAmount = eligible.filter { !$0.0.withdrawal.isCycleShortfall }.reduce(Int64(0)) { $0 + $1.0.amount }
         return SavingsTopupOffer(withdrawals: eligible.map { $0.0.withdrawal }.sorted { $0.key < $1.key },
-                                 amount: eligible.reduce(0) { $0 + $1.0.amount }, payday: eligible.map(\.1).min()!)
+                                 amount: shortfallAmount + withdrawalAmount,
+                                 payday: eligible.map(\.1).min()!,
+                                 shortfallAmount: shortfallAmount,
+                                 withdrawalAmount: withdrawalAmount)
+    }
+
+    /// 做法 B payday confirmation: either add the shortfall/withdrawals onto the current cycle's
+    /// saving plan (`makeUpNextCycle`) or waive them permanently (`forgive`).
+    public static func resolveTopup(_ offer: SavingsTopupOffer, choice: SavingsTopupChoice, in ledger: inout Ledger, now: Date) throws {
+        guard topupOffer(ledger, now: now) == offer else { throw YubaiError.invalid("这次存取记录已经变了。") }
+        var next = ledger
+        switch choice {
+        case .forgive:
+            next.savingsTopupDecisions.append(SavingsTopupDecision(id: UUID(), withdrawals: offer.withdrawals,
+                                                                   date: now, amount: 0, transferID: nil))
+        case .makeUpNextCycle:
+            let byWithdrawal = Dictionary(uniqueKeysWithValues: withdrawals(ledger, now: now).map { ($0.withdrawal, $0.amount) })
+            let cycleStart = Finance.cycle(in: ledger, now: now).start
+            var rows = next.reservePaybacks ?? []
+            for withdrawal in offer.withdrawals {
+                guard let amount = byWithdrawal[withdrawal], amount > 0 else {
+                    throw YubaiError.invalid("这次存取记录已经变了。")
+                }
+                rows.append(ReservePayback(id: UUID(), withdrawal: withdrawal, amount: amount,
+                                           decidedAt: now, start: cycleStart, cycles: 1))
+            }
+            next.reservePaybacks = rows
+            guard Finance.funds(next, now: now).savingRuleTarget <= Money.limit else {
+                throw YubaiError.invalid("攒钱的金额或周期无效。")
+            }
+        }
+        next.updatedAt = max(next.updatedAt, now)
+        try next.validate(); ledger = next
     }
 
     public static func answerTopup(_ offer: SavingsTopupOffer, amount: Int64, in ledger: inout Ledger, now: Date) throws {
@@ -133,7 +236,8 @@ extension Reserve {
         let answered = answers.flatMap(\.withdrawals)
         guard transfers.count <= 100_000, Set(transfers.map(\.id)).count == transfers.count,
               transfers.allSatisfy({ dateValid($0.date) && dateValid($0.cycleStart) && (1...Money.limit).contains($0.amount) &&
-                  (0...$0.amount).contains($0.fromSetAside) && ($0.direction == .take || $0.fromSetAside == 0) }),
+                  (0...$0.amount).contains($0.fromSetAside) && ($0.direction == .take || $0.fromSetAside == 0) &&
+                  ($0.direction == .putBack || $0.allocation == nil) }),
               answers.count <= 100_000, Set(answers.map(\.id)).count == answers.count,
               Set(answered).count == answered.count,
               answers.allSatisfy({ answer in dateValid(answer.date) && !answer.withdrawals.isEmpty && answer.withdrawals.count <= 100_000 &&

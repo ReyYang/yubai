@@ -66,15 +66,25 @@ final class DepositRoutingTests: XCTestCase {
         XCTAssertEqual(edited.amount, 60_000)
     }
 
-    func testDepositedThisCycleIsPositiveAndCountsTheDraftOnlyInThisCycle() {
+    func testDepositedThisCycleIsPositiveAndCountsTheDraftOnlyInThisCycle() throws {
         var (ledger, bank, _, invest, _) = ledger()
+        let bank2 = Account(name: "招行定期", kind: .bank, balance: 0, at: start)
+        ledger.accounts.append(bank2)
         ledger.cycleAnchor = .calendarMonth
+        ledger.savingRule = .fixed(100_000)
+        // Investment buys and windfall direct-savings income do not offset the monthly plan.
         var buy = Entry(date: Dates.parse("2026-11-05")!, amount: 30_000, nature: .investBuy, accountID: bank.id, title: "基金", category: "内部移动")
         buy.otherAccountID = invest.id
-        var saved = Entry(date: Dates.parse("2026-11-06")!, amount: 20_000, nature: .income, accountID: bank.id, title: "奖金", category: "工资")
-        saved.intoFixedSavings = true
+        var windfall = Entry(date: Dates.parse("2026-11-06")!, amount: 20_000, nature: .income, accountID: bank.id, title: "奖金", category: "工资")
+        windfall.intoFixedSavings = true
+        // Legacy cash-to-cash savings transfer and cycle-plan putBack DO count toward the monthly plan.
+        var legacyTransfer = Entry(date: Dates.parse("2026-11-07")!, amount: 20_000, nature: .transfer, accountID: bank.id, title: "存入", category: "内部移动")
+        legacyTransfer.otherAccountID = bank2.id
+        legacyTransfer.intoFixedSavings = true
         let lastMonth = Entry(date: Dates.parse("2026-10-20")!, amount: 99_900, nature: .investBuy, accountID: bank.id, title: "旧", category: "内部移动")
-        ledger.entries = [buy, saved, lastMonth]
+        ledger.entries = [buy, windfall, legacyTransfer, lastMonth]
+        try Reserve.transfer(.putBack, amount: 30_000, allocation: .cyclePlan, in: &ledger, now: Dates.parse("2026-11-08")!)
+        try Reserve.transfer(.putBack, amount: 15_000, allocation: .extra, in: &ledger, now: Dates.parse("2026-11-09")!)
         XCTAssertEqual(EntrySaveMapper.depositedThisCycle(in: ledger, now: now, adding: 10_000, on: now), 60_000)
         XCTAssertEqual(EntrySaveMapper.depositedThisCycle(in: ledger, now: now, adding: 10_000, on: Dates.parse("2026-10-30")!), 50_000)
     }

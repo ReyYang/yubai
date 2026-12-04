@@ -41,7 +41,7 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertNil(result.savedDelta)
     }
 
-    func testReviewComparesElapsedSpendingAndUsesActualCycleSavings() {
+    func testReviewComparesElapsedSpendingAndUsesActualCycleSavings() throws {
         var (ledger, account) = sample()
         ledger.savingRule = .fixed(20_000)
         let income = Entry(date: date("2026-11-01"), amount: 200_000, nature: .income, accountID: account.id, title: "工资", category: "工资奖金")
@@ -70,6 +70,7 @@ final class OverviewAnalyticsTests: XCTestCase {
         ledger.entries = [income, deposit, reserve, deleted, original, refund, reserveRefund, reservePurchaseRefund, purchase,
                           expense(12_000, "购物", account: account, at: "2026-10-23 11:59:00"),
                           expense(9_000, "购物", account: account, at: "2026-10-23 12:01:00")]
+        try Reserve.transfer(.putBack, amount: 5_000, allocation: .cyclePlan, in: &ledger, now: date("2026-11-03"))
         var previous = CycleSaving(cycleStart: date("2026-10-01"), cycleEnd: date("2026-10-31 08:00:00"),
                                    income: 80_000, target: 18_000, saved: 15_000)
         previous.depositsApplied = 4_000
@@ -338,7 +339,7 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(assets.investments.first?.updatedAt, now)
     }
 
-    func testReviewSavingsUsesOnlyRecordedCyclesForHistoricalRanges() {
+    func testReviewSavingsUsesOnlyRecordedCyclesForHistoricalRanges() throws {
         var (ledger, bank) = sample()
         ledger.savingRule = .fixed(20_000)
         ledger.entries = ["2026-09-12", "2026-10-12", "2026-11-12"].map {
@@ -352,8 +353,7 @@ final class OverviewAnalyticsTests: XCTestCase {
             CycleSaving(cycleStart: date("2026-09-01"), cycleEnd: date("2026-09-30"),
                         income: 100_000, target: 12_000, saved: 12_000),
         ]
-        ledger.entries.append(Entry(date: date("2026-11-12"), amount: 7_000, nature: .income, accountID: bank.id,
-                                    title: "补贴", intoFixedSavings: true))
+        try Reserve.transfer(.putBack, amount: 7_000, allocation: .cyclePlan, in: &ledger, now: date("2026-11-12"))
         let selection = OverviewPeriodSelection.custom(start: date("2026-09-15"), end: date("2026-11-15"))
         let partial = OverviewAnalytics.review(in: ledger, selection: selection, now: now)
         XCTAssertEqual(partial.saved, 19_000, "Each overlapping cycle contributes its actual savings once")
@@ -366,21 +366,19 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertNil(activeOnly.savedDelta)
     }
 
-    func testCustomSavingsIncludesOverlappingCycleClosedBeforeAnchorChange() {
-        var (ledger, bank) = sample()
+    func testCustomSavingsIncludesOverlappingCycleClosedBeforeAnchorChange() throws {
+        var (ledger, _) = sample()
         ledger.cycleAnchor = .payday
         ledger.preferences.cycleStartDay = 10
         ledger.savingRule = .fixed(20_000)
-        ledger.entries = [Entry(date: date("2026-11-05"), amount: 7_000, nature: .income, accountID: bank.id,
-                                title: "补贴", intoFixedSavings: true)]
+        try Reserve.transfer(.putBack, amount: 7_000, allocation: .cyclePlan, in: &ledger, now: date("2026-11-05"))
         Savings.closeCycles(&ledger, now: now)
         XCTAssertEqual(ledger.savingHistory.last?.cycleStart, date("2026-10-10"))
         XCTAssertEqual(ledger.savingHistory.last?.cycleEnd, date("2026-11-09"))
         XCTAssertEqual(ledger.savingHistory.last?.saved, 20_000)
 
         ledger.cycleAnchor = .calendarMonth
-        ledger.entries.append(Entry(date: date("2026-11-15"), amount: 3_000, nature: .income, accountID: bank.id,
-                                    title: "补贴", intoFixedSavings: true))
+        try Reserve.transfer(.putBack, amount: 3_000, allocation: .cyclePlan, in: &ledger, now: date("2026-11-15"))
         XCTAssertEqual(Finance.cycle(in: ledger, now: now).start, date("2026-11-01"))
         let october = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-10-01"), end: date("2026-10-31")), now: now)
         XCTAssertEqual(october.saved, 20_000)

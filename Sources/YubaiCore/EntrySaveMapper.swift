@@ -362,6 +362,14 @@ public enum EntrySaveMapper {
             case .reimbursement: return .reimbursement(amount)
             }
         }
+        if (input.type == .transfer || input.type == .deposit), input.exception == .reserve,
+           ledger.accounts.contains(where: { $0.id == input.accountID && $0.holdsCash }),
+           ledger.accounts.contains(where: { $0.id == input.destinationAccountID && $0.kind == .investment }) {
+            var updated = ledger
+            guard let change = try? makeChange(input, in: ledger, now: now),
+                  (try? change.apply(to: &updated)) != nil else { return nil }
+            return .reserve(updated.fixedSavingsTotal(now: now))
+        }
         guard input.exception == nil, input.repeatMonthly,
               input.type == .expense || input.type == .deposit else { return nil }
         if input.type == .deposit {
@@ -370,14 +378,13 @@ public enum EntrySaveMapper {
         return .monthly(amount)
     }
 
-    /// 算作存入 · 本期已存: every bill home tags 存入 (into savings, or an investment buy) dated in this
-    /// cycle, counted as a positive amount, plus the draft when its date falls in this cycle.
-    /// Bills and the draft use one rule: dated in the cycle, past or future.
+    /// Deposits credited toward this cycle's saving plan (manual `.cyclePlan` put-backs and legacy cash-deposit transfers).
+    /// Investment buys and earmarked windfall income are excluded.
     public static func depositedThisCycle(in ledger: Ledger, now: Date, adding draftAmount: Int64, on draftDate: Date) -> Int64 {
         let cycle = Finance.cycle(in: ledger, now: now)
         func inCycle(_ date: Date) -> Bool { Dates.day(date) >= Dates.day(cycle.start) && Dates.day(date) <= Dates.day(cycle.end) }
         let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
-        let saved = ledger.savingsDeposits(accountsByID: accountsByID, now: .distantFuture)
+        let saved = ledger.planDeposits(accountsByID: accountsByID, now: .distantFuture)
             .filter { inCycle($0.date) }.reduce(Int64(0)) { $0 + $1.amount }
         return saved + (inCycle(draftDate) ? max(0, draftAmount) : 0)
     }
@@ -475,9 +482,12 @@ public enum EntrySaveMapper {
 
         if let nature = input.recordedNature {
             let category = nature.paired ? "内部移动" : input.category
+            let intoFixedSavings = (nature == .income || nature == .transfer || nature == .investSell) && input.keepInFixedSavings
+            let fromReserve = (nature == .expense || nature == .investBuy || nature == .transfer) && input.exception == .reserve
             var change = try ManualBookkeeping.change(
                 amount: cents, nature: nature, accountID: source.id, otherAccountID: input.destinationAccountID,
-                day: input.date, purpose: input.purpose, category: category, now: now
+                day: input.date, purpose: input.purpose, category: category, now: now,
+                intoFixedSavings: intoFixedSavings, fromReserve: fromReserve
             )
             patchDraft(&change) { draft in
                 draft.subcategory = nature.paired ? nil : input.subcategory
@@ -590,6 +600,8 @@ public enum EntrySaveMapper {
             }
             let isCashOrBank = source.kind == .cash || source.kind == .bank
             let nature: Nature = (isCashOrBank && destination.kind == .credit) ? .repayment : .transfer
+            let fromReserve = isCashOrBank && destination.kind == .investment && input.exception == .reserve
+            let intoFixedSavings = source.kind == .investment && destination.holdsCash && input.keepInFixedSavings
             var change = try ManualBookkeeping.change(
                 amount: cents,
                 nature: nature,
@@ -598,7 +610,9 @@ public enum EntrySaveMapper {
                 day: input.date,
                 purpose: input.purpose,
                 category: "内部移动",
-                now: now
+                now: now,
+                intoFixedSavings: intoFixedSavings,
+                fromReserve: fromReserve
             )
             patchDraft(&change) { _ in }
             return change
@@ -616,6 +630,7 @@ public enum EntrySaveMapper {
             let isInvestBuy = destination.kind == .investment
             let nature: Nature = isInvestBuy ? .investBuy : .transfer
             let intoFixedSavings = !isInvestBuy
+            let fromReserve = isInvestBuy && input.exception == .reserve
 
             var change: ChangeSet
             if effectiveRepeat && nature != .transfer {
@@ -640,7 +655,8 @@ public enum EntrySaveMapper {
                     purpose: input.purpose,
                     category: "内部移动",
                     now: now,
-                    intoFixedSavings: intoFixedSavings
+                    intoFixedSavings: intoFixedSavings,
+                    fromReserve: fromReserve
                 )
             }
             patchDraft(&change) { _ in }
