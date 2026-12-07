@@ -24,11 +24,23 @@ extension Ledger {
 
     /// Income earmarks, investment redemptions into savings, and legacy cash-deposit transfers count on the cash account's posting date.
     func fixedSavingsPosting(for entry: Entry, accountsByID: [UUID: Account], now: Date) -> (account: Account, date: Date)? {
-        guard entry.deletedAt == nil, entry.intoFixedSavings else { return nil }
+        guard entry.deletedAt == nil else { return nil }
         let accountID: UUID?
         switch entry.nature {
-        case .income, .investSell: accountID = entry.accountID
-        case .transfer: accountID = entry.otherAccountID
+        case .income:
+            guard entry.intoFixedSavings else { return nil }
+            accountID = entry.accountID
+        case .investSell:
+            guard entry.intoFixedSavings || entry.savingsSide == .savings else { return nil }
+            accountID = entry.accountID
+        case .transfer:
+            let fromInvestment = accountsByID[entry.accountID]?.kind == .investment
+            if fromInvestment {
+                guard entry.intoFixedSavings || entry.savingsSide == .savings else { return nil }
+            } else {
+                guard entry.intoFixedSavings else { return nil }
+            }
+            accountID = entry.otherAccountID
         default: return nil
         }
         guard let accountID, let account = accountsByID[accountID],
@@ -37,9 +49,9 @@ extension Ledger {
         return date <= now ? (account, date) : nil
     }
 
-    /// Cash-to-investment purchases funded explicitly from 存着 (`fromReserve == true`).
+    /// Cash-to-investment purchases funded explicitly from 存着 (`fromReserve == true` or `savingsSide == .savings`).
     func investmentBuyPosting(for entry: Entry, accountsByID: [UUID: Account], now: Date) -> (account: Account, date: Date)? {
-        guard entry.deletedAt == nil, entry.fromReserve,
+        guard entry.deletedAt == nil, entry.fromReserve || entry.savingsSide == .savings,
               let account = accountsByID[entry.accountID], account.holdsCash else { return nil }
         if entry.nature == .investBuy {
             if let destination = entry.otherAccountID {
@@ -54,22 +66,73 @@ extension Ledger {
         return date <= now ? (account, date) : nil
     }
 
+    func needsReserveFundingCheck(_ entry: Entry) -> Bool {
+        if entry.fromReserve { return true }
+        guard entry.savingsSide == .savings else { return false }
+        let accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        return investmentBuyPosting(for: entry, accountsByID: accountsByID, now: .distantFuture) != nil
+    }
+
+    /// Pre-YHU-7 cash-to-investment bills (`savingsSide == nil && !fromReserve`) that keep legacy replay
+    /// so existing ledgers' historical 存着 balances do not jump on upgrade.
+    private func legacyInvestmentBuyPosting(for entry: Entry, accountsByID: [UUID: Account]) -> (account: Account, date: Date)? {
+        guard entry.deletedAt == nil, entry.savingsSide == nil, !entry.fromReserve,
+              let account = accountsByID[entry.accountID], account.holdsCash else { return nil }
+        if let destination = entry.otherAccountID {
+            guard entry.nature == .investBuy || entry.nature == .transfer,
+                  accountsByID[destination]?.kind == .investment else { return nil }
+        } else {
+            guard entry.nature == .investBuy else { return nil }
+        }
+        return (account, entry.postingDate(for: account.id))
+    }
+
+    struct PlanDeposit {
+        let amount: Int64
+        let date: Date
+        let recordedAt: Date
+        let isLegacyInvestment: Bool
+        let affectsSavingsBalance: Bool
+    }
+
     /// Deposits that count toward this cycle's saving plan:
     /// - Manual put-backs explicitly allocated to `.cyclePlan`
+    /// - Fixed income flows set to「到账放进存着」(`planID != nil`)
     /// - Legacy cash-to-cash transfers marked `intoFixedSavings`
-    /// Windfall income (`intoFixedSavings`) and investment buys do NOT offset the monthly plan.
-    func planDeposits(accountsByID: [UUID: Account], now: Date) -> [(amount: Int64, date: Date)] {
-        var result: [(amount: Int64, date: Date)] = savingsTransfers.compactMap { transfer in
+    /// - Pre-YHU-7 legacy investment buys (`savingsSide == nil && !fromReserve`)
+    /// Windfall income (`planID == nil`) and decoupled YHU-7 investment buys (`savingsSide != nil`) do NOT offset the monthly plan.
+    func planDeposits(accountsByID: [UUID: Account], now: Date) -> [PlanDeposit] {
+        var result: [PlanDeposit] = savingsTransfers.compactMap { transfer in
             guard transfer.countsTowardPlan, transfer.date <= now else { return nil }
-            return (transfer.amount, transfer.date)
+            return PlanDeposit(amount: transfer.amount, date: transfer.date, recordedAt: transfer.date,
+                               isLegacyInvestment: false, affectsSavingsBalance: true)
         }
-        for entry in entries {
-            guard entry.deletedAt == nil, entry.nature == .transfer, entry.intoFixedSavings,
-                  accountsByID[entry.accountID]?.holdsCash == true,
-                  let otherID = entry.otherAccountID, let other = accountsByID[otherID], other.holdsCash else { continue }
-            let date = entry.postingDate(for: otherID)
-            if date <= now {
-                result.append((entry.amount, date))
+        for entry in entries where entry.deletedAt == nil {
+            if let legacy = legacyInvestmentBuyPosting(for: entry, accountsByID: accountsByID), legacy.date <= now {
+                result.append(PlanDeposit(amount: entry.amount, date: legacy.date, recordedAt: entry.recordedAt ?? legacy.date,
+                                          isLegacyInvestment: true,
+                                          affectsSavingsBalance: legacy.account.includes(entry, posting: legacy.date)))
+                continue
+            }
+            if entry.nature == .income, entry.intoFixedSavings, entry.planID != nil,
+               let account = accountsByID[entry.accountID], account.holdsCash {
+                let date = entry.postingDate(for: account.id)
+                if date <= now {
+                    result.append(PlanDeposit(amount: entry.amount, date: date, recordedAt: entry.recordedAt ?? date,
+                                              isLegacyInvestment: false,
+                                              affectsSavingsBalance: account.includes(entry, posting: date)))
+                }
+                continue
+            }
+            if entry.nature == .transfer, entry.intoFixedSavings,
+               accountsByID[entry.accountID]?.holdsCash == true,
+               let otherID = entry.otherAccountID, let other = accountsByID[otherID], other.holdsCash {
+                let date = entry.postingDate(for: otherID)
+                if date <= now {
+                    result.append(PlanDeposit(amount: entry.amount, date: date, recordedAt: entry.recordedAt ?? date,
+                                              isLegacyInvestment: false,
+                                              affectsSavingsBalance: other.includes(entry, posting: date)))
+                }
             }
         }
         return result
@@ -101,6 +164,43 @@ extension Ledger {
         }
 
         let accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        let legacyPlanDeposits = planDeposits(accountsByID: accountsByID, now: now)
+        if legacyPlanDeposits.contains(where: { $0.isLegacyInvestment && $0.affectsSavingsBalance }) {
+            let ordered = legacyPlanDeposits.sorted {
+                if $0.date != $1.date { return $0.date < $1.date }
+                return $0.recordedAt < $1.recordedAt
+            }
+            let activeCycle = Finance.cycleInfo(in: self, now: now)
+            let cashAccountIDs = Set(accounts.lazy.filter(\.holdsCash).map(\.id))
+            let today = Dates.day(now)
+            var periodEnd = Date.distantPast
+            var remaining: Int64 = 0
+            var remainingByClosedCycle: [Date: Int64] = [:]
+            for deposit in ordered {
+                let applied: Int64
+                if let closed = closedSavingCycle(containing: deposit.date, by: today) {
+                    let closedRemaining = remainingByClosedCycle[closed.cycleStart, default: closed.depositsApplied ?? 0]
+                    applied = min(closedRemaining, deposit.amount)
+                    remainingByClosedCycle[closed.cycleStart] = closedRemaining - applied
+                } else {
+                    if deposit.date >= periodEnd {
+                        let cycle = deposit.date >= activeCycle.start
+                            ? activeCycle : Finance.cycleInfo(in: self, now: deposit.date)
+                        periodEnd = Dates.addDays(1, to: cycle.end)
+                        if deposit.date < activeCycle.start { periodEnd = min(periodEnd, activeCycle.start) }
+                        let through = min(now, periodEnd.addingTimeInterval(-0.001))
+                        let income = Finance.savingIncome(in: self, cycle: cycle, now: through, cashAccountIDs: cashAccountIDs)
+                        remaining = Finance.plannedSaving(in: self, income: income, cycleStart: cycle.start, now: through)
+                    }
+                    applied = min(remaining, deposit.amount)
+                    remaining -= applied
+                }
+                if deposit.isLegacyInvestment, deposit.affectsSavingsBalance {
+                    postings.append((deposit.date, deposit.recordedAt, .delta(applied - deposit.amount)))
+                }
+            }
+        }
+
         var reserveDrawCount = 0
         var expensePurchasesByID: [UUID: Entry] = [:]
         for entry in entries where entry.deletedAt == nil {
@@ -357,7 +457,7 @@ public enum Savings {
         let baseTarget = snapshot.effectiveSavingTarget(baseRule, cycleStart: previous.start, now: close)
         Reserve.recordPaybacks(&ledger, cycleStart: previous.start, saved: saved, baseTarget: baseTarget, close: close)
         ledger.fixedSavings = (ledger.fixedSavings ?? 0) + addedAtClose
-        let baseShortfall = ledger.savingRule != nil ? max(0, baseTarget - saved) : 0
+        let baseShortfall = (ledger.savingRule != nil && value.offersFormula) ? max(0, baseTarget - saved) : 0
         var record = CycleSaving(cycleStart: previous.start, cycleEnd: previous.end, income: value.income,
             target: value.plannedSaving, saved: saved, leftover: 0, tracked: ledger.savingRule != nil,
             unspent: value.available, leftoverChoice: .keep,

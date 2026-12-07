@@ -402,4 +402,75 @@ final class OrthogonalSavingsModelTests: XCTestCase {
         XCTAssertEqual(assets.cashOwnership.spendableRaw, funds.spendable.rawR)
         XCTAssertEqual(assets.cashOwnership.investmentsTotal, funds.investments)
     }
+
+    func testLegacyInvestBuyPreservesHistoricalSavingsWhileExplicitSavingsSideDecouplesAndSurvivesEdit() throws {
+        // Pre-YHU-7 archive: `investBuy` with `savingsSide == nil` preserves legacy replay (fills plan, excess from 存着)
+        var (legacy, bankA, _, _, invest) = baseLedger(cash: 8_000_000, saved: 6_500_000, monthlyTarget: 500_000)
+        var oldBuy = Entry(date: now, amount: 700_000, nature: .investBuy, accountID: bankA.id, title: "旧申购")
+        oldBuy.otherAccountID = invest.id
+        legacy.entries = [oldBuy]
+        let legacyDecoded = try LedgerCodec.decode(LedgerCodec.encode(legacy))
+        XCTAssertNil(legacyDecoded.entries[0].savingsSide)
+        XCTAssertEqual(legacyDecoded.fixedSavingsTotal(now: now), 6_300_000, "Legacy investBuy keeps pre-YHU-7 replay without jumping 存着")
+        XCTAssertEqual(Finance.spendableBreakdown(legacyDecoded, now: now).remainingSaving, 0)
+
+        // New YHU-7 buy via `EntrySaveInput.savingsSide`: `.savings` vs `.spendable` round-trip and edit preservation
+        var (modern, mBank, _, _, mInvest) = baseLedger(cash: 8_000_000, saved: 6_500_000, monthlyTarget: 500_000)
+        let buySavings = try EntrySaveMapper.makeChange(
+            EntrySaveInput(type: .transfer, amountCents: 500_000, purpose: "买入基金",
+                           accountID: mBank.id, destinationAccountID: mInvest.id, date: now, savingsSide: .savings),
+            in: modern, now: now
+        )
+        try buySavings.apply(to: &modern)
+        modern = try LedgerCodec.decode(LedgerCodec.encode(modern))
+        XCTAssertEqual(modern.entries.last?.savingsSide, .savings)
+        XCTAssertEqual(modern.fixedSavingsTotal(now: now), 6_000_000)
+        XCTAssertEqual(Finance.spendableBreakdown(modern, now: now).remainingSaving, 500_000)
+        XCTAssertEqual(Finance.spendableBreakdown(modern, now: now).rawR, 1_000_000)
+
+        // Editing keeps `savingsSide` intact when `keepsRoute == true`
+        let buyID = try XCTUnwrap(modern.entries.last?.id)
+        var editInput = EntrySaveInput(type: .transfer, amountCents: 400_000, purpose: "改金额",
+                                       accountID: mBank.id, destinationAccountID: mInvest.id, date: now)
+        editInput.keepsRoute = true
+        try EntrySaveMapper.edit(buyID, input: editInput, in: &modern, now: now)
+        XCTAssertEqual(modern.entries.first { $0.id == buyID }?.savingsSide, .savings)
+        XCTAssertEqual(modern.fixedSavingsTotal(now: now), 6_100_000)
+
+        // Redemption with explicit `savingsSide: .savings` returns to 存着
+        let redeemSavings = try EntrySaveMapper.makeChange(
+            EntrySaveInput(type: .transfer, amountCents: 300_000, purpose: "赎回",
+                           accountID: mInvest.id, destinationAccountID: mBank.id, date: now, savingsSide: .savings),
+            in: modern, now: now
+        )
+        try redeemSavings.apply(to: &modern)
+        XCTAssertEqual(modern.entries.last?.savingsSide, .savings)
+        XCTAssertEqual(modern.fixedSavingsTotal(now: now), 6_400_000)
+        XCTAssertEqual(Finance.spendableBreakdown(modern, now: now).remainingSaving, 500_000)
+    }
+
+    func testFixedIncomeSavingsPlanCreditsPlanWhileUnknownBalanceCloseDoesNotEmitShortfall() throws {
+        // 1. Fixed income plan (`planID != nil`, `intoFixedSavings == true`) still fulfills monthly plan
+        var (ledger, bankA, _, _, _) = baseLedger(cash: 8_000_000, saved: 6_500_000, monthlyTarget: 500_000)
+        var plan = Plan(title: "公积金", amount: 500_000, dueDate: now, inflow: true, nature: .income, intoFixedSavings: true)
+        plan.accountID = bankA.id
+        ledger.plans = [plan]
+        let settle = try FixedFlows.settle(planID: plan.id, occurrence: now, in: ledger, now: now)
+        try settle.apply(to: &ledger)
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: now).remainingSaving, 0)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 7_000_000)
+
+        // 2. Ledger without known opening balance (`!offersFormula`) must not emit a fake shortfall on close
+        var unknown = Ledger()
+        var wallet = Account(name: "现金", kind: .cash, at: opening)
+        wallet.reconciled = false
+        unknown.accounts = [wallet]
+        unknown.cycleAnchor = .calendarMonth
+        unknown.savingRule = .fixed(500_000)
+        unknown.entries = [Entry(date: d("2026-11-10 12:00:00"), amount: 100_000, accountID: wallet.id, title: "午餐")]
+        XCTAssertFalse(Finance.spendableBreakdown(unknown, now: now).offersFormula)
+        Savings.closeCycles(&unknown, now: nextMonth)
+        XCTAssertNil(unknown.savingHistory.last?.shortfall)
+        XCTAssertNil(Reserve.topupOffer(unknown, now: nextMonth))
+    }
 }

@@ -19,6 +19,7 @@ public struct EntryDraft: Codable, Equatable, Sendable {
     }
     public var intoFixedSavings = false { didSet { if nature != .income && nature != .transfer && nature != .investSell { intoFixedSavings = false } } }
     public var fromReserve = false { didSet { if nature != .expense && nature != .investBuy && nature != .transfer { fromReserve = false } } }
+    public var savingsSide: SavingsSide?
     public var pendingRecovery: PendingRecovery? { didSet { if nature != .expense { pendingRecovery = nil } } }
     public var recoveryParticipants: [RecoveryParticipant]?
     public var personalExpense: Int64? { didSet { if nature != .expense { personalExpense = nil } } }
@@ -32,18 +33,19 @@ public struct EntryDraft: Codable, Equatable, Sendable {
     public var otherAccountID: UUID?
     public var planID: UUID?; public var occurrence: Date?
     public init(date: Date, amount: Int64, amountConfirmed: Bool = false, nature: Nature = .expense,
-                accountID: UUID, title: String, category: String = Classification.pendingCategory, subcategory: String? = nil, purpose: String? = nil, planID: UUID? = nil, occurrence: Date? = nil, intoFixedSavings: Bool = false, fromReserve: Bool = false, pendingRecovery: PendingRecovery? = nil, personalExpense: Int64? = nil, countsFromCycleStart: Date? = nil) {
+                accountID: UUID, title: String, category: String = Classification.pendingCategory, subcategory: String? = nil, purpose: String? = nil, planID: UUID? = nil, occurrence: Date? = nil, intoFixedSavings: Bool = false, fromReserve: Bool = false, savingsSide: SavingsSide? = nil, pendingRecovery: PendingRecovery? = nil, personalExpense: Int64? = nil, countsFromCycleStart: Date? = nil) {
         self.date = date; self.amount = amount; self.amountConfirmed = amountConfirmed; self.nature = nature
         self.accountID = accountID; self.title = title; self.category = category; self.subcategory = subcategory; self.purpose = purpose
         self.planID = planID; self.occurrence = occurrence
         self.intoFixedSavings = (nature == .income || nature == .transfer || nature == .investSell) && intoFixedSavings
         self.fromReserve = (nature == .expense || nature == .investBuy || nature == .transfer) && fromReserve
+        self.savingsSide = savingsSide
         self.pendingRecovery = nature == .expense ? pendingRecovery : nil
         self.personalExpense = nature == .expense ? personalExpense : nil
         self.countsFromCycleStart = nature == .income ? countsFromCycleStart : nil
     }
     private enum CodingKeys: String, CodingKey {
-        case id, date, amount, amountConfirmed, nature, fromReserve, intoFixedSavings, pendingRecovery, recoveryParticipants, personalExpense, countsFromCycleStart, accountID, title, category, partID, purpose, subcategory, categoryUserEdited, otherAccountID, planID, occurrence
+        case id, date, amount, amountConfirmed, nature, fromReserve, intoFixedSavings, savingsSide, pendingRecovery, recoveryParticipants, personalExpense, countsFromCycleStart, accountID, title, category, partID, purpose, subcategory, categoryUserEdited, otherAccountID, planID, occurrence
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -54,6 +56,7 @@ public struct EntryDraft: Codable, Equatable, Sendable {
         intoFixedSavings = (nature == .income || nature == .transfer || nature == .investSell) && intoFixed
         let reserve = try c.decodeIfPresent(Bool.self, forKey: .fromReserve) ?? false
         fromReserve = (nature == .expense || nature == .investBuy || nature == .transfer) && reserve
+        savingsSide = try c.decodeIfPresent(SavingsSide.self, forKey: .savingsSide)
         pendingRecovery = nature == .expense ? try c.decodeIfPresent(PendingRecovery.self, forKey: .pendingRecovery) : nil
         recoveryParticipants = try c.decodeIfPresent([RecoveryParticipant].self, forKey: .recoveryParticipants)
         personalExpense = nature == .expense ? try c.decodeIfPresent(Int64.self, forKey: .personalExpense) : nil
@@ -72,6 +75,7 @@ public struct EntryDraft: Codable, Equatable, Sendable {
         try c.encode(nature, forKey: .nature)
         if intoFixedSavings { try c.encode(true, forKey: .intoFixedSavings) }
         if fromReserve { try c.encode(true, forKey: .fromReserve) }
+        try c.encodeIfPresent(savingsSide, forKey: .savingsSide)
         try c.encodeIfPresent(pendingRecovery, forKey: .pendingRecovery)
         try c.encodeIfPresent(recoveryParticipants, forKey: .recoveryParticipants)
         try c.encodeIfPresent(personalExpense, forKey: .personalExpense)
@@ -441,6 +445,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                 var e = Entry(date: draft.date, amount: draft.amount, nature: draft.nature, accountID: draft.accountID, title: draft.title, category: draft.category)
                 e.intoFixedSavings = draft.intoFixedSavings
                 e.fromReserve = draft.fromReserve
+                e.savingsSide = draft.savingsSide
                 e.pendingRecovery = draft.pendingRecovery
                 e.recoveryParticipants = draft.recoveryParticipants
                 if e.nature == .expense, let personal = draft.personalExpense { e.personalExpense = personal }
@@ -462,7 +467,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
            let occurrence = Payday.receiptOccurrence(for: e, plan: plan, in: next) {
             e.planID = plan.id; e.occurrence = occurrence
         }
-        if e.fromReserve {
+        if next.needsReserveFundingCheck(e) {
             var projected = next
             projected.entries.append(e)
             guard projected.canFundReservePurchase(e, now: createdAt) else { throw YubaiError.invalid("存着的钱不够。") }

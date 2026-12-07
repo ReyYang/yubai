@@ -141,6 +141,9 @@ public enum PendingRecovery: String, Codable, CaseIterable, Equatable, Sendable 
     case split
 }
 
+/// Cash ↔ investment source/destination side (YHU-7). `nil` on pre-YHU-7 bills preserves legacy replay.
+public enum SavingsSide: String, Codable, Equatable, Sendable { case savings, spendable }
+
 public struct Entry: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID(); public var date: Date; public var amount: Int64
     public var kind: EntryKind { nature == .adjustmentIn || nature == .adjustmentOut ? .adjustment : .transaction }
@@ -156,6 +159,9 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
     }
     public var intoFixedSavings = false { didSet { if nature != .income && nature != .transfer && nature != .investSell { intoFixedSavings = false } } }
     public var fromReserve = false { didSet { if nature != .expense && nature != .investBuy && nature != .transfer { fromReserve = false } } }
+    /// Cash ↔ investment only: whether funds leave from / return to 存着 or 还能花.
+    /// `nil` on pre-YHU-7 records preserves legacy replay so historical 存着 balances do not jump.
+    public var savingsSide: SavingsSide?
     public var pendingRecovery: PendingRecovery? { didSet { if nature != .expense { pendingRecovery = nil } } }
     public var recoveryParticipants: [RecoveryParticipant]?
     public var recoveryParticipantID: UUID?
@@ -179,12 +185,13 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
     public var rentID: UUID?; public var rentPeriod: Date?
     public var attachmentID: UUID?; public var classificationReason: String = "手动选择"
     public var otherDate: Date?; public var mergedIntoID: UUID?; public var personalExpense: Int64?
-    public init(date: Date = Dates.now, amount: Int64, nature: Nature = .expense, accountID: UUID, title: String, category: String = Classification.pendingCategory, intoFixedSavings: Bool = false, fromReserve: Bool = false) {
+    public init(date: Date = Dates.now, amount: Int64, nature: Nature = .expense, accountID: UUID, title: String, category: String = Classification.pendingCategory, intoFixedSavings: Bool = false, fromReserve: Bool = false, savingsSide: SavingsSide? = nil) {
         self.date = date; self.amount = amount; self.nature = nature; self.accountID = accountID; self.title = title; self.category = category
         self.intoFixedSavings = (nature == .income || nature == .transfer || nature == .investSell) && intoFixedSavings
         self.fromReserve = (nature == .expense || nature == .investBuy || nature == .transfer) && fromReserve
+        self.savingsSide = savingsSide
     }
-    private enum CodingKeys: String, CodingKey { case fromReserve, spreadFrom, intoFixedSavings, pendingRecovery, recoveryParticipants, recoveryParticipantID, recoveryIntoReserve, countsFromCycleStart, partID, id, date, amount, recordedAt, nature, accountID, otherAccountID, title, category, note, purpose, subcategory, subcategoryUserEdited, source, externalID, batchID, sourceIdentity, quickCapture, sourceRow, fingerprint, userEdited, deletedAt, relatedEntryID, planID, occurrence, rentID, rentPeriod, attachmentID, classificationReason, otherDate, mergedIntoID, personalExpense }
+    private enum CodingKeys: String, CodingKey { case fromReserve, spreadFrom, intoFixedSavings, savingsSide, pendingRecovery, recoveryParticipants, recoveryParticipantID, recoveryIntoReserve, countsFromCycleStart, partID, id, date, amount, recordedAt, nature, accountID, otherAccountID, title, category, note, purpose, subcategory, subcategoryUserEdited, source, externalID, batchID, sourceIdentity, quickCapture, sourceRow, fingerprint, userEdited, deletedAt, relatedEntryID, planID, occurrence, rentID, rentPeriod, attachmentID, classificationReason, otherDate, mergedIntoID, personalExpense }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
@@ -196,6 +203,7 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
         intoFixedSavings = (nature == .income || nature == .transfer || nature == .investSell) && intoFixed
         let reserve = try c.decodeIfPresent(Bool.self, forKey: .fromReserve) ?? false
         fromReserve = (nature == .expense || nature == .investBuy || nature == .transfer) && reserve
+        savingsSide = try c.decodeIfPresent(SavingsSide.self, forKey: .savingsSide)
         pendingRecovery = nature == .expense ? try c.decodeIfPresent(PendingRecovery.self, forKey: .pendingRecovery) : nil
         recoveryParticipants = try c.decodeIfPresent([RecoveryParticipant].self, forKey: .recoveryParticipants)
         recoveryParticipantID = try c.decodeIfPresent(UUID.self, forKey: .recoveryParticipantID)
@@ -239,6 +247,7 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
         try c.encode(nature, forKey: .nature); try c.encode(accountID, forKey: .accountID)
         if intoFixedSavings { try c.encode(true, forKey: .intoFixedSavings) }
         if fromReserve { try c.encode(true, forKey: .fromReserve) }
+        try c.encodeIfPresent(savingsSide, forKey: .savingsSide)
         try c.encodeIfPresent(spreadFrom, forKey: .spreadFrom)
         try c.encode(title, forKey: .title); try c.encode(category, forKey: .category)
         try c.encodeIfPresent(recordedAt, forKey: .recordedAt); try c.encodeIfPresent(otherAccountID, forKey: .otherAccountID)

@@ -390,7 +390,7 @@ final class SpendableFromBalanceTests: XCTestCase {
         ledger.accounts += [savings, investment]
         ledger.savingRule = .fixed(200_000)
         try deposit(150_000, into: savings, in: &ledger)
-        ledger.entries.append(Entry(date: now, amount: 100_000, nature: .investBuy, accountID: savings.id, title: "申购"))
+        ledger.entries.append(Entry(date: now, amount: 100_000, nature: .investBuy, accountID: savings.id, title: "申购", savingsSide: .spendable))
         XCTAssertEqual(spendable(ledger).remainingSaving, 50_000)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 650_000)
         XCTAssertEqual(spendable(ledger).rawR, 200_000)
@@ -495,17 +495,26 @@ final class SpendableFromBalanceTests: XCTestCase {
         XCTAssertEqual(Finance.spendableBreakdown(ledger, now: later).rawR, 200_000)
     }
 
-    func testOneSidedInvestmentBuyDoesNotOffsetPlanAndRespectsFromReserve() throws {
+    func testOneSidedInvestmentBuyPreservesLegacyReplayAndRespectsExplicitSavingsSide() throws {
         var ledger = ledger(cash: 1_000_000, saved: 500_000)
         ledger.savingRule = .fixed(200_000)
         ledger.entries.append(Entry(date: now, amount: 300_000, nature: .investBuy,
                                     accountID: ledger.accounts[0].id, title: "导入申购"))
+        // Pre-YHU-7 legacy bill (savingsSide == nil && !fromReserve): preserves legacy replay
+        try ledger.validate()
+        XCTAssertEqual(spendable(ledger).remainingSaving, 0)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 400_000)
+        XCTAssertEqual(spendable(ledger).rawR, 300_000)
+
+        // YHU-7 explicit `.spendable`: decoupled from both monthly plan and 存着
+        ledger.entries[0].savingsSide = .spendable
         try ledger.validate()
         XCTAssertEqual(spendable(ledger).remainingSaving, 200_000)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 500_000)
         XCTAssertEqual(spendable(ledger).rawR, 0)
 
-        ledger.entries[0].fromReserve = true
+        // YHU-7 explicit `.savings`: draws full amount from 存着 without offsetting monthly plan
+        ledger.entries[0].savingsSide = .savings
         try ledger.validate()
         XCTAssertEqual(spendable(ledger).remainingSaving, 200_000)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 200_000)

@@ -65,7 +65,7 @@ final class OverviewAnalyticsTests: XCTestCase {
         reservePurchaseRefund.relatedEntryID = reserve.id
         let investment = Account(name: "基金", kind: .investment, at: date("2026-09-30"))
         ledger.accounts.append(investment)
-        var purchase = Entry(date: date("2026-11-13"), amount: 2_000, nature: .investBuy, accountID: account.id, title: "基金")
+        var purchase = Entry(date: date("2026-11-13"), amount: 2_000, nature: .investBuy, accountID: account.id, title: "基金", savingsSide: .spendable)
         purchase.otherAccountID = investment.id
         ledger.entries = [income, deposit, reserve, deleted, original, refund, reserveRefund, reservePurchaseRefund, purchase,
                           expense(12_000, "购物", account: account, at: "2026-10-23 11:59:00"),

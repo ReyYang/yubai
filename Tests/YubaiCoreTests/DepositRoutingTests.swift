@@ -72,8 +72,8 @@ final class DepositRoutingTests: XCTestCase {
         ledger.accounts.append(bank2)
         ledger.cycleAnchor = .calendarMonth
         ledger.savingRule = .fixed(100_000)
-        // Investment buys and windfall direct-savings income do not offset the monthly plan.
-        var buy = Entry(date: Dates.parse("2026-11-05")!, amount: 30_000, nature: .investBuy, accountID: bank.id, title: "基金", category: "内部移动")
+        // Decoupled YHU-7 investment buys (explicit savingsSide) and windfall direct-savings income do not offset the monthly plan.
+        var buy = Entry(date: Dates.parse("2026-11-05")!, amount: 30_000, nature: .investBuy, accountID: bank.id, title: "基金", category: "内部移动", savingsSide: .spendable)
         buy.otherAccountID = invest.id
         var windfall = Entry(date: Dates.parse("2026-11-06")!, amount: 20_000, nature: .income, accountID: bank.id, title: "奖金", category: "工资")
         windfall.intoFixedSavings = true

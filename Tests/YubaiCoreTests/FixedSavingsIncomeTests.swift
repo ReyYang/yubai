@@ -203,7 +203,7 @@ final class FixedSavingsIncomeTests: XCTestCase {
         try settlement.apply(to: &ledger)
         XCTAssertTrue(ledger.entries[1].intoFixedSavings)
         XCTAssertEqual(ledger.entries[1].planID, plan.id)
-        XCTAssertEqual(Finance.funds(ledger, now: now).available, before.available)
+        XCTAssertEqual(Finance.funds(ledger, now: now).available, before.available + before.savingTarget)
         XCTAssertEqual(try FixedFlows.monthlyPlan(from: ledger.entries[1]).intoFixedSavings, true)
 
         ledger = self.ledger(); plan.autoPay = true; plan.accountID = ledger.accounts[0].id; ledger.plans = [plan]
