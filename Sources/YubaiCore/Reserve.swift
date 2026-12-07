@@ -133,8 +133,11 @@ public enum Reserve {
                     title: entry.displayTitle, amount: entry.amount, kind: .income(entry.id)))
             }
             guard entry.date <= now else { continue }
-            if entry.fromReserve {
+            if entry.nature == .expense && entry.fromReserve {
                 lines.append(ReserveLine(id: "purchase:" + entry.id.uuidString, date: entry.date, title: entry.displayTitle, amount: -entry.amount, kind: .purchase(entry.id)))
+            } else if let posting = ledger.investmentBuyPosting(for: entry, accountsByID: accounts, now: now),
+                      posting.account.includes(entry, posting: posting.date) {
+                lines.append(ReserveLine(id: "purchase:" + entry.id.uuidString, date: posting.date, title: entry.displayTitle, amount: -entry.amount, kind: .purchase(entry.id)))
             } else if entry.nature == .refund, let original = entry.relatedEntryID, reserveIDs.contains(original) {
                 lines.append(ReserveLine(id: "refund:" + entry.id.uuidString, date: entry.date, title: entry.displayTitle, amount: entry.amount, kind: .purchase(original)))
             }

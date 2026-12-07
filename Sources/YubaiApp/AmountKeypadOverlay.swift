@@ -3,14 +3,16 @@ import YubaiCore
 import YubaiDesignSystem
 
 /// A keypad half-sheet for one amount: budgets, and moving money in or out of 存着.
-struct AmountKeypadOverlay: View {
+struct AmountKeypadOverlay<Accessory: View>: View {
     let title: String
     let initial: Int64
     /// `budgetKeypad` → budgetKeypad, cancelBudgetKeypad, deleteBudgetKeypad, budgetKeypadAmount.
     let identifier: String
     var deletable = false
+    let canSaveAmount: ((Int64) -> Bool)?
     let close: () -> Void
     let commit: (Int64?) -> Bool
+    @ViewBuilder let accessory: (Int64) -> Accessory
     @Environment(\.dsReduceMotion) private var reduced
     @State private var motion = EntrySheetMotion(settled: false)
     @State private var expression: EntryAmountExpression
@@ -18,17 +20,27 @@ struct AmountKeypadOverlay: View {
     @State private var saves = 0
 
     init(title: String, initial: Int64, identifier: String, deletable: Bool = false,
-         close: @escaping () -> Void, commit: @escaping (Int64?) -> Bool) {
+         canSaveAmount: ((Int64) -> Bool)? = nil,
+         close: @escaping () -> Void, commit: @escaping (Int64?) -> Bool,
+         @ViewBuilder accessory: @escaping (Int64) -> Accessory) {
         self.title = title
         self.initial = initial
         self.identifier = identifier
         self.deletable = deletable
+        self.canSaveAmount = canSaveAmount
         self.close = close
         self.commit = commit
+        self.accessory = accessory
         _expression = State(initialValue: EntryAmountExpression(cents: initial))
     }
 
     private var suffix: String { identifier.prefix(1).uppercased() + identifier.dropFirst() }
+    private var currentCents: Int64 { expression.evaluatedCents ?? 0 }
+    private var saveEnabled: Bool {
+        guard expression.canSave else { return false }
+        if let canSaveAmount { return canSaveAmount(currentCents) }
+        return true
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -70,9 +82,10 @@ struct AmountKeypadOverlay: View {
                 }
                 Text(SettingsDisplay.typed(expression.formattedDisplay)).dsText(DS.Font.nDetail).foregroundStyle(DS.Color.ink)
                     .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).accessibilityIdentifier(identifier + "Amount")
+                accessory(currentCents)
             }
-            DSKeypad(canSave: expression.canSave, onKey: press, onSave: {
-                if let amount = expression.evaluatedCents { save(amount) }
+            DSKeypad(canSave: saveEnabled, onKey: press, onSave: {
+                if let amount = expression.evaluatedCents, saveEnabled { save(amount) }
             }).clipShape(.rect(cornerRadius: DS.Radius.m, style: .continuous))
                 .sensoryFeedback(DSMotion.Haptic.save, trigger: saves)
         }.padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s12)
@@ -92,5 +105,13 @@ struct AmountKeypadOverlay: View {
         if replaceAmount && (key.first?.isNumber == true || key == ".") { expression.reset() }
         replaceAmount = false
         expression.press(key)
+    }
+}
+
+extension AmountKeypadOverlay where Accessory == EmptyView {
+    init(title: String, initial: Int64, identifier: String, deletable: Bool = false,
+         close: @escaping () -> Void, commit: @escaping (Int64?) -> Bool) {
+        self.init(title: title, initial: initial, identifier: identifier, deletable: deletable,
+                  canSaveAmount: nil, close: close, commit: commit) { _ in EmptyView() }
     }
 }

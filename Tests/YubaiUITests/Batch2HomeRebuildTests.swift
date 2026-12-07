@@ -80,8 +80,9 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         for button in [cancel, delete] {
             XCTAssertTrue(waitForStableFrame(button))
             XCTAssertTrue(button.isHittable)
-            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            // 3x Retina pixel-aligned CGRect (maxY - minY) can evaluate 44.0pt as 43.99999999999994.
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44 - 0.01)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44 - 0.01)
         }
         cancel.tap()
         XCTAssertTrue(waitForDisappearance(keypadAmount))

@@ -77,6 +77,9 @@ extension SettingsSpec {
     // Amount sheets
     static let amountVertical: CGFloat = 14 // canvas SettingsMore.dc.html: amount box padding
     static let chipsTop: CGFloat = 12 // canvas SettingsMore.dc.html: chips and split bar top
+    static let savingShareChips = [10, 15, 20, 25, 30] // OpenDesign yhu-7-savings.html: 新版先攒半屏快捷比例芯片
+    static let savingShareMin = 1 // SavingRule.share 下限
+    static let savingShareMax = 90 // SavingRule.share 上限
 
     // 添加账户 / 编辑账户
     static let typeTile: CGFloat = 64 // canvas SettingsMore.dc.html: type grid tile
@@ -93,6 +96,7 @@ extension SettingsSpec {
     static let titleSide: CGFloat = 24 // canvas Onboard.dc.html: title padding
     static let buttonBottom: CGFloat = 44 // canvas Onboard.dc.html: primary button above the bottom edge
     static let onboardScrollClearance: CGFloat = 114 // 产品问题 · 批次 B: scrolled accounts clear 开始用余白 (button 50 + 44 below + 20 gap)
+    static let onboardChoiceScrollClearance: CGFloat = 196 // OpenDesign yhu-7-savings.html: 首期先攒分段出现时底部滚动留白
     static let incomeBox: CGFloat = 62 // canvas Onboard.dc.html: 每月到手 box
     static let savingBorder: CGFloat = 2 // canvas Onboard.dc.html: focused 先攒 box
     static let caretHeight: CGFloat = 22 // canvas Onboard.dc.html: amount caret

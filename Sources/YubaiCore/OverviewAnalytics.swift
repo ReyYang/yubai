@@ -94,8 +94,19 @@ public struct OverviewAssetsSnapshot: Equatable, Sendable {
         public var updatedAt: Date { account.anchorDate }
         public var lastReconciledAt: Date? { account.lastReconciledAt }
     }
+    /// Orthogonal ownership layer inside 流动现金 (存着 and 本月剩余要存 are subsets of 流动现金, not additive).
+    public struct CashOwnership: Equatable, Sendable {
+        public let totalCash: Int64
+        public let saved: Int64
+        public let remainingSaving: Int64
+        public let creditDebt: Int64
+        public let unpaidBills: Int64
+        public let spendableRaw: Int64
+        public let investmentsTotal: Int64
+    }
     public let accounts: [Balance]
     public let investments: [Balance]
+    public let cashOwnership: CashOwnership
 }
 
 public struct OverviewBalanceSeries: Equatable, Sendable {
@@ -236,8 +247,19 @@ public enum OverviewAnalytics {
         let balances = ledger.visibleAccounts.filter { !$0.archived }.map {
             OverviewAssetsSnapshot.Balance(account: $0, amount: Finance.balance($0, in: ledger, at: now))
         }
+        let funds = Finance.funds(ledger, now: now)
+        let ownership = OverviewAssetsSnapshot.CashOwnership(
+            totalCash: funds.cash,
+            saved: funds.fixedSavingsTotal,
+            remainingSaving: funds.spendable.remainingSaving,
+            creditDebt: funds.debt,
+            unpaidBills: funds.spendable.billsRest,
+            spendableRaw: funds.spendable.rawR,
+            investmentsTotal: funds.investments
+        )
         return OverviewAssetsSnapshot(accounts: balances.filter { $0.account.kind != .investment },
-                                      investments: balances.filter { $0.account.kind == .investment })
+                                      investments: balances.filter { $0.account.kind == .investment },
+                                      cashOwnership: ownership)
     }
 
     public static func balanceSeries(for account: Account, in ledger: Ledger, now: Date, days: Int = 30) -> OverviewBalanceSeries {

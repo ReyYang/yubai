@@ -15,6 +15,21 @@ public struct HomeHero: Equatable, Sendable {
     }
 }
 
+/// Whether the home status strip should show「工资未到账 · 记工资」.
+/// Triggered only when a payday is genuinely due or overdue (`cycle.lateSince != nil` or
+/// `Payday.due != nil`), never merely because `period.income == 0` during a cold-start cycle.
+public struct HomeSalaryStatus: Equatable, Sendable {
+    public var isDue: Bool
+    public var lateSince: Date?
+    public var due: Payday.Due?
+
+    public static func make(_ ledger: Ledger, now: Date) -> Self {
+        let cycle = Finance.cycleInfo(in: ledger, now: now)
+        let due = Payday.due(in: ledger, now: now)
+        return Self(isDue: cycle.lateSince != nil || due != nil, lateSince: cycle.lateSince, due: due)
+    }
+}
+
 public struct SalarySetupDeferral: Codable, Equatable, Sendable {
     public var deferredAt: Date
     public var postedIncomeIDs: Set<UUID>

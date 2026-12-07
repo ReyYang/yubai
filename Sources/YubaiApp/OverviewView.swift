@@ -84,7 +84,6 @@ struct SavingsView: View {
                 DSSegmented(choices: [(false, "固定金额"), (true, "每笔进账留几成")], selection: Binding(get: { sharing }, set: { value in
                     store.update("存钱") { ledger in
                         ledger.switchSavingMode(sharing: value)
-                        if value { ledger.cycleAnchor = .calendarMonth }
                     }
                 }), width: nil, identifier: { $0 ? "savingMode_share" : "savingMode_fixed" }).accessibilityIdentifier("savingMode")
                 if sharing { EntryFormDivider(); shareChoices }

@@ -157,6 +157,35 @@ public enum SettingsSummary {
     public static func savingTarget(in ledger: Ledger, now: Date) -> Int64 {
         ledger.savingRule?.target(income: takeHome(in: ledger, now: now)) ?? 0
     }
+
+    /// Updates `ledger.savingRule` from a saving amount without silently overwriting `.share` back to `.fixed`.
+    public static func updateSavingAmount(_ amount: Int64, preservingShareMode: Bool = true, in ledger: inout Ledger, now: Date) throws {
+        guard (0...Money.limit).contains(amount) else { throw YubaiError.invalid("金额超出范围。") }
+        var next = ledger
+        if case .share(let percent) = next.savingRule, preservingShareMode {
+            if amount == 0 {
+                next.savingRule = .fixed(0)
+            } else if amount == savingTarget(in: next, now: now) {
+                next.savingRule = .share(percent)
+            } else {
+                let base = takeHome(in: next, now: now)
+                if base > 0 {
+                    var raw = Decimal(amount) * 100 / Decimal(base)
+                    var rounded = Decimal()
+                    NSDecimalRound(&rounded, &raw, 0, .plain)
+                    let pct = NSDecimalNumber(decimal: rounded).intValue
+                    next.savingRule = (1...90).contains(pct) ? .share(pct) : .fixed(amount)
+                } else {
+                    next.savingRule = .fixed(amount)
+                }
+            }
+        } else {
+            next.savingRule = .fixed(amount)
+        }
+        next.updatedAt = max(next.updatedAt, now)
+        try next.validate()
+        ledger = next
+    }
 }
 
 public enum ExportRange: String, CaseIterable, Sendable {
@@ -261,7 +290,27 @@ public enum Accounts {
 
 /// 首次打开: cycle day, 先攒, accounts and opening balances in one save.
 public enum Onboarding {
+    /// 流动现金 − 信用欠款 (cash/bank balances minus positive credit debt; investments excluded).
+    public static func netLiquidCash(for accounts: [Accounts.Draft]) -> Int64 {
+        var cash: Int64 = 0
+        var debt: Int64 = 0
+        for account in accounts {
+            switch account.kind {
+            case .cash, .bank: cash += account.balance
+            case .credit: debt += max(0, -account.balance)
+            case .investment, .receivable: break
+            }
+        }
+        return cash - debt
+    }
+
+    /// Cold-start trigger: when `saving > 0` and `流动现金 − 信用欠款 ≤ 每月先攒`, offer「下次发薪开始」vs「本周期立即生效」.
+    public static func needsFirstCycleSavingChoice(accounts: [Accounts.Draft], saving: Int64) -> Bool {
+        saving > 0 && netLiquidCash(for: accounts) <= saving
+    }
+
     public static func finish(day: Int, takeHome: Int64, saving: Int64, accounts: [Accounts.Draft],
+                              startSavingNextCycle: Bool = false,
                               in ledger: inout Ledger, now: Date) throws {
         guard (0...Money.limit).contains(takeHome), (0...Money.limit).contains(saving) else { throw YubaiError.invalid("金额超出范围。") }
         var next = ledger
@@ -277,7 +326,12 @@ public enum Onboarding {
             Finance.enablePaydayConfirmation(&next, now: now)
         }
         try CycleStart.set(day: day, weekendShift: next.preferences.shiftsWeekendPayday, in: &next, now: now)
-        if saving > 0 { next.savingRule = .fixed(saving) }
+        if saving > 0 {
+            next.savingRule = .fixed(saving)
+            next.skippedSavingCycleStart = startSavingNextCycle ? Dates.day(Finance.cycle(in: next, now: now).start) : nil
+        } else {
+            next.skippedSavingCycleStart = nil
+        }
         next.updatedAt = max(next.updatedAt, now)
         try next.validate()
         ledger = next

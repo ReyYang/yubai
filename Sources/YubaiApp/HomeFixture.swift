@@ -7,7 +7,7 @@ enum HomeFixture: Equatable {
     case budget(Budget)
     case bill(Bill, menu: Bool)
 
-    enum Home: String { case normal, tight, over, nopay, empty, search, running, often, worst, noBills = "no-bills" }
+    enum Home: String { case normal, tight, over, nopay, empty, search, running, often, worst, shortfall, noBills = "no-bills" }
     enum Budget: String { case view, edit }
     enum Bill: String { case none, partial, expense, reimburse, income, transfer, deposit, large }
 
@@ -275,6 +275,16 @@ enum HomeFixture: Equatable {
                 let result: Int64 = mode == .tight ? 126_840 : mode == .over ? -532_650 : mode == .worst ? 12_840_650 : 626_840
                 let expenses = ledger.entries.filter { $0.nature == .expense && $0.date >= start }.reduce(Int64(0)) { $0 + $1.amount }
                 addSalary(expenses + result + 500_000 + 38_600)
+            }
+            if mode == .shortfall {
+                ledger.savingHistory = [
+                    CycleSaving(cycleStart: Dates.addMonths(-1, to: start),
+                                cycleEnd: Dates.addDays(-1, to: start),
+                                income: 1_500_000,
+                                target: 500_000,
+                                saved: 300_000,
+                                shortfall: 200_000)
+                ]
             }
             return (ledger, nil)
         }

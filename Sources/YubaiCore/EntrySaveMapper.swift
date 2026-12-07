@@ -286,6 +286,8 @@ public struct EntrySaveInput: Equatable, Sendable {
     public var recordedNature: Nature?
     public var relatedEntryID: UUID?
     public var keepInFixedSavings: Bool
+    /// Explicit side for cash ↔ investment entries (`.savings` = 从存着出/回存着, `.spendable` = 从还能花出/进还能花).
+    public var savingsSide: SavingsSide? = nil
     public var preserveTime: Bool
     public var recoveryParticipants: [RecoveryParticipant]? = nil
 
@@ -305,6 +307,7 @@ public struct EntrySaveInput: Equatable, Sendable {
         recordedNature: Nature? = nil,
         relatedEntryID: UUID? = nil,
         keepInFixedSavings: Bool = false,
+        savingsSide: SavingsSide? = nil,
         preserveTime: Bool = false
     ) {
         self.type = type
@@ -322,6 +325,7 @@ public struct EntrySaveInput: Equatable, Sendable {
         self.recordedNature = recordedNature
         self.relatedEntryID = relatedEntryID
         self.keepInFixedSavings = keepInFixedSavings
+        self.savingsSide = savingsSide
         self.preserveTime = preserveTime
     }
 }
@@ -362,6 +366,14 @@ public enum EntrySaveMapper {
             case .reimbursement: return .reimbursement(amount)
             }
         }
+        if (input.type == .transfer || input.type == .deposit), input.exception == .reserve,
+           ledger.accounts.contains(where: { $0.id == input.accountID && $0.holdsCash }),
+           ledger.accounts.contains(where: { $0.id == input.destinationAccountID && $0.kind == .investment }) {
+            var updated = ledger
+            guard let change = try? makeChange(input, in: ledger, now: now),
+                  (try? change.apply(to: &updated)) != nil else { return nil }
+            return .reserve(updated.fixedSavingsTotal(now: now))
+        }
         guard input.exception == nil, input.repeatMonthly,
               input.type == .expense || input.type == .deposit else { return nil }
         if input.type == .deposit {
@@ -370,14 +382,13 @@ public enum EntrySaveMapper {
         return .monthly(amount)
     }
 
-    /// 算作存入 · 本期已存: every bill home tags 存入 (into savings, or an investment buy) dated in this
-    /// cycle, counted as a positive amount, plus the draft when its date falls in this cycle.
-    /// Bills and the draft use one rule: dated in the cycle, past or future.
+    /// Deposits credited toward this cycle's saving plan (manual `.cyclePlan` put-backs and legacy cash-deposit transfers).
+    /// Investment buys and earmarked windfall income are excluded.
     public static func depositedThisCycle(in ledger: Ledger, now: Date, adding draftAmount: Int64, on draftDate: Date) -> Int64 {
         let cycle = Finance.cycle(in: ledger, now: now)
         func inCycle(_ date: Date) -> Bool { Dates.day(date) >= Dates.day(cycle.start) && Dates.day(date) <= Dates.day(cycle.end) }
         let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
-        let saved = ledger.savingsDeposits(accountsByID: accountsByID, now: .distantFuture)
+        let saved = ledger.planDeposits(accountsByID: accountsByID, now: .distantFuture)
             .filter { inCycle($0.date) }.reduce(Int64(0)) { $0 + $1.amount }
         return saved + (inCycle(draftDate) ? max(0, draftAmount) : 0)
     }
@@ -416,6 +427,25 @@ public enum EntrySaveMapper {
             draft.otherAccountID = original.otherAccountID
             draft.intoFixedSavings = original.intoFixedSavings
             draft.fromReserve = original.fromReserve
+            draft.savingsSide = original.savingsSide
+            if let side = input.savingsSide {
+                let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
+                let src = accountsByID[original.accountID]
+                let dst = original.otherAccountID.flatMap { accountsByID[$0] }
+                let isInvestBuy = (original.nature == .investBuy && src?.holdsCash == true)
+                    || (original.nature == .transfer && src?.holdsCash == true && dst?.kind == .investment)
+                let isInvestSell = (original.nature == .investSell && src?.holdsCash == true)
+                    || (original.nature == .transfer && src?.kind == .investment && dst?.holdsCash == true)
+                if isInvestBuy {
+                    draft.savingsSide = side
+                    draft.fromReserve = (side == .savings)
+                    draft.intoFixedSavings = false
+                } else if isInvestSell {
+                    draft.savingsSide = side
+                    draft.intoFixedSavings = (side == .savings)
+                    draft.fromReserve = false
+                }
+            }
             draft.pendingRecovery = original.pendingRecovery
             draft.personalExpense = original.personalExpense
             draft.countsFromCycleStart = original.countsFromCycleStart
@@ -432,6 +462,7 @@ public enum EntrySaveMapper {
         edited.otherAccountID = draft.otherAccountID
         edited.intoFixedSavings = draft.intoFixedSavings
         edited.fromReserve = draft.fromReserve
+        edited.savingsSide = draft.savingsSide
         edited.pendingRecovery = draft.pendingRecovery
         edited.personalExpense = draft.personalExpense ?? (draft.nature == original.nature ? original.personalExpense : nil)
         if edited.pendingRecovery != .split {
@@ -475,12 +506,30 @@ public enum EntrySaveMapper {
 
         if let nature = input.recordedNature {
             let category = nature.paired ? "内部移动" : input.category
+            let destination = input.destinationAccountID.flatMap { id in ledger.accounts.first { $0.id == id } }
+            let isInvestBuy = (nature == .investBuy && source.holdsCash)
+                || (nature == .transfer && source.holdsCash && destination?.kind == .investment)
+            let isInvestSell = (nature == .investSell && source.holdsCash)
+                || (nature == .transfer && source.kind == .investment && destination?.holdsCash == true)
+            let resolvedSide: SavingsSide? = isInvestBuy
+                ? (input.savingsSide ?? (input.exception == .reserve ? .savings : .spendable))
+                : isInvestSell
+                    ? (input.savingsSide ?? (input.keepInFixedSavings ? .savings : .spendable))
+                    : nil
+            let intoFixedSavings = isInvestSell
+                ? (resolvedSide == .savings)
+                : ((nature == .income || nature == .transfer) && input.keepInFixedSavings)
+            let fromReserve = isInvestBuy
+                ? (resolvedSide == .savings)
+                : (nature == .expense && input.exception == .reserve)
             var change = try ManualBookkeeping.change(
                 amount: cents, nature: nature, accountID: source.id, otherAccountID: input.destinationAccountID,
-                day: input.date, purpose: input.purpose, category: category, now: now
+                day: input.date, purpose: input.purpose, category: category, now: now,
+                intoFixedSavings: intoFixedSavings, fromReserve: fromReserve
             )
             patchDraft(&change) { draft in
                 draft.subcategory = nature.paired ? nil : input.subcategory
+                if let resolvedSide { draft.savingsSide = resolvedSide }
             }
             if nature == .refund, let original = input.relatedEntryID,
                case .addEntry(let draft)? = change.items.first {
@@ -590,6 +639,15 @@ public enum EntrySaveMapper {
             }
             let isCashOrBank = source.kind == .cash || source.kind == .bank
             let nature: Nature = (isCashOrBank && destination.kind == .credit) ? .repayment : .transfer
+            let isInvestBuy = isCashOrBank && destination.kind == .investment
+            let isInvestSell = source.kind == .investment && destination.holdsCash
+            let resolvedSide: SavingsSide? = isInvestBuy
+                ? (input.savingsSide ?? (input.exception == .reserve ? .savings : .spendable))
+                : isInvestSell
+                    ? (input.savingsSide ?? (input.keepInFixedSavings ? .savings : .spendable))
+                    : nil
+            let fromReserve = isInvestBuy && resolvedSide == .savings
+            let intoFixedSavings = isInvestSell && resolvedSide == .savings
             var change = try ManualBookkeeping.change(
                 amount: cents,
                 nature: nature,
@@ -598,9 +656,13 @@ public enum EntrySaveMapper {
                 day: input.date,
                 purpose: input.purpose,
                 category: "内部移动",
-                now: now
+                now: now,
+                intoFixedSavings: intoFixedSavings,
+                fromReserve: fromReserve
             )
-            patchDraft(&change) { _ in }
+            patchDraft(&change) { draft in
+                if let resolvedSide { draft.savingsSide = resolvedSide }
+            }
             return change
 
         case .deposit:
@@ -616,6 +678,10 @@ public enum EntrySaveMapper {
             let isInvestBuy = destination.kind == .investment
             let nature: Nature = isInvestBuy ? .investBuy : .transfer
             let intoFixedSavings = !isInvestBuy
+            let resolvedSide: SavingsSide? = isInvestBuy
+                ? (input.savingsSide ?? (input.exception == .reserve ? .savings : .spendable))
+                : nil
+            let fromReserve = isInvestBuy && resolvedSide == .savings
 
             var change: ChangeSet
             if effectiveRepeat && nature != .transfer {
@@ -640,10 +706,16 @@ public enum EntrySaveMapper {
                     purpose: input.purpose,
                     category: "内部移动",
                     now: now,
-                    intoFixedSavings: intoFixedSavings
+                    intoFixedSavings: intoFixedSavings,
+                    fromReserve: fromReserve
                 )
             }
-            patchDraft(&change) { _ in }
+            patchDraft(&change) { draft in
+                if let resolvedSide {
+                    draft.savingsSide = resolvedSide
+                    draft.fromReserve = fromReserve
+                }
+            }
             return change
         }
     }
