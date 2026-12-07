@@ -41,7 +41,7 @@ enum HomeDisplay {
     /// A bill's icon: savings, transfers and income by what they are; spending by its category,
     /// the same icon the category shows everywhere else in the ledger.
     static func icon(_ entry: Entry, category: YubaiCore.Category?, name: String) -> DS.Icon {
-        if entry.intoFixedSavings || entry.nature == .investBuy { return .saveFirst }
+        if entry.intoFixedSavings { return .saveFirst }
         if entry.nature.paired { return .transfer }
         if entry.nature == .income { return .acctWallet }
         if let category { return category.entryIcon }
@@ -340,7 +340,7 @@ private struct HomePage: View {
                          categoriesByKey: [LedgerState.CategoryLookupKey: YubaiCore.Category]) -> some View {
         let category = ledger.normalizedCategory(for: entry, entriesByID: entriesByID).category
         let tag: DSInlineTag? = pending ? .init(title: entry.pendingRecovery == .split ? "待 AA" : "待报销")
-            : (entry.intoFixedSavings || entry.nature == .investBuy) ? .init(title: "存入", tone: .positive) : nil
+            : entry.intoFixedSavings ? .init(title: "存入", tone: .positive) : nil
         let secondLine = searching
             ? [Dates.monthDay(entry.date), account?.name].compactMap { $0 }.joined(separator: " · ")
             : account?.kind == .credit ? account?.name : nil

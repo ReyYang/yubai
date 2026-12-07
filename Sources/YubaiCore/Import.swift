@@ -301,6 +301,7 @@ public enum BillImporter {
                 let nature = explicitNature ?? classification.nature
                 let explicitCategory = categoryMappings[rawCategory] ?? categoryMappings[ledger.resolveCategory(sourceCategory, income: nature.categoryIncome)] ?? categoryMappings[rawMain]
                 var entry = Entry(date: date, amount: abs(signed), nature: nature, accountID: mappedAccount, title: title, category: Classification.pendingCategory)
+                if nature == .investBuy || nature == .investSell { entry.savingsSide = .spendable }
                 let label = rawSub.isEmpty ? rawMain : rawMain + "/" + rawSub
                 let hint = explicitCategory.flatMap { CategoryMapping.match($0, in: ledger, income: nature != .refund && nature.inflow) }
                     ?? (CategoryMapping.match(sourceCategory, in: ledger, income: nature.categoryIncome) == nil ? CategoryMapping.known(sourceCategory, in: ledger, income: nature.categoryIncome) : nil)

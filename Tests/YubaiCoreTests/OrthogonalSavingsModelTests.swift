@@ -404,17 +404,30 @@ final class OrthogonalSavingsModelTests: XCTestCase {
     }
 
     func testLegacyInvestBuyPreservesHistoricalSavingsWhileExplicitSavingsSideDecouplesAndSurvivesEdit() throws {
-        // Pre-YHU-7 archive: `investBuy` with `savingsSide == nil` preserves legacy replay (fills plan, excess from 存着)
+        // 1. Pre-YHU-7 closed historical cycle: `investBuy` with `savingsSide == nil` preserves historical excess replay without jumping 存着
+        let octStart = d("2026-10-01 00:00:00")
+        let octEnd = d("2026-10-31 00:00:00")
         var (legacy, bankA, _, _, invest) = baseLedger(cash: 8_000_000, saved: 6_500_000, monthlyTarget: 500_000)
-        var oldBuy = Entry(date: now, amount: 700_000, nature: .investBuy, accountID: bankA.id, title: "旧申购")
-        oldBuy.otherAccountID = invest.id
-        legacy.entries = [oldBuy]
-        let legacyDecoded = try LedgerCodec.decode(LedgerCodec.encode(legacy))
+        legacy.accounts[0].anchorDate = octStart
+        var octCycle = CycleSaving(cycleStart: octStart, cycleEnd: octEnd, income: 1_500_000, target: 500_000, saved: 500_000)
+        octCycle.depositsApplied = 500_000
+        legacy.savingHistory = [octCycle]
+        var closedLegacyBuy = Entry(date: d("2026-10-15 12:00:00"), amount: 700_000, nature: .investBuy, accountID: bankA.id, title: "旧申购")
+        closedLegacyBuy.otherAccountID = invest.id
+        // An imported/legacy `investBuy` in the current OPEN cycle (e.g. 微信零钱通 52.92) must NEVER offset 本月剩余要存 or 复盘攒下.
+        let openCycleImport = Entry(date: now, amount: 5_292, nature: .investBuy, accountID: bankA.id, title: "零钱通")
+        legacy.entries = [closedLegacyBuy, openCycleImport]
+        var legacyDecoded = try LedgerCodec.decode(LedgerCodec.encode(legacy))
         XCTAssertNil(legacyDecoded.entries[0].savingsSide)
-        XCTAssertEqual(legacyDecoded.fixedSavingsTotal(now: now), 6_300_000, "Legacy investBuy keeps pre-YHU-7 replay without jumping 存着")
-        XCTAssertEqual(Finance.spendableBreakdown(legacyDecoded, now: now).remainingSaving, 0)
+        XCTAssertEqual(legacyDecoded.fixedSavingsTotal(now: now), 6_300_000, "Pre-YHU-7 closed-cycle investBuy keeps historical replay without jumping 存着")
+        XCTAssertEqual(Finance.spendableBreakdown(legacyDecoded, now: now).depositsApplied, 0, "Open-cycle investBuy never inflates 复盘攒下")
+        XCTAssertEqual(Finance.spendableBreakdown(legacyDecoded, now: now).remainingSaving, 500_000, "Open-cycle investBuy never reduces 本月剩余要存")
+        // Closing the current cycle under YHU-7 (`orthogonalModel == true`) must not retroactively deduct the open-cycle 52.92 from 存着.
+        Savings.closeCycles(&legacyDecoded, now: nextMonth)
+        XCTAssertEqual(legacyDecoded.savingHistory.last?.orthogonalModel, true)
+        XCTAssertEqual(legacyDecoded.fixedSavingsTotal(now: nextMonth), 6_800_000)
 
-        // New YHU-7 buy via `EntrySaveInput.savingsSide`: `.savings` vs `.spendable` round-trip and edit preservation
+        // 2. New YHU-7 buy via `EntrySaveInput.savingsSide`: `.savings` vs `.spendable` round-trip and edit preservation
         var (modern, mBank, _, _, mInvest) = baseLedger(cash: 8_000_000, saved: 6_500_000, monthlyTarget: 500_000)
         let buySavings = try EntrySaveMapper.makeChange(
             EntrySaveInput(type: .transfer, amountCents: 500_000, purpose: "买入基金",

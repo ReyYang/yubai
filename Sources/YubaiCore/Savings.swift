@@ -95,20 +95,27 @@ extension Ledger {
         let affectsSavingsBalance: Bool
     }
 
-    /// Deposits that count toward this cycle's saving plan:
+    /// Deposits that count toward a cycle's saving plan:
     /// - Manual put-backs explicitly allocated to `.cyclePlan`
     /// - Fixed income flows set to「到账放进存着」(`planID != nil`)
     /// - Legacy cash-to-cash transfers marked `intoFixedSavings`
-    /// - Pre-YHU-7 legacy investment buys (`savingsSide == nil && !fromReserve`)
-    /// Windfall income (`planID == nil`) and decoupled YHU-7 investment buys (`savingsSide != nil`) do NOT offset the monthly plan.
-    func planDeposits(accountsByID: [UUID: Account], now: Date) -> [PlanDeposit] {
+    /// Investment buys never offset an open cycle's saving plan (YHU-7 Rule 3).
+    /// When `includeClosedLegacyInvestments` is true (used only by `fixedSavingsActivity`),
+    /// pre-YHU-7 `investBuy` entries (`savingsSide == nil && !fromReserve`) inside already-closed
+    /// pre-YHU-7 cycles (`orthogonalModel != true`) are included so historical 存着 balances do not jump on upgrade.
+    func planDeposits(accountsByID: [UUID: Account], now: Date, includeClosedLegacyInvestments: Bool = false) -> [PlanDeposit] {
         var result: [PlanDeposit] = savingsTransfers.compactMap { transfer in
             guard transfer.countsTowardPlan, transfer.date <= now else { return nil }
             return PlanDeposit(amount: transfer.amount, date: transfer.date, recordedAt: transfer.date,
                                isLegacyInvestment: false, affectsSavingsBalance: true)
         }
+        let today = Dates.day(now)
         for entry in entries where entry.deletedAt == nil {
-            if let legacy = legacyInvestmentBuyPosting(for: entry, accountsByID: accountsByID), legacy.date <= now {
+            if includeClosedLegacyInvestments,
+               let legacy = legacyInvestmentBuyPosting(for: entry, accountsByID: accountsByID),
+               legacy.date <= now,
+               let closed = closedSavingCycle(containing: legacy.date, by: today),
+               closed.orthogonalModel != true {
                 result.append(PlanDeposit(amount: entry.amount, date: legacy.date, recordedAt: entry.recordedAt ?? legacy.date,
                                           isLegacyInvestment: true,
                                           affectsSavingsBalance: legacy.account.includes(entry, posting: legacy.date)))
@@ -164,37 +171,20 @@ extension Ledger {
         }
 
         let accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
-        let legacyPlanDeposits = planDeposits(accountsByID: accountsByID, now: now)
+        let legacyPlanDeposits = planDeposits(accountsByID: accountsByID, now: now, includeClosedLegacyInvestments: true)
         if legacyPlanDeposits.contains(where: { $0.isLegacyInvestment && $0.affectsSavingsBalance }) {
             let ordered = legacyPlanDeposits.sorted {
                 if $0.date != $1.date { return $0.date < $1.date }
                 return $0.recordedAt < $1.recordedAt
             }
-            let activeCycle = Finance.cycleInfo(in: self, now: now)
-            let cashAccountIDs = Set(accounts.lazy.filter(\.holdsCash).map(\.id))
             let today = Dates.day(now)
-            var periodEnd = Date.distantPast
-            var remaining: Int64 = 0
             var remainingByClosedCycle: [Date: Int64] = [:]
             for deposit in ordered {
-                let applied: Int64
-                if let closed = closedSavingCycle(containing: deposit.date, by: today) {
-                    let closedRemaining = remainingByClosedCycle[closed.cycleStart, default: closed.depositsApplied ?? 0]
-                    applied = min(closedRemaining, deposit.amount)
-                    remainingByClosedCycle[closed.cycleStart] = closedRemaining - applied
-                } else {
-                    if deposit.date >= periodEnd {
-                        let cycle = deposit.date >= activeCycle.start
-                            ? activeCycle : Finance.cycleInfo(in: self, now: deposit.date)
-                        periodEnd = Dates.addDays(1, to: cycle.end)
-                        if deposit.date < activeCycle.start { periodEnd = min(periodEnd, activeCycle.start) }
-                        let through = min(now, periodEnd.addingTimeInterval(-0.001))
-                        let income = Finance.savingIncome(in: self, cycle: cycle, now: through, cashAccountIDs: cashAccountIDs)
-                        remaining = Finance.plannedSaving(in: self, income: income, cycleStart: cycle.start, now: through)
-                    }
-                    applied = min(remaining, deposit.amount)
-                    remaining -= applied
-                }
+                guard let closed = closedSavingCycle(containing: deposit.date, by: today),
+                      closed.orthogonalModel != true else { continue }
+                let closedRemaining = remainingByClosedCycle[closed.cycleStart, default: closed.depositsApplied ?? 0]
+                let applied = min(closedRemaining, deposit.amount)
+                remainingByClosedCycle[closed.cycleStart] = closedRemaining - applied
                 if deposit.isLegacyInvestment, deposit.affectsSavingsBalance {
                     postings.append((deposit.date, deposit.recordedAt, .delta(applied - deposit.amount)))
                 }
@@ -318,6 +308,8 @@ public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
     var depositsApplied: Int64?
     /// Unfunded shortfall against this cycle's base saving target (做法 B: offered on payday to make up or forgive).
     public var shortfall: Int64?
+    /// True when closed under the YHU-7 two-layer model (investment buys decoupled from saving plans).
+    var orthogonalModel: Bool?
     var savedAtClose: Int64 { saved - (depositsApplied ?? 0) }
     var mergedSavings: Int64 { savedAtClose + leftover }
     public var unspent: Int64?
@@ -329,7 +321,7 @@ public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
         self.cycleStart = cycleStart; self.cycleEnd = cycleEnd; self.income = income; self.target = target; self.saved = saved; self.leftover = leftover; self.tracked = tracked
         self.unspent = unspent; self.leftoverChoice = leftoverChoice; self.autoSaved = autoSaved; self.settlementAdjustment = settlementAdjustment; self.shortfall = shortfall
     }
-    private enum CodingKeys: String, CodingKey { case cycleStart, cycleEnd, income, target, saved, leftover, tracked, unspent, leftoverChoice, autoSaved, settlementAdjustment, depositsApplied, shortfall }
+    private enum CodingKeys: String, CodingKey { case cycleStart, cycleEnd, income, target, saved, leftover, tracked, unspent, leftoverChoice, autoSaved, settlementAdjustment, depositsApplied, shortfall, orthogonalModel }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         cycleStart = try c.decode(Date.self, forKey: .cycleStart); cycleEnd = try c.decode(Date.self, forKey: .cycleEnd)
@@ -340,6 +332,7 @@ public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
         settlementAdjustment = try c.decodeIfPresent(Int64.self, forKey: .settlementAdjustment)
         depositsApplied = try c.decodeIfPresent(Int64.self, forKey: .depositsApplied)
         shortfall = try c.decodeIfPresent(Int64.self, forKey: .shortfall)
+        orthogonalModel = try c.decodeIfPresent(Bool.self, forKey: .orthogonalModel)
         unspent = try c.decodeIfPresent(Int64.self, forKey: .unspent)
         leftoverChoice = try c.decodeIfPresent(LeftoverChoice.self, forKey: .leftoverChoice)
     }
@@ -462,6 +455,7 @@ public enum Savings {
             target: value.plannedSaving, saved: saved, leftover: 0, tracked: ledger.savingRule != nil,
             unspent: value.available, leftoverChoice: .keep,
             shortfall: baseShortfall > 0 ? baseShortfall : nil)
+        record.orthogonalModel = true
         if value.depositsApplied > 0 { record.depositsApplied = value.depositsApplied }
         ledger.savingHistory.append(record)
     }
