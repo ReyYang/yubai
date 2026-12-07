@@ -427,6 +427,25 @@ public enum EntrySaveMapper {
             draft.otherAccountID = original.otherAccountID
             draft.intoFixedSavings = original.intoFixedSavings
             draft.fromReserve = original.fromReserve
+            draft.savingsSide = original.savingsSide
+            if let side = input.savingsSide {
+                let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
+                let src = accountsByID[original.accountID]
+                let dst = original.otherAccountID.flatMap { accountsByID[$0] }
+                let isInvestBuy = (original.nature == .investBuy && src?.holdsCash == true)
+                    || (original.nature == .transfer && src?.holdsCash == true && dst?.kind == .investment)
+                let isInvestSell = (original.nature == .investSell && src?.holdsCash == true)
+                    || (original.nature == .transfer && src?.kind == .investment && dst?.holdsCash == true)
+                if isInvestBuy {
+                    draft.savingsSide = side
+                    draft.fromReserve = (side == .savings)
+                    draft.intoFixedSavings = false
+                } else if isInvestSell {
+                    draft.savingsSide = side
+                    draft.intoFixedSavings = (side == .savings)
+                    draft.fromReserve = false
+                }
+            }
             draft.pendingRecovery = original.pendingRecovery
             draft.personalExpense = original.personalExpense
             draft.countsFromCycleStart = original.countsFromCycleStart
@@ -443,6 +462,7 @@ public enum EntrySaveMapper {
         edited.otherAccountID = draft.otherAccountID
         edited.intoFixedSavings = draft.intoFixedSavings
         edited.fromReserve = draft.fromReserve
+        edited.savingsSide = draft.savingsSide
         edited.pendingRecovery = draft.pendingRecovery
         edited.personalExpense = draft.personalExpense ?? (draft.nature == original.nature ? original.personalExpense : nil)
         if edited.pendingRecovery != .split {

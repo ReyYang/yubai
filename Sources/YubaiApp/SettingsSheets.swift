@@ -372,7 +372,6 @@ struct SavingAmountSheet: View {
                             width: nil,
                             identifier: { $0 ? "savingSheetMode_share" : "savingSheetMode_fixed" })
                     .padding(.bottom, SettingsSpec.chipsTop)
-                    .accessibilityIdentifier("savingSheetMode")
                 if sharing {
                     SettingsAmountBox(label: "每笔进账留出", value: "\(sharePercent)%") {
                         DSSplitBar(share: Double(sharePercent) / 100.0).padding(.top, SettingsSpec.chipsTop)

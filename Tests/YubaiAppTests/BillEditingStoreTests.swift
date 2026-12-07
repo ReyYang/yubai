@@ -131,6 +131,35 @@ final class BillEditingStoreTests: XCTestCase {
         XCTAssertEqual(edited.otherAccountID, book.invest.id)
     }
 
+    func testEditingInvestmentBuyAndRedeemUpdatesSavingsSide() throws {
+        var book = book()
+        book.ledger.fixedSavings = 200_000
+        var buy = Entry(date: now, amount: 50_000, nature: .investBuy, accountID: book.bank.id, title: "定投", category: "内部移动", savingsSide: .spendable)
+        buy.otherAccountID = book.invest.id
+        var redeem = Entry(date: now, amount: 30_000, nature: .investSell, accountID: book.bank.id, title: "赎回", category: "内部移动", savingsSide: .spendable)
+        redeem.otherAccountID = book.invest.id
+        book.ledger.entries = [buy, redeem]
+        let store = try store(book.ledger)
+
+        store.openBillEditor(buy)
+        let buyModel = try XCTUnwrap(store.entry.entrySheet)
+        buyModel.selectSavingsSide(.savings)
+        XCTAssertTrue(buyModel.save(), buyModel.failure ?? "not saved")
+        let editedBuy = try XCTUnwrap(store.ledger.current.entries.first { $0.id == buy.id })
+        XCTAssertEqual(editedBuy.savingsSide, .savings)
+        XCTAssertTrue(editedBuy.fromReserve)
+        XCTAssertFalse(editedBuy.intoFixedSavings)
+
+        store.openBillEditor(redeem)
+        let redeemModel = try XCTUnwrap(store.entry.entrySheet)
+        redeemModel.selectSavingsSide(.savings)
+        XCTAssertTrue(redeemModel.save(), redeemModel.failure ?? "not saved")
+        let editedRedeem = try XCTUnwrap(store.ledger.current.entries.first { $0.id == redeem.id })
+        XCTAssertEqual(editedRedeem.savingsSide, .savings)
+        XCTAssertTrue(editedRedeem.intoFixedSavings)
+        XCTAssertFalse(editedRedeem.fromReserve)
+    }
+
     // MARK: 2 · 记下 needs a category it can see
 
     func testSaveUsesOnlyTheSuggestionOnScreen() throws {

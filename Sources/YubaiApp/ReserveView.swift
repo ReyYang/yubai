@@ -79,7 +79,6 @@ struct ReserveView: View {
                             selection: $putBackAllocation,
                             width: nil,
                             identifier: { $0 == .cyclePlan ? "putBackPlan" : "putBackExtra" })
-                    .accessibilityIdentifier("reservePutBackAllocation")
             }
         }
         .padding(.top, DS.Space.s4)

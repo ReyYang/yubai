@@ -118,7 +118,6 @@ struct OnboardView: View {
                             width: nil,
                             identifier: { $0 ? "onboardStartNextPayday" : "onboardStartImmediate" }
                         )
-                        .accessibilityIdentifier("onboardFirstCycleChoice")
                     }
                     .padding(.horizontal, DS.Space.s20)
                     .padding(.top, DS.Space.s12)

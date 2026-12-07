@@ -103,6 +103,7 @@ struct AssetsView: View {
                     }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             .frame(minHeight: DS.Size.tapMin)
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)

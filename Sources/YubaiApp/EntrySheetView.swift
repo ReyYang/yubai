@@ -1119,7 +1119,6 @@ private struct EntryInvestmentSideView: View {
                     selection: Binding(get: { model.effectiveSavingsSide }, set: { model.selectSavingsSide($0) }),
                     width: nil,
                     identifier: { "entryInvestmentSide_" + $0.rawValue })
-            .accessibilityIdentifier("entryInvestmentSide")
     }
 }
 

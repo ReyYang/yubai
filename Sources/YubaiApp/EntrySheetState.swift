@@ -98,7 +98,7 @@ struct EntrySheetDraft: Equatable {
         destinationID = prefill.otherAccountID
         intoFixedSavings = prefill.intoFixedSavings
         savingsSide = prefill.copiedEntry?.savingsSide
-            ?? (prefill.fromReserve ? .savings : (prefill.intoFixedSavings ? .savings : nil))
+            ?? (prefill.fromReserve ? .savings : nil)
         // A 转账 read back keeps how it was saved while its accounts stay; a fresh 存入 prefill stays 存入.
         if nature.paired || deposit {
             keptRoute = EntryKeptRoute(accountID: accountID, destinationID: destinationID, nature: nature,
@@ -281,7 +281,12 @@ struct EntryCategoryState: Equatable {
     }
 
     var effectiveSavingsSide: SavingsSide {
-        draft.savingsSide ?? (draft.exception == .reserve || draft.intoFixedSavings ? .savings : .spendable)
+        if let side = draft.savingsSide { return side }
+        switch investmentDirection {
+        case .buy: return draft.exception == .reserve ? .savings : .spendable
+        case .redeem: return draft.intoFixedSavings ? .savings : .spendable
+        case nil: return draft.exception == .reserve ? .savings : .spendable
+        }
     }
 
     private var currentFunds: Funds {
@@ -417,6 +422,7 @@ struct EntryCategoryState: Equatable {
         draft.originalNature = nil
         draft.relatedEntryID = nil
         draft.intoFixedSavings = false
+        draft.savingsSide = nil
         draft.keptRoute = nil
         draft.destinationID = nil
         draft.category = nil
@@ -616,7 +622,9 @@ struct EntryCategoryState: Equatable {
     private func input(category: CategoryAssignment?) -> EntrySaveInput? {
         guard let accountID = draft.accountID, draft.expression.canSave else { return nil }
         let direction = investmentDirection
-        let resolvedSide: SavingsSide? = direction != nil ? effectiveSavingsSide : nil
+        let resolvedSide: SavingsSide? = direction != nil
+            ? ((replaysRoute && draft.savingsSide == nil) ? nil : effectiveSavingsSide)
+            : nil
         let resolvedException: EntryException? = direction == .buy
             ? (effectiveSavingsSide == .savings ? .reserve : nil)
             : draft.exception
