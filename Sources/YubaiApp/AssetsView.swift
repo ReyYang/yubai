@@ -39,7 +39,6 @@ struct AssetsView: View {
                 titleColor: DS.Color.ink2,
                 amountColor: DS.Color.ink,
                 barColor: DS.Color.accent,
-                showsChevron: true,
                 identifier: "overviewReserve"
             ) { store.navigation.tabRouteRequest = .reserve }
             if ownership.remainingSaving > 0 {
@@ -49,7 +48,6 @@ struct AssetsView: View {
                     titleColor: DS.Color.ink2,
                     amountColor: DS.Color.ink2,
                     barColor: DS.Color.separator,
-                    showsChevron: true,
                     identifier: "overviewRemainingSaving"
                 ) { store.navigation.settingsSheet = .saving }
             }
@@ -59,7 +57,6 @@ struct AssetsView: View {
                 titleColor: over ? DS.Color.warnInk : DS.Color.ink3,
                 amountColor: over ? DS.Color.warnInk : DS.Color.accentInk,
                 barColor: over ? DS.Color.warn : DS.Color.separator,
-                showsChevron: false,
                 identifier: "overviewCashSpendable"
             ) { store.navigation.tabRouteRequest = .formula }
         }
@@ -69,7 +66,7 @@ struct AssetsView: View {
     }
 
     private func ownershipRow(title: String, amount: String, titleColor: Color, amountColor: Color,
-                              barColor: Color, showsChevron: Bool, identifier: String,
+                              barColor: Color, identifier: String,
                               action: @escaping () -> Void) -> some View {
         let stacked = dynamicType.isAccessibilitySize
         return Button(action: action) {
@@ -85,9 +82,7 @@ struct AssetsView: View {
                             Text(amount).dsText(DS.Font.nSpine).foregroundStyle(amountColor)
                                 .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                             Spacer(minLength: .zero)
-                            if showsChevron {
-                                DSIconView(icon: .chevron, size: HomeSpec.chevron, color: DS.Color.chevron)
-                            }
+                            DSIconView(icon: .chevron, size: HomeSpec.chevron, color: DS.Color.chevron)
                         }
                     }
                     .padding(.vertical, DS.Space.s4)
@@ -97,9 +92,7 @@ struct AssetsView: View {
                         Spacer(minLength: DS.Space.s8)
                         Text(amount).dsText(DS.Font.nSpine).foregroundStyle(amountColor)
                             .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
-                        if showsChevron {
-                            DSIconView(icon: .chevron, size: HomeSpec.chevron, color: DS.Color.chevron)
-                        }
+                        DSIconView(icon: .chevron, size: HomeSpec.chevron, color: DS.Color.chevron)
                     }
                 }
             }
@@ -130,8 +123,11 @@ struct AssetsView: View {
                                 DSIconView(icon: icon(account), size: DS.Size.icon, color: DS.Color.ink2)
                                 Text(account.name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(1)
                                 Spacer(minLength: .zero)
-                                Text(OverviewDisplay.money(balance.amount)).dsText(DS.Font.nSpine).foregroundStyle(DS.Color.ink)
-                                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
+                                HStack(spacing: DS.Space.s8) {
+                                    Text(OverviewDisplay.money(balance.amount)).dsText(DS.Font.nSpine).foregroundStyle(DS.Color.ink)
+                                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                                    DSIconView(icon: .chevron, size: HomeSpec.chevron, color: DS.Color.chevron)
+                                }.layoutPriority(1)
                             }
                             .frame(minHeight: OverviewSpec.accountRowHeight).contentShape(Rectangle())
                             .overlay(alignment: .top) {
@@ -146,8 +142,11 @@ struct AssetsView: View {
                                 DSIconView(icon: .acctReceivable, size: DS.Size.icon, color: DS.Color.ink2)
                                 Text("待收回").dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(1)
                                 Spacer(minLength: .zero)
-                                Text(OverviewDisplay.money(recoveries)).dsText(DS.Font.nSpine).foregroundStyle(DS.Color.ink)
-                                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
+                                HStack(spacing: DS.Space.s8) {
+                                    Text(OverviewDisplay.money(recoveries)).dsText(DS.Font.nSpine).foregroundStyle(DS.Color.ink)
+                                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                                    DSIconView(icon: .chevron, size: HomeSpec.chevron, color: DS.Color.chevron)
+                                }.layoutPriority(1)
                             }
                             .frame(minHeight: OverviewSpec.accountRowHeight).contentShape(Rectangle())
                             .overlay(alignment: .top) {
