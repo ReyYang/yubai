@@ -157,6 +157,25 @@ public enum SettingsSummary {
     public static func savingTarget(in ledger: Ledger, now: Date) -> Int64 {
         ledger.savingRule?.target(income: takeHome(in: ledger, now: now)) ?? 0
     }
+
+    /// What 每月先攒 saves for an amount typed on the sheet. 按进账比例 stays a share: an unchanged
+    /// amount keeps the rule as it is, a new one becomes the nearest whole percent of take-home pay.
+    public static func savingRule(amount: Int64, in ledger: Ledger, now: Date) -> SavingRule {
+        guard case .share = ledger.savingRule else { return .fixed(amount) }
+        if amount == savingTarget(in: ledger, now: now), let rule = ledger.savingRule { return rule }
+        let pay = takeHome(in: ledger, now: now)
+        guard pay > 0 else { return .fixed(amount) }
+        var value = Decimal(amount) * 100 / Decimal(pay)
+        var rounded = Decimal(); NSDecimalRound(&rounded, &value, 0, .plain)
+        let percent = NSDecimalNumber(decimal: rounded).intValue
+        return SavingRule.share(percent).isValid ? .share(percent) : .fixed(amount)
+    }
+
+    /// 零存款起步: the cash on hand, after what the credit cards owe, does not exceed one month of 先攒.
+    /// The person then picks 下次发薪开始 or 本周期立即生效.
+    public static func asksSavingStart(cash: Int64, creditDebt: Int64, monthlySaving: Int64) -> Bool {
+        monthlySaving > 0 && cash - max(0, creditDebt) <= monthlySaving
+    }
 }
 
 public enum ExportRange: String, CaseIterable, Sendable {

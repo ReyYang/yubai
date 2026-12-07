@@ -89,7 +89,7 @@ extension Finance {
     static func plannedSaving(in ledger: Ledger, income: Int64, cycleStart: Date, now: Date) -> Int64 {
         let rule = (ledger.savingRule?.target(income: income) ?? 0) +
             Reserve.paybackAmounts(ledger, cycleStart: cycleStart, now: now).reduce(0) { $0 + $1.amount }
-        return ledger.effectiveSavingTarget(rule, cycleStart: cycleStart, now: now)
+        return ledger.effectiveSavingTarget(rule, cycleStart: cycleStart, now: now) + ledger.carriedShortfall(into: cycleStart)
     }
 
     static func periodSpending(for entry: Entry, in ledger: Ledger, entriesByID: [UUID: Entry]) -> Int64? {
@@ -145,7 +145,7 @@ extension Finance {
         let today = Dates.day(now)
         let deposited = ledger.savingsDeposits(accountsByID: accountsByID, now: now)
             .filter {
-                $0.date >= cycle.start && $0.date < periodEnd && ledger.closedSavingCycle(containing: $0.date, by: today) == nil
+                $0.creditsPlan && $0.date >= cycle.start && $0.date < periodEnd && ledger.closedSavingCycle(containing: $0.date, by: today) == nil
             }.reduce(Int64(0)) { $0 + $1.amount }
         let depositsApplied = min(planned, deposited)
         let remaining = planned - depositsApplied

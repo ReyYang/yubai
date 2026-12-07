@@ -40,8 +40,9 @@ final class WeeklyLetterTests: XCTestCase {
         ledger.entries.append(Entry(date: sunday, amount: 10_000, nature: .income, accountID: ledger.accounts[0].id,
                                     title: "补贴", intoFixedSavings: true))
         let spendable = Finance.spendableBreakdown(ledger, now: sunday)
-        XCTAssertEqual(spendable.depositsApplied, 10_000)
-        XCTAssertEqual(spendable.remainingSaving, 30_000)
+        // YHU-7: 意外收入直接存 does not fill the plan.
+        XCTAssertEqual(spendable.depositsApplied, 0)
+        XCTAssertEqual(spendable.remainingSaving, 40_000)
         let facts = WeeklyLetter.facts(ledger, weekEnding: sunday)
         XCTAssertNil(facts.weeklySavings)
         XCTAssertNil(facts.totalSavings)

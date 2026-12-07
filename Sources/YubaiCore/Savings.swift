@@ -39,8 +39,36 @@ extension Ledger {
         return date <= now ? (account, date) : nil
     }
 
+    /// A bill that moves money between a cash account and an investment account, seen from the cash side.
+    func investmentMove(for entry: Entry, accountsByID: [UUID: Account]) -> (account: Account, date: Date, buy: Bool)? {
+        guard entry.deletedAt == nil else { return nil }
+        let other = entry.otherAccountID.flatMap { accountsByID[$0] }
+        switch entry.nature {
+        case .investBuy, .investSell:
+            guard let cash = accountsByID[entry.accountID], cash.holdsCash, other.map({ $0.kind == .investment }) ?? true else { return nil }
+            return (cash, entry.postingDate(for: cash.id), entry.nature == .investBuy)
+        case .transfer:
+            guard let source = accountsByID[entry.accountID], let other else { return nil }
+            if source.holdsCash, other.kind == .investment { return (source, entry.postingDate(for: source.id), true) }
+            if source.kind == .investment, other.holdsCash { return (other, entry.postingDate(for: other.id), false) }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    /// Bills that say where the money comes from (YHU-7): only 从存着出 / 回存着 move 存着, by the full amount.
+    func explicitInvestmentPostings(accountsByID: [UUID: Account], now: Date) -> [(date: Date, recordedAt: Date, delta: Int64)] {
+        entries.compactMap { entry in
+            guard entry.savingsSide == .savings, let move = investmentMove(for: entry, accountsByID: accountsByID),
+                  move.date <= now, move.account.includes(entry, posting: move.date) else { return nil }
+            return (move.date, entry.recordedAt ?? move.date, move.buy ? -entry.amount : entry.amount)
+        }
+    }
+
     private func investmentPosting(for entry: Entry, accountsByID: [UUID: Account]) -> (account: Account, date: Date)? {
-        guard entry.deletedAt == nil, let account = accountsByID[entry.accountID], account.holdsCash else { return nil }
+        // Bills recorded with an explicit side never count toward 本月要存.
+        guard entry.deletedAt == nil, entry.savingsSide == nil, let account = accountsByID[entry.accountID], account.holdsCash else { return nil }
         if let destination = entry.otherAccountID {
             guard entry.nature == .investBuy || entry.nature == .transfer,
                   accountsByID[destination]?.kind == .investment else { return nil }
@@ -54,20 +82,48 @@ extension Ledger {
         let amount: Int64
         let date: Date
         let recordedAt: Date
+        /// A bill from before YHU-7 that bought an investment: it fills the plan first, then takes from 存着.
         let isInvestment: Bool
         let affectsSavingsBalance: Bool
+        /// Counts toward 本月要存. 意外收入直接存 (income outside a fixed flow) never does: it is extra on
+        /// top of the plan. A fixed income flow set to 到账放进存着 is the plan itself and still counts.
+        var creditsPlan = true
+        /// 存着页「存进去 · 计入本月计划」: replayed here, not again with the other 存取.
+        var isTransfer = false
+        /// Income or a 存入 bill, as home tags it 存入.
+        var isBill: Bool { !isTransfer }
     }
 
     func savingsDeposits(accountsByID: [UUID: Account], now: Date) -> [SavingsDeposit] {
-        entries.compactMap { entry in
+        var result: [SavingsDeposit] = entries.compactMap { entry in
             let investment = investmentPosting(for: entry, accountsByID: accountsByID)
             guard let posting = investment ?? fixedSavingsPosting(for: entry, accountsByID: accountsByID, now: now),
                   posting.date <= now else { return nil }
             // The cash anchor controls replay of 存着. The posting date still earns plan credit.
             return SavingsDeposit(amount: entry.amount, date: posting.date, recordedAt: entry.recordedAt ?? posting.date,
                                   isInvestment: investment != nil,
-                                  affectsSavingsBalance: posting.account.includes(entry, posting: posting.date))
+                                  affectsSavingsBalance: posting.account.includes(entry, posting: posting.date),
+                                  creditsPlan: entry.nature != .income || entry.planID != nil)
         }
+        for transfer in savingsTransfers where transfer.countsTowardPlan && transfer.date <= now {
+            result.append(SavingsDeposit(amount: transfer.amount, date: transfer.date, recordedAt: transfer.date,
+                                         isInvestment: false, affectsSavingsBalance: true, isTransfer: true))
+        }
+        return result
+    }
+
+    /// Gaps the person chose to 下期补齐 into the cycle starting at `cycleStart`.
+    func carriedShortfall(into cycleStart: Date) -> Int64 {
+        savingHistory.reduce(Int64(0)) { total, cycle in
+            guard cycle.shortfallChoice == .carry, let into = cycle.shortfallCarriedInto,
+                  abs(into.timeIntervalSince(cycleStart)) <= 36 * 3600 else { return total }
+            return total + (cycle.shortfall ?? 0)
+        }
+    }
+
+    /// 零存款起步「下次发薪开始」: this cycle's 要存 is 0; the next cycle uses the plan again.
+    public mutating func startSavingNextCycle(now: Date = Dates.now) {
+        savingSkippedCycleStart = Finance.cycleInfo(in: self, now: now).start
     }
 
     func closedSavingCycle(containing posting: Date, by day: Date) -> CycleSaving? {
@@ -109,7 +165,7 @@ extension Ledger {
         var remainingByClosedCycle: [Date: Int64] = [:]
         for deposit in deposits {
             var applied: Int64 = 0
-            if let activeCycle {
+            if let activeCycle, deposit.creditsPlan {
                 if let closed = closedSavingCycle(containing: deposit.date, by: today) {
                     let closedRemaining = remainingByClosedCycle[closed.cycleStart, default: closed.depositsApplied ?? 0]
                     applied = min(closedRemaining, deposit.amount)
@@ -150,8 +206,11 @@ extension Ledger {
         for cover in cycleCovers where cover.source == .fromReserve && cover.date <= now {
             postings.append((cover.date, cover.date, .delta(-cover.amount)))
         }
-        for transfer in savingsTransfers where transfer.date <= now {
+        for transfer in savingsTransfers where transfer.date <= now && !transfer.countsTowardPlan {
             postings.append((transfer.date, transfer.date, .delta(transfer.delta)))
+        }
+        for move in explicitInvestmentPostings(accountsByID: accountsByID, now: now) {
+            postings.append((move.date, move.recordedAt, .delta(move.delta)))
         }
         for carry in carryReleases where carry.date <= now {
             postings.append((carry.date, carry.date, .delta(-carry.amount)))
@@ -222,6 +281,8 @@ extension Ledger {
     }
 }
 public enum LeftoverChoice: String, Codable, Equatable, Sendable { case keep, save }
+/// 发薪日缺口卡：下期补齐，或本期认亏。
+public enum ShortfallChoice: String, Codable, Equatable, Sendable { case carry, forfeit }
 
 public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
     public var id: Date { cycleStart }
@@ -240,6 +301,11 @@ public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
     var mergedSavings: Int64 { savedAtClose + leftover }
     public var unspent: Int64?
     public var leftoverChoice: LeftoverChoice?
+    /// 要存 the cash could not cover at close. It is never dropped silently: the person picks a ShortfallChoice.
+    public var shortfall: Int64?
+    public var shortfallChoice: ShortfallChoice?
+    /// The cycle a carried shortfall was added to.
+    public var shortfallCarriedInto: Date?
     /// False when no saving rule existed during the cycle, so a rule set later
     /// is never applied to months before it. Leftover may still have been merged.
     public var tracked = true
@@ -247,7 +313,7 @@ public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
         self.cycleStart = cycleStart; self.cycleEnd = cycleEnd; self.income = income; self.target = target; self.saved = saved; self.leftover = leftover; self.tracked = tracked
         self.unspent = unspent; self.leftoverChoice = leftoverChoice; self.autoSaved = autoSaved; self.settlementAdjustment = settlementAdjustment
     }
-    private enum CodingKeys: String, CodingKey { case cycleStart, cycleEnd, income, target, saved, leftover, tracked, unspent, leftoverChoice, autoSaved, settlementAdjustment, depositsApplied }
+    private enum CodingKeys: String, CodingKey { case cycleStart, cycleEnd, income, target, saved, leftover, tracked, unspent, leftoverChoice, autoSaved, settlementAdjustment, depositsApplied, shortfall, shortfallChoice, shortfallCarriedInto }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         cycleStart = try c.decode(Date.self, forKey: .cycleStart); cycleEnd = try c.decode(Date.self, forKey: .cycleEnd)
@@ -259,6 +325,9 @@ public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
         depositsApplied = try c.decodeIfPresent(Int64.self, forKey: .depositsApplied)
         unspent = try c.decodeIfPresent(Int64.self, forKey: .unspent)
         leftoverChoice = try c.decodeIfPresent(LeftoverChoice.self, forKey: .leftoverChoice)
+        shortfall = try c.decodeIfPresent(Int64.self, forKey: .shortfall)
+        shortfallChoice = try c.decodeIfPresent(ShortfallChoice.self, forKey: .shortfallChoice)
+        shortfallCarriedInto = try c.decodeIfPresent(Date.self, forKey: .shortfallCarriedInto)
     }
 }
 
@@ -377,7 +446,28 @@ public enum Savings {
             target: value.plannedSaving, saved: saved, leftover: 0, tracked: ledger.savingRule != nil,
             unspent: value.available, leftoverChoice: .keep)
         if value.depositsApplied > 0 { record.depositsApplied = value.depositsApplied }
+        // 做法 B: only what the cash covers is sealed; the gap waits for the person's choice.
+        let gap = value.remainingSaving - addedAtClose
+        if gap > 0, value.offersFormula { record.shortfall = gap }
         ledger.savingHistory.append(record)
+    }
+
+    /// The latest closed cycle whose 没存够 gap still needs 下期补齐 or 本期认亏.
+    public static func pendingShortfall(in ledger: Ledger) -> CycleSaving? {
+        ledger.savingHistory.filter { ($0.shortfall ?? 0) > 0 && $0.shortfallChoice == nil }.max { $0.cycleStart < $1.cycleStart }
+    }
+
+    /// 下期补齐 adds the gap to the cycle running now; 本期认亏 drops it. Either way the card is answered once.
+    public static func resolveShortfall(cycleStart: Date, choice: ShortfallChoice, in ledger: inout Ledger, now: Date = Dates.now) throws {
+        guard let index = ledger.savingHistory.firstIndex(where: { abs($0.cycleStart.timeIntervalSince(cycleStart)) <= 36 * 3600 }),
+              (ledger.savingHistory[index].shortfall ?? 0) > 0, ledger.savingHistory[index].shortfallChoice == nil else {
+            throw YubaiError.invalid("这期的缺口已经处理过了。")
+        }
+        var next = ledger
+        next.savingHistory[index].shortfallChoice = choice
+        if choice == .carry { next.savingHistory[index].shortfallCarriedInto = Finance.cycleInfo(in: ledger, now: now).start }
+        next.updatedAt = max(next.updatedAt, now)
+        try next.validate(); ledger = next
     }
 
     public static func pendingLeftover(in ledger: Ledger) -> CycleSaving? {

@@ -92,8 +92,9 @@ final class AskYubaiTests: XCTestCase {
         ledger.accounts = [account]
         ledger.fixedSavings = 6_000
         ledger.savingRule = .fixed(10_000)
-        ledger.entries = [Entry(date: now, amount: 3_000, nature: .income, accountID: account.id,
-                                title: "补贴", intoFixedSavings: true)]
+        // 存进去 · 计入本月计划 (YHU-7); 意外收入直接存 no longer fills the plan.
+        ledger.savingsTransfers = [SavingsTransfer(id: UUID(), date: now, cycleStart: Finance.cycle(in: ledger, now: now).start,
+                                                   direction: .putBack, amount: 3_000, fromSetAside: 0, towardPlan: true)]
         let context = ToolContext(ledger: ledger, now: now)
         let funds = try ReadOnlyTool.getFunds.run(.object([:]), context)
         let judgment = try JudgePurchaseTool().judge(.object(["title": .string("咖啡"), "amount": .string("20")]), context)

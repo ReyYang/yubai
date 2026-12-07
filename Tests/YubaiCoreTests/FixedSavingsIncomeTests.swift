@@ -79,17 +79,18 @@ final class FixedSavingsIncomeTests: XCTestCase {
         ledger.lastSavingSharePercent = 90; XCTAssertNoThrow(try ledger.validate())
     }
 
-    func testDirectIncomeFulfillsTheSharePlanThenDeleteReverts() throws {
+    /// YHU-7: 意外收入直接存 is extra on top of the plan; it never fills 本月要存.
+    func testDirectIncomeIsExtraOnTopOfTheSharePlanThenDeleteReverts() throws {
         var ledger = ledger()
         let before = Finance.funds(ledger, now: now)
         let draft = subsidy(in: ledger)
-        XCTAssertEqual(try ManualBookkeeping.available(after: change(draft), in: ledger, now: now), before.available + before.savingTarget)
+        XCTAssertEqual(try ManualBookkeeping.available(after: change(draft), in: ledger, now: now), before.available)
         try change(draft).apply(to: &ledger)
         let after = Finance.funds(ledger, now: now)
         XCTAssertEqual(after.cash, before.cash + 500_000)
-        XCTAssertEqual(after.available, before.available + before.savingTarget)
+        XCTAssertEqual(after.available, before.available)
         XCTAssertEqual(after.cycleIncome, before.cycleIncome)
-        XCTAssertEqual(after.savingTarget, 0)
+        XCTAssertEqual(after.savingTarget, before.savingTarget)
         XCTAssertEqual(after.spendable.rows.first?.amount, (before.spendable.rows.first?.amount ?? 0) + 500_000)
         XCTAssertEqual(after.spendable.rows.first { $0.kind == .savings }?.amount, -600_000)
         XCTAssertEqual(after.fixedSavingsTotal, before.fixedSavingsTotal + 500_000)
@@ -106,10 +107,10 @@ final class FixedSavingsIncomeTests: XCTestCase {
         var ledger = ledger(); let before = Finance.funds(ledger, now: now)
         try change(subsidy(in: ledger)).apply(to: &ledger)
         var edited = ledger.entries[1]; edited.amount = 600_000
-        XCTAssertEqual(try ManualBookkeeping.available(after: edited, in: ledger, now: now), before.available + before.savingTarget)
+        XCTAssertEqual(try ManualBookkeeping.available(after: edited, in: ledger, now: now), before.available)
         try ManualBookkeeping.edit(edited, in: &ledger)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 700_000)
-        XCTAssertEqual(Finance.funds(ledger, now: now).available, before.available + before.savingTarget)
+        XCTAssertEqual(Finance.funds(ledger, now: now).available, before.available)
         edited.intoFixedSavings = false
         let preview = try ManualBookkeeping.available(after: edited, in: ledger, now: now)
         try ManualBookkeeping.edit(edited, in: &ledger)
@@ -130,8 +131,8 @@ final class FixedSavingsIncomeTests: XCTestCase {
         XCTAssertEqual(Finance.funds(ledger, now: now).available, before.available)
         let posted = Finance.funds(ledger, now: draft.date)
         XCTAssertEqual(posted.fixedSavingsTotal, before.fixedSavingsTotal + draft.amount)
-        XCTAssertEqual(posted.available, before.available + before.savingTarget)
-        XCTAssertEqual(posted.savingTarget, 0)
+        XCTAssertEqual(posted.available, before.available)
+        XCTAssertEqual(posted.savingTarget, before.savingTarget)
         assertIdentity(posted)
     }
 
@@ -230,14 +231,14 @@ final class FixedSavingsIncomeTests: XCTestCase {
             let close = date("2026-11-01").addingTimeInterval(-0.001)
             let previous = Finance.funds(WeeklyLetter.snapshot(ledger, at: close), now: close)
             XCTAssertEqual(previous.cycleIncome, 800_000)
-            XCTAssertEqual(previous.savingTarget, 0)
+            XCTAssertEqual(previous.savingTarget, 160_000)
             let base = ledger.fixedSavings ?? 0
             Savings.closeCycles(&ledger, now: now)
             let history = try XCTUnwrap(ledger.savingHistory.last)
             XCTAssertEqual(history.income, 800_000); XCTAssertEqual(history.target, 160_000)
             XCTAssertEqual(history.saved, 160_000)
-            XCTAssertEqual(ledger.fixedSavings, base)
-            XCTAssertEqual(ledger.fixedSavingsTotal(now: now), base + 500_000)
+            XCTAssertEqual(ledger.fixedSavings, base + 160_000)
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: now), base + 500_000 + 160_000)
             XCTAssertEqual(WeeklyLetter.available(ledger, at: close), previous.available)
             let closed = ledger; Savings.closeCycles(&ledger, now: now)
             XCTAssertEqual(ledger, closed)

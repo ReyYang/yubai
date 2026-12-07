@@ -33,7 +33,8 @@ final class FutureEntryTests: XCTestCase {
         XCTAssertEqual(Reserve.overview(ledger, now: now), before)
         XCTAssertTrue(Reserve.paybackOffers(ledger, now: now).isEmpty)
         XCTAssertEqual(Reserve.paybackOffers(ledger, now: d("2026-11-22")).count, 1)
-        XCTAssertEqual(Reserve.overview(ledger, now: d("2026-11-22")).total, before.total - 12_000)
+        // 从存着出 −12,000 and 直接存 +12,000; the windfall is extra, so 本月要存 stays as it was.
+        XCTAssertEqual(Reserve.overview(ledger, now: d("2026-11-22")).total, before.total)
     }
     func testFutureLinkedBillDoesNotMarkPaidOrChangeBudgetUntilDate() throws {
         var ledger = FutureLedgerFixture.ledger()

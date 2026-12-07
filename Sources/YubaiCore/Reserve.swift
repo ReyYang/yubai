@@ -15,6 +15,7 @@ public struct ReserveAdjustment: Codable, Equatable, Sendable, Identifiable {
 }
 extension Ledger {
     func effectiveSavingTarget(_ rule: Int64, cycleStart: Date, now: Date) -> Int64 {
+        if let skipped = savingSkippedCycleStart, abs(skipped.timeIntervalSince(cycleStart)) <= 36 * 3600 { return 0 }
         let released = savingsTransfers.filter { $0.direction == .take && $0.date <= now && abs($0.cycleStart.timeIntervalSince(cycleStart)) <= 36 * 3600 }.reduce(Int64(0)) { $0 + $1.fromSetAside }
         return max(0, rule - released - cycleCovers.filter { $0.source == .saveLess && $0.date <= now && abs($0.cycleStart.timeIntervalSince(cycleStart)) <= 36 * 3600 }
             .reduce(0) { $0 + $1.amount })
@@ -145,6 +146,12 @@ public enum Reserve {
         }
         for cover in ledger.cycleCovers where cover.source == .fromReserve && cover.date <= now {
             lines.append(ReserveLine(id: "cover:" + cover.id.uuidString, date: cover.date, title: "", amount: -cover.amount, kind: .cover(cover.id)))
+        }
+        for entry in ledger.entries where entry.savingsSide == .savings && entry.deletedAt == nil {
+            guard let move = ledger.investmentMove(for: entry, accountsByID: accounts),
+                  move.date <= now, move.account.includes(entry, posting: move.date) else { continue }
+            lines.append(ReserveLine(id: "invest:" + entry.id.uuidString, date: move.date, title: entry.displayTitle,
+                                     amount: move.buy ? -entry.amount : entry.amount, kind: .income(entry.id)))
         }
         for transfer in ledger.savingsTransfers where transfer.date <= now {
             lines.append(ReserveLine(id: "transfer:" + transfer.id.uuidString, date: transfer.date, title: "",

@@ -286,6 +286,9 @@ public struct EntrySaveInput: Equatable, Sendable {
     public var recordedNature: Nature?
     public var relatedEntryID: UUID?
     public var keepInFixedSavings: Bool
+    /// Cash ↔ investment: 从存着出 / 回存着, or 从还能花出 / 进还能花. nil keeps the pre-YHU-7 replay
+    /// until the entry sheet asks; it applies only when one side is an investment account.
+    public var savingsSide: SavingsSide? = nil
     public var preserveTime: Bool
     public var recoveryParticipants: [RecoveryParticipant]? = nil
 
@@ -378,7 +381,7 @@ public enum EntrySaveMapper {
         func inCycle(_ date: Date) -> Bool { Dates.day(date) >= Dates.day(cycle.start) && Dates.day(date) <= Dates.day(cycle.end) }
         let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
         let saved = ledger.savingsDeposits(accountsByID: accountsByID, now: .distantFuture)
-            .filter { inCycle($0.date) }.reduce(Int64(0)) { $0 + $1.amount }
+            .filter { $0.isBill && inCycle($0.date) }.reduce(Int64(0)) { $0 + $1.amount }
         return saved + (inCycle(draftDate) ? max(0, draftAmount) : 0)
     }
 
@@ -416,6 +419,7 @@ public enum EntrySaveMapper {
             draft.otherAccountID = original.otherAccountID
             draft.intoFixedSavings = original.intoFixedSavings
             draft.fromReserve = original.fromReserve
+            draft.savingsSide = original.savingsSide
             draft.pendingRecovery = original.pendingRecovery
             draft.personalExpense = original.personalExpense
             draft.countsFromCycleStart = original.countsFromCycleStart
@@ -432,6 +436,7 @@ public enum EntrySaveMapper {
         edited.otherAccountID = draft.otherAccountID
         edited.intoFixedSavings = draft.intoFixedSavings
         edited.fromReserve = draft.fromReserve
+        edited.savingsSide = draft.savingsSide ?? (draft.nature == original.nature ? original.savingsSide : nil)
         edited.pendingRecovery = draft.pendingRecovery
         edited.personalExpense = draft.personalExpense ?? (draft.nature == original.nature ? original.personalExpense : nil)
         if edited.pendingRecovery != .split {
@@ -600,7 +605,10 @@ public enum EntrySaveMapper {
                 category: "内部移动",
                 now: now
             )
-            patchDraft(&change) { _ in }
+            let investment = (source.holdsCash && destination.kind == .investment) || (source.kind == .investment && destination.holdsCash)
+            patchDraft(&change) { draft in
+                if investment { draft.savingsSide = input.savingsSide }
+            }
             return change
 
         case .deposit:
@@ -643,7 +651,9 @@ public enum EntrySaveMapper {
                     intoFixedSavings: intoFixedSavings
                 )
             }
-            patchDraft(&change) { _ in }
+            patchDraft(&change) { draft in
+                if isInvestBuy { draft.savingsSide = input.savingsSide }
+            }
             return change
         }
     }

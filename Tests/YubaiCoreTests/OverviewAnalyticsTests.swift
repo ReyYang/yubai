@@ -80,9 +80,10 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(spendable.spentEntryIDs, [original.id, refund.id])
         XCTAssertEqual(result.spent, 20_000)
         XCTAssertEqual(result.previousSpent, 12_000)
-        XCTAssertEqual(result.saved, 5_000)
+        // Only the older investment bill fills the plan; 意外收入直接存 is extra (YHU-7).
+        XCTAssertEqual(result.saved, 2_000)
         XCTAssertEqual(result.previousSaved, 15_000)
-        XCTAssertEqual(result.savedDelta, -10_000)
+        XCTAssertEqual(result.savedDelta, -13_000)
         XCTAssertEqual(OverviewAnalytics.review(in: ledger, selection: .previous, now: now).saved, 15_000)
     }
 
@@ -352,8 +353,8 @@ final class OverviewAnalyticsTests: XCTestCase {
             CycleSaving(cycleStart: date("2026-09-01"), cycleEnd: date("2026-09-30"),
                         income: 100_000, target: 12_000, saved: 12_000),
         ]
-        ledger.entries.append(Entry(date: date("2026-11-12"), amount: 7_000, nature: .income, accountID: bank.id,
-                                    title: "补贴", intoFixedSavings: true))
+        ledger.savingsTransfers.append(SavingsTransfer(id: UUID(), date: date("2026-11-12"), cycleStart: date("2026-11-01"),
+                                                       direction: .putBack, amount: 7_000, fromSetAside: 0, towardPlan: true))
         let selection = OverviewPeriodSelection.custom(start: date("2026-09-15"), end: date("2026-11-15"))
         let partial = OverviewAnalytics.review(in: ledger, selection: selection, now: now)
         XCTAssertEqual(partial.saved, 19_000, "Each overlapping cycle contributes its actual savings once")
@@ -379,8 +380,8 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(ledger.savingHistory.last?.saved, 20_000)
 
         ledger.cycleAnchor = .calendarMonth
-        ledger.entries.append(Entry(date: date("2026-11-15"), amount: 3_000, nature: .income, accountID: bank.id,
-                                    title: "补贴", intoFixedSavings: true))
+        ledger.savingsTransfers.append(SavingsTransfer(id: UUID(), date: date("2026-11-15"), cycleStart: date("2026-11-01"),
+                                                       direction: .putBack, amount: 3_000, fromSetAside: 0, towardPlan: true))
         XCTAssertEqual(Finance.cycle(in: ledger, now: now).start, date("2026-11-01"))
         let october = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-10-01"), end: date("2026-10-31")), now: now)
         XCTAssertEqual(october.saved, 20_000)

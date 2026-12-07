@@ -22,6 +22,7 @@ public struct EntryDraft: Codable, Equatable, Sendable {
     public var recoveryParticipants: [RecoveryParticipant]?
     public var personalExpense: Int64? { didSet { if nature != .expense { personalExpense = nil } } }
     public var countsFromCycleStart: Date? { didSet { if nature != .income { countsFromCycleStart = nil } } }
+    public var savingsSide: SavingsSide?
     public var accountID: UUID; public var title: String; public var category: String
     public var partID: UUID?
     public var purpose: String?
@@ -42,7 +43,7 @@ public struct EntryDraft: Codable, Equatable, Sendable {
         self.countsFromCycleStart = nature == .income ? countsFromCycleStart : nil
     }
     private enum CodingKeys: String, CodingKey {
-        case id, date, amount, amountConfirmed, nature, fromReserve, intoFixedSavings, pendingRecovery, recoveryParticipants, personalExpense, countsFromCycleStart, accountID, title, category, partID, purpose, subcategory, categoryUserEdited, otherAccountID, planID, occurrence
+        case id, date, amount, amountConfirmed, nature, fromReserve, intoFixedSavings, savingsSide, pendingRecovery, recoveryParticipants, personalExpense, countsFromCycleStart, accountID, title, category, partID, purpose, subcategory, categoryUserEdited, otherAccountID, planID, occurrence
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -53,6 +54,7 @@ public struct EntryDraft: Codable, Equatable, Sendable {
         intoFixedSavings = (nature == .income || nature == .transfer) && intoFixed
         let reserve = try c.decodeIfPresent(Bool.self, forKey: .fromReserve) ?? false
         fromReserve = nature == .expense && reserve
+        savingsSide = try c.decodeIfPresent(SavingsSide.self, forKey: .savingsSide)
         pendingRecovery = nature == .expense ? try c.decodeIfPresent(PendingRecovery.self, forKey: .pendingRecovery) : nil
         recoveryParticipants = try c.decodeIfPresent([RecoveryParticipant].self, forKey: .recoveryParticipants)
         personalExpense = nature == .expense ? try c.decodeIfPresent(Int64.self, forKey: .personalExpense) : nil
@@ -71,6 +73,7 @@ public struct EntryDraft: Codable, Equatable, Sendable {
         try c.encode(nature, forKey: .nature)
         if intoFixedSavings { try c.encode(true, forKey: .intoFixedSavings) }
         if fromReserve { try c.encode(true, forKey: .fromReserve) }
+        try c.encodeIfPresent(savingsSide, forKey: .savingsSide)
         try c.encodeIfPresent(pendingRecovery, forKey: .pendingRecovery)
         try c.encodeIfPresent(recoveryParticipants, forKey: .recoveryParticipants)
         try c.encodeIfPresent(personalExpense, forKey: .personalExpense)
@@ -440,6 +443,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                 var e = Entry(date: draft.date, amount: draft.amount, nature: draft.nature, accountID: draft.accountID, title: draft.title, category: draft.category)
                 e.intoFixedSavings = draft.intoFixedSavings
                 e.fromReserve = draft.fromReserve
+                e.savingsSide = draft.savingsSide
                 e.pendingRecovery = draft.pendingRecovery
                 e.recoveryParticipants = draft.recoveryParticipants
                 if e.nature == .expense, let personal = draft.personalExpense { e.personalExpense = personal }

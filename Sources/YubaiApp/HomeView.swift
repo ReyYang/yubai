@@ -225,13 +225,15 @@ private struct HomePage: View {
                    remainingDays: days, days: bars.days, budgets: [], onAmount: openBudget,
                    title: period.headlineTitle, tint: tint, titleTint: over || tight ? DS.Color.warnInk : DS.Color.ink3,
                    guide: bars.guide)
-            if over {
+            // 工资未到账 only once payday has passed unconfirmed, never for a cold-start first cycle,
+            // and it wins over 超支 so the way to 记工资 stays open (YHU-7).
+            if Finance.cycleInfo(in: ledger, now: now).lateSince != nil {
+                HomeStatus(text: "工资未到账", action: "记工资", onAction: recordSalary, identifier: "recordSalary")
+            } else if over {
                 let reserve = ledger.fixedSavingsTotal(now: now)
                 HomeStatus(text: "存着 " + Money.text(reserve, currency: false),
                            action: reserve >= amount ? "补上 " + Money.text(amount, currency: false) : nil,
                            onAction: { cover(amount) }, identifier: "coverFromReserve")
-            } else if period.income == 0 {
-                HomeStatus(text: "工资未到账", action: "记工资", onAction: recordSalary, identifier: "recordSalary")
             } else if tight {
                 let date = Dates.addDays(projected, to: now)
                 HomeStatus(text: "照这个速度，\(BudgetPageDate.text(date)) 花完")

@@ -82,10 +82,8 @@ struct SavingsView: View {
             VStack(alignment: .leading, spacing: YubaiSpace.gapGroup) {
                 Text("怎么存").yubaiFont(YubaiFont.rowTitle)
                 DSSegmented(choices: [(false, "固定金额"), (true, "每笔进账留几成")], selection: Binding(get: { sharing }, set: { value in
-                    store.update("存钱") { ledger in
-                        ledger.switchSavingMode(sharing: value)
-                        if value { ledger.cycleAnchor = .calendarMonth }
-                    }
+                    // 按进账比例先攒 keeps the payday cycle (YHU-7).
+                    store.update("存钱") { $0.switchSavingMode(sharing: value) }
                 }), width: nil, identifier: { $0 ? "savingMode_share" : "savingMode_fixed" }).accessibilityIdentifier("savingMode")
                 if sharing { EntryFormDivider(); shareChoices }
                 EntryFormDivider()
