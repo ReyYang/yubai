@@ -41,6 +41,7 @@ struct EntrySheetDraft: Equatable {
     var recoveryParticipants: [RecoveryParticipant]?
     var relatedEntryID: UUID?
     var intoFixedSavings = false
+    var savingsSide: SavingsSide? = nil
     var keptRoute: EntryKeptRoute?
     /// The person picked a 从 or 到 account in this sheet; until then an edited 转账 replays its own route.
     var routeTouched = false
@@ -96,6 +97,8 @@ struct EntrySheetDraft: Equatable {
         accountID = prefill.accountID
         destinationID = prefill.otherAccountID
         intoFixedSavings = prefill.intoFixedSavings
+        savingsSide = prefill.copiedEntry?.savingsSide
+            ?? (prefill.fromReserve ? .savings : (prefill.intoFixedSavings ? .savings : nil))
         // A 转账 read back keeps how it was saved while its accounts stay; a fresh 存入 prefill stays 存入.
         if nature.paired || deposit {
             keptRoute = EntryKeptRoute(accountID: accountID, destinationID: destinationID, nature: nature,
@@ -266,6 +269,73 @@ struct EntryCategoryState: Equatable {
     /// and 存入 mark exactly as they were, so its plan and refund links stay.
     var replaysRoute: Bool { editingID != nil && keptRouteHit != nil }
 
+    enum InvestmentDirection: Equatable { case buy, redeem }
+
+    var investmentDirection: InvestmentDirection? {
+        guard draft.isRoute, let source = account(draft.accountID) else { return nil }
+        if draft.originalNature == .investSell && source.holdsCash { return .redeem }
+        guard let destination = account(draft.destinationID) else { return nil }
+        if source.holdsCash && destination.kind == .investment { return .buy }
+        if source.kind == .investment && destination.holdsCash { return .redeem }
+        return nil
+    }
+
+    var effectiveSavingsSide: SavingsSide {
+        draft.savingsSide ?? (draft.exception == .reserve || draft.intoFixedSavings ? .savings : .spendable)
+    }
+
+    private var currentFunds: Funds {
+        store?.ledger.funds ?? Finance.funds(ledger, now: now)
+    }
+
+    var availableReserveForInvestment: Int64 {
+        var reserve = currentFunds.fixedSavingsTotal
+        if let editingID,
+           let original = ledger.entries.first(where: { $0.id == editingID && $0.deletedAt == nil }),
+           (original.savingsSide == .savings || original.fromReserve),
+           (original.nature == .investBuy || original.nature == .transfer) {
+            reserve += original.amount
+        }
+        return reserve
+    }
+
+    var reserveShortageForInvestment: Bool {
+        investmentDirection == .buy && effectiveSavingsSide == .savings && money > 0 && money > availableReserveForInvestment
+    }
+
+    var investmentPreviewText: (text: String, warning: Bool)? {
+        guard let direction = investmentDirection, money > 0 else { return nil }
+        if reserveShortageForInvestment {
+            return ("存着不足 · 仅剩 " + Money.text(availableReserveForInvestment, currency: false), true)
+        }
+        let funds = currentFunds
+        switch direction {
+        case .buy:
+            if effectiveSavingsSide == .savings {
+                let after = max(0, availableReserveForInvestment - money)
+                return ("存着 " + Money.text(after, currency: false) + " · 还能花不变", false)
+            }
+            let raw = funds.spendable.rawR - money
+            return raw < 0
+                ? ("超支 " + Money.text(-raw, currency: false), true)
+                : ("还能花 " + Money.text(raw, currency: false), false)
+        case .redeem:
+            if effectiveSavingsSide == .savings {
+                let after = funds.fixedSavingsTotal + money
+                return ("存着 " + Money.text(after, currency: false) + " · 还能花不变", false)
+            }
+            let raw = funds.spendable.rawR + money
+            return raw < 0
+                ? ("超支 " + Money.text(-raw, currency: false), true)
+                : ("还能花 " + Money.text(raw, currency: false), false)
+        }
+    }
+
+    func selectSavingsSide(_ side: SavingsSide) {
+        draft.savingsSide = side
+        schedulePreview()
+    }
+
     /// What 记下 needs: an amount, and a category unless the money only moves between accounts.
     /// Editing keeps an untouched 待整理 bill as it was; a changed direction or a cleared category asks again.
     var categoryReady: Bool {
@@ -273,7 +343,7 @@ struct EntryCategoryState: Equatable {
             || (!categoryTouched && initialCategory?.route == false && initialCategory?.category == nil
                 && initialCategory == EntryCategoryState(draft))
     }
-    var canSave: Bool { draft.expression.canSave && money > 0 && categoryReady }
+    var canSave: Bool { draft.expression.canSave && money > 0 && categoryReady && !reserveShortageForInvestment }
     var splitCount: Int64 { Int64(max(2, fixtureSplitNames.count)) }
     var myShare: Int64 {
         let total = money
@@ -545,12 +615,21 @@ struct EntryCategoryState: Equatable {
 
     private func input(category: CategoryAssignment?) -> EntrySaveInput? {
         guard let accountID = draft.accountID, draft.expression.canSave else { return nil }
+        let direction = investmentDirection
+        let resolvedSide: SavingsSide? = direction != nil ? effectiveSavingsSide : nil
+        let resolvedException: EntryException? = direction == .buy
+            ? (effectiveSavingsSide == .savings ? .reserve : nil)
+            : draft.exception
+        let resolvedKeepInFixedSavings = direction == .redeem
+            ? (effectiveSavingsSide == .savings)
+            : draft.intoFixedSavings
         var input = EntrySaveInput(type: savesAsDeposit ? .deposit : draft.type, amountCents: money,
             purpose: draft.purpose, category: category?.category ?? Classification.pendingCategory,
             subcategory: category?.subcategory, accountID: accountID, destinationAccountID: draft.destinationID,
-            date: draft.date, repeatMonthly: draft.repeatMonthly && canRepeat, exception: draft.exception,
+            date: draft.date, repeatMonthly: draft.repeatMonthly && canRepeat, exception: resolvedException,
             incomeNextCycle: draft.incomeNextCycle, personalExpenseCents: myShare, recordedNature: draft.originalNature,
-            relatedEntryID: draft.relatedEntryID, keepInFixedSavings: draft.intoFixedSavings, preserveTime: editingID != nil)
+            relatedEntryID: draft.relatedEntryID, keepInFixedSavings: resolvedKeepInFixedSavings,
+            savingsSide: resolvedSide, preserveTime: editingID != nil)
         input.keepsRoute = replaysRoute
         if let people = draft.recoveryParticipants,
            people.reduce(Int64(0), { $0 + $1.amount }) == money - myShare {
@@ -595,7 +674,8 @@ struct EntryCategoryState: Equatable {
         let selection = selectedCategory ?? (draft.isRoute ? nil : shownSuggestion)
         let currentInput = input(category: selection)
         let date = draft.date
-        let deposit = savesAsDeposit && editingID == nil
+        // YHU-7: investment buys never offset 本月要存, so skip the legacy「算作存入」preview for them.
+        let deposit = savesAsDeposit && editingID == nil && investmentDirection == nil
         let amount = money
         let lend = draft.lendTo.flatMap { person in draft.accountID.map { (person: person, account: $0) } }
         if !deposit { depositedThisCycle = nil }
@@ -649,10 +729,11 @@ struct EntryCategoryState: Equatable {
     }
 
     /// Why 记下 did nothing, so the sheet can point at the row that needs it.
-    enum SaveBlock { case amount, category }
+    enum SaveBlock { case amount, category, reserveInsufficient }
 
     func blockedSave() -> SaveBlock? {
         if !draft.expression.canSave || money <= 0 { return .amount }
+        if reserveShortageForInvestment { return .reserveInsufficient }
         if !categoryReady { return .category }
         return nil
     }
@@ -663,6 +744,10 @@ struct EntryCategoryState: Equatable {
         case .amount:
             amountPulse &+= 1
             AccessibilityNotification.Announcement("先输入金额").post()
+            return false
+        case .reserveInsufficient:
+            amountPulse &+= 1
+            AccessibilityNotification.Announcement("存着不足，仅剩 " + Money.text(availableReserveForInvestment, currency: false)).post()
             return false
         case .category:
             needsCategory = true

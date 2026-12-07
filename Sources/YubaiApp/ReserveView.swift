@@ -8,9 +8,16 @@ struct ReserveView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dsReduceMotion) private var reduceMotion
     @State private var moving: SavingsTransfer.Direction?
+    @State private var putBackAllocation: SavingsTransfer.PutBackAllocation = .cyclePlan
 
     var body: some View {
+        let ledger = store.ledger.current
+        let now = store.ledger.financialNow
         let funds = store.ledger.funds
+        let asksChoice = Reserve.needsPutBackAllocationChoice(ledger, now: now)
+        let effectiveAllocation: SavingsTransfer.PutBackAllocation = asksChoice ? putBackAllocation : .extra
+        let canPut = funds.available > 0
+            || (funds.spendable.remainingSaving > 0 && funds.spendable.rawR + funds.spendable.remainingSaving > 0)
         // 这个月要攒 still being collected is not 存着 yet; the formula shows it on its own line.
         let lines = store.ledger.reserve.lines.filter {
             if case .monthly(_, let pending) = $0.kind { return !pending }
@@ -18,14 +25,32 @@ struct ReserveView: View {
         }
         ZStack {
             ReservePage(total: funds.fixedSavingsTotal, lines: lines,
-                        canTake: funds.fixedSavingsTotal > 0, canPut: funds.available > 0,
-                        back: { dismiss() }, move: { moving = $0 })
+                        canTake: funds.fixedSavingsTotal > 0, canPut: canPut,
+                        back: { dismiss() }, move: { direction in
+                            if direction == .putBack { putBackAllocation = .cyclePlan }
+                            moving = direction
+                        })
                 .accessibilityHidden(moving != nil)
                 .allowsHitTesting(moving == nil)
             if let moving {
-                AmountKeypadOverlay(title: moving == .take ? "拿来花" : "存进去", initial: 0, identifier: "reserveKeypad",
-                                    close: { self.moving = nil }, commit: { commit($0, moving) })
-                    .id(moving)
+                AmountKeypadOverlay(
+                    title: moving == .take ? "拿来花" : "存进去",
+                    initial: 0,
+                    identifier: "reserveKeypad",
+                    canSaveAmount: { amount in
+                        Reserve.transferPreview(ledger, direction: moving, amount: amount,
+                                                allocation: moving == .putBack ? effectiveAllocation : .extra,
+                                                now: now).valid
+                    },
+                    close: { self.moving = nil },
+                    commit: { commit($0, moving, allocation: moving == .putBack ? effectiveAllocation : .extra) }
+                ) { enteredAmount in
+                    if moving == .putBack {
+                        putBackAccessory(ledger: ledger, now: now, amount: enteredAmount,
+                                         asksChoice: asksChoice, allocation: effectiveAllocation)
+                    }
+                }
+                .id(moving)
             }
         }
         .dsEdgeSwipeBack()
@@ -34,10 +59,54 @@ struct ReserveView: View {
         #endif
     }
 
-    private func commit(_ amount: Int64?, _ direction: SavingsTransfer.Direction) -> Bool {
+    @ViewBuilder
+    private func putBackAccessory(ledger: Ledger, now: Date, amount: Int64,
+                                  asksChoice: Bool, allocation: SavingsTransfer.PutBackAllocation) -> some View {
+        VStack(spacing: DS.Space.s8) {
+            if amount > 0 {
+                let preview = Reserve.transferPreview(ledger, direction: .putBack, amount: amount,
+                                                      allocation: allocation, now: now)
+                Text(putBackSummary(preview, allocation: allocation))
+                    .dsText(DS.Font.tCaption).monospacedDigit()
+                    .foregroundStyle(preview.valid ? DS.Color.ink2 : DS.Color.warnInk)
+                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                    .padding(.horizontal, DS.Space.s12).padding(.vertical, DS.Space.s4)
+                    .dsPill(preview.valid ? DS.Color.surface : DS.Color.warnSoft)
+                    .accessibilityIdentifier("reservePutBackPreview")
+            }
+            if asksChoice {
+                DSSegmented(choices: [(.cyclePlan, "计入本月计划"), (.extra, "额外存入")],
+                            selection: $putBackAllocation,
+                            width: nil,
+                            identifier: { $0 == .cyclePlan ? "putBackPlan" : "putBackExtra" })
+                    .accessibilityIdentifier("reservePutBackAllocation")
+            }
+        }
+        .padding(.top, DS.Space.s4)
+        .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: asksChoice)
+    }
+
+    private func putBackSummary(_ preview: Reserve.TransferPreview,
+                                allocation: SavingsTransfer.PutBackAllocation) -> String {
+        guard preview.valid else { return "还能花不足" }
+        var parts = ["存着 " + Money.text(preview.savedAfter, currency: false)]
+        if allocation == .cyclePlan {
+            parts.append("剩余要存 " + Money.text(preview.remainingSavingAfter, currency: false))
+            if preview.availableAfter != preview.availableBefore {
+                parts.append("还能花 " + Money.text(preview.availableAfter, currency: false))
+            }
+        } else {
+            parts.append("还能花 " + Money.text(preview.availableAfter, currency: false))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func commit(_ amount: Int64?, _ direction: SavingsTransfer.Direction,
+                        allocation: SavingsTransfer.PutBackAllocation) -> Bool {
         guard let amount, amount > 0 else { return false }
         return store.update(direction == .take ? "拿来花" : "存进去", entryMotion: false) {
-            try Reserve.transfer(direction, amount: amount, in: &$0, now: store.ledger.financialNow)
+            try Reserve.transfer(direction, amount: amount, allocation: allocation,
+                                 in: &$0, now: store.ledger.financialNow)
         }
     }
 }

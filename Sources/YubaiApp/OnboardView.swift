@@ -72,6 +72,8 @@ struct OnboardingAccount: Identifiable, Equatable {
     var needsFirstCycleSavingChoice: Bool {
         Onboarding.needsFirstCycleSavingChoice(accounts: accountDrafts, saving: saving)
     }
+    /// Default to「下次发薪开始」when cold-start first-cycle choice is triggered.
+    var startSavingNextCycle = true
 }
 
 /// 首次打开: payday, 先攒, accounts. One save at the end, then home.
@@ -106,6 +108,24 @@ struct OnboardView: View {
                 Spacer(minLength: .zero)
             }
             VStack(spacing: .zero) {
+                if draft.step == 3 && draft.needsFirstCycleSavingChoice {
+                    VStack(alignment: .leading, spacing: DS.Space.s8) {
+                        Text("首期先攒 " + SettingsDisplay.cny(draft.saving))
+                            .dsText(DS.Font.tSubStrong).monospacedDigit().foregroundStyle(DS.Color.ink2)
+                        DSSegmented(
+                            choices: [(true, "下次发薪开始"), (false, "本周期立即生效")],
+                            selection: Binding(get: { draft.startSavingNextCycle }, set: { draft.startSavingNextCycle = $0 }),
+                            width: nil,
+                            identifier: { $0 ? "onboardStartNextPayday" : "onboardStartImmediate" }
+                        )
+                        .accessibilityIdentifier("onboardFirstCycleChoice")
+                    }
+                    .padding(.horizontal, DS.Space.s20)
+                    .padding(.top, DS.Space.s12)
+                    .padding(.bottom, DS.Space.s12)
+                    .background(DS.Color.bg)
+                    .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                }
                 DSButton(draft.step == 3 ? "开始用余白" : "下一步", enabled: canContinue(draft)) { next(draft) }
                     .accessibilityIdentifier("onboardNext")
                     .padding(.horizontal, DS.Space.s20)
@@ -116,6 +136,7 @@ struct OnboardView: View {
                         .background(DS.Color.tray)
                 }
             }
+            .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: draft.needsFirstCycleSavingChoice)
         }
         // M42: the whole new step, its keypad included, takes no input of any kind while the steps crossfade.
         .modifier(CrossfadeGated(gate: draft.gate, disables: true))
@@ -159,12 +180,12 @@ struct OnboardView: View {
         guard draft.gate.isOpen else { return }
         guard draft.step == 3 else { move(to: draft.step + 1, draft); return }
         guard store.settingsFixture == nil else { return }
-        let accounts = draft.accounts.filter(\.selected).map {
-            Accounts.Draft(name: $0.name, kind: $0.type.kind, balance: ($0.type == .credit ? -1 : 1) * ($0.amount ?? 0))
-        }
+        let accounts = draft.accountDrafts
         let day = draft.day, takeHome = draft.takeHome, saving = draft.saving, now = store.ledger.financialNow
+        let skipFirst = draft.needsFirstCycleSavingChoice && draft.startSavingNextCycle
         _ = store.update("开始用余白", recordUndo: false, entryMotion: false, showToast: false) { ledger in
-            try Onboarding.finish(day: day, takeHome: takeHome, saving: saving, accounts: accounts, in: &ledger, now: now)
+            try Onboarding.finish(day: day, takeHome: takeHome, saving: saving, accounts: accounts,
+                                  startSavingNextCycle: skipFirst, in: &ledger, now: now)
         }
     }
 
@@ -341,9 +362,19 @@ private struct OnboardAccounts: View {
             .padding(.horizontal, DS.Space.s4).padding(.top, SettingsSpec.amountVertical)
             .overlay(alignment: .top) { DS.Color.ink.frame(height: DS.Stroke.hairline) }
             .padding(.top, DS.Space.s20)
+            if draft.creditDebt > 0 {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("扣信用欠款").dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
+                    Spacer(minLength: DS.Space.s8)
+                    Text(SettingsDisplay.cny(draft.netLiquidCash, symbol: true))
+                        .dsText(DS.Font.tSubStrong).monospacedDigit().foregroundStyle(DS.Color.ink2)
+                        .accessibilityIdentifier("onboardNetLiquidCash")
+                }
+                .padding(.horizontal, DS.Space.s4).padding(.top, DS.Space.s4)
+            }
         }
         .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s20)
-        .padding(.bottom, SettingsSpec.onboardScrollClearance)
+        .padding(.bottom, draft.needsFirstCycleSavingChoice ? SettingsSpec.onboardChoiceScrollClearance : SettingsSpec.onboardScrollClearance)
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)

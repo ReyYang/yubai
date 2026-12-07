@@ -339,6 +339,8 @@ struct CyclePreview: View {
 struct SavingAmountSheet: View {
     @Environment(AppStore.self) private var store
     @State private var keypad = EntryKeypad()
+    @State private var sharing = false
+    @State private var sharePercent = 20
     @State private var replace = true
     @State private var loaded = false
 
@@ -346,34 +348,78 @@ struct SavingAmountSheet: View {
         let takeHome = SettingsSummary.takeHome(in: store.ledger.current, now: store.ledger.financialNow)
         let current = SettingsSummary.savingTarget(in: store.ledger.current, now: store.ledger.financialNow)
         let amount = keypad.amount ?? 0
+        let estimatedShare = SavingRule.share(sharePercent).target(income: takeHome)
         let values = (SettingsSummary.savingChips(takeHome: takeHome) + [current]).reduce(into: [Int64]()) { if $1 > 0 && !$0.contains($1) { $0.append($1) } }
+        let shareEnabled = (SettingsSpec.savingShareMin...SettingsSpec.savingShareMax).contains(sharePercent)
         SettingsSheetFrame(title: "每月先攒", identifier: "savingSheet") { close in
-            KeypadSheetLayout(cta: "完成", enabled: keypad.amount != nil, onKey: press, action: {
-                let value = keypad.amount ?? 0
+            KeypadSheetLayout(cta: "完成", enabled: sharing ? shareEnabled : keypad.amount != nil, onKey: press, action: {
                 let now = store.ledger.financialNow
-                if store.update("先攒", entryMotion: false, showToast: false, {
-                    try SettingsSummary.updateSavingAmount(value, in: &$0, now: now)
-                }) { close() }
-            }) {
-                SettingsAmountBox(label: "每月先攒", value: text()) {
-                    if takeHome > 0 {
-                        DSSplitBar(share: Double(amount) / Double(takeHome)).padding(.top, SettingsSpec.chipsTop)
-                        HStack {
-                            Text("先攒 " + OverviewDisplay.share(amount, of: takeHome))
-                            Spacer(minLength: DS.Space.s8)
-                            Text("留给花 " + SettingsDisplay.cny(takeHome - amount))
-                        }.dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
-                            .padding(.top, SettingsSpec.labelsTop)
-                    }
+                if sharing {
+                    let pct = sharePercent
+                    if store.update("先攒", entryMotion: false, showToast: false, { $0.savingRule = .share(pct) }) { close() }
+                } else {
+                    let value = keypad.amount ?? 0
+                    if store.update("先攒", entryMotion: false, showToast: false, {
+                        try SettingsSummary.updateSavingAmount(value, preservingShareMode: false, in: &$0, now: now)
+                    }) { close() }
                 }
-                SettingsChips(chips: values.map { .init(id: "\($0)", title: SettingsDisplay.cny($0), selected: $0 == amount) }) { id in
-                    keypad = EntryKeypad(amount: Int64(id) ?? 0); replace = true
-                }.padding(.top, SettingsSpec.chipsTop)
+            }) {
+                DSSegmented(choices: [(false, "固定金额"), (true, "按进账比例")],
+                            selection: Binding(get: { sharing }, set: { next in
+                                sharing = next
+                                replace = true
+                            }),
+                            width: nil,
+                            identifier: { $0 ? "savingSheetMode_share" : "savingSheetMode_fixed" })
+                    .padding(.bottom, SettingsSpec.chipsTop)
+                    .accessibilityIdentifier("savingSheetMode")
+                if sharing {
+                    SettingsAmountBox(label: "每笔进账留出", value: "\(sharePercent)%") {
+                        DSSplitBar(share: Double(sharePercent) / 100.0).padding(.top, SettingsSpec.chipsTop)
+                        if takeHome > 0 {
+                            HStack {
+                                Text("按 " + SettingsDisplay.cny(takeHome) + " 算约 " + SettingsDisplay.cny(estimatedShare))
+                                Spacer(minLength: DS.Space.s8)
+                                Text("留给花 " + SettingsDisplay.cny(max(0, takeHome - estimatedShare)))
+                            }.dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                                .padding(.top, SettingsSpec.labelsTop)
+                        }
+                    }
+                    SettingsChips(chips: SettingsSpec.savingShareChips.map {
+                        .init(id: "\($0)", title: "\($0)%", selected: $0 == sharePercent)
+                    }) { id in
+                        sharePercent = Int(id) ?? sharePercent
+                        replace = true
+                    }.padding(.top, SettingsSpec.chipsTop)
+                } else {
+                    SettingsAmountBox(label: "每月先攒", value: text()) {
+                        if takeHome > 0 {
+                            DSSplitBar(share: Double(amount) / Double(takeHome)).padding(.top, SettingsSpec.chipsTop)
+                            HStack {
+                                Text("先攒 " + OverviewDisplay.share(amount, of: takeHome))
+                                Spacer(minLength: DS.Space.s8)
+                                Text("留给花 " + SettingsDisplay.cny(takeHome - amount))
+                            }.dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                                .padding(.top, SettingsSpec.labelsTop)
+                        }
+                    }
+                    SettingsChips(chips: values.map { .init(id: "\($0)", title: SettingsDisplay.cny($0), selected: $0 == amount) }) { id in
+                        keypad = EntryKeypad(amount: Int64(id) ?? 0); replace = true
+                    }.padding(.top, SettingsSpec.chipsTop)
+                }
             }
         }
         .onAppear {
             guard !loaded else { return }
             loaded = true
+            let ledger = store.ledger.current
+            if case .share(let pct) = ledger.savingRule {
+                sharing = true
+                sharePercent = pct
+            } else {
+                sharing = false
+                sharePercent = ledger.lastSavingSharePercent ?? 20
+            }
             keypad = EntryKeypad(amount: store.settingsFixture?.savingInput ?? current)
         }
     }
@@ -383,6 +429,18 @@ struct SavingAmountSheet: View {
     }
 
     private func press(_ key: String) {
+        if sharing {
+            if key == "⌫" {
+                sharePercent = replace ? 0 : sharePercent / 10
+                replace = false
+                return
+            }
+            guard key.count == 1, let digit = Int(key) else { return }
+            let candidate = replace ? digit : sharePercent * 10 + digit
+            replace = false
+            sharePercent = min(SettingsSpec.savingShareMax, candidate)
+            return
+        }
         if replace { keypad.reset(); replace = false }
         keypad.press(key)
     }

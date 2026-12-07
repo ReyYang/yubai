@@ -164,4 +164,39 @@ final class EntrySheetRulesTests: XCTestCase {
         XCTAssertTrue(model.draftUses(category: "其他", income: false))
         XCTAssertFalse(model.draftUses(category: "其他", income: true))
     }
+
+    func testInvestmentBuyDefaultsToSpendableAndBlocksWhenReserveShort() {
+        var (ledger, bank, _, _, invest, _) = ledger()
+        ledger.fixedSavings = 10_000
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: transfer(bank, invest), now: now)
+        XCTAssertEqual(model.investmentDirection, .buy)
+        XCTAssertEqual(model.effectiveSavingsSide, .spendable)
+        XCTAssertTrue(model.canSave)
+
+        model.selectSavingsSide(.savings)
+        XCTAssertTrue(model.reserveShortageForInvestment)
+        XCTAssertFalse(model.canSave)
+        XCTAssertEqual(model.blockedSave(), .reserveInsufficient)
+        XCTAssertFalse(model.save())
+
+        ledger.fixedSavings = 50_000
+        let funded = EntrySheetViewModel(fixtureLedger: ledger, draft: transfer(bank, invest), now: now)
+        funded.selectSavingsSide(.savings)
+        XCTAssertFalse(funded.reserveShortageForInvestment)
+        XCTAssertTrue(funded.canSave)
+        XCTAssertTrue(funded.save())
+        XCTAssertEqual(funded.ledger.entries.last?.savingsSide, .savings)
+        XCTAssertEqual(funded.ledger.entries.last?.fromReserve, true)
+    }
+
+    func testInvestmentRedeemSavingsSideSavesIntoFixedSavings() {
+        let (ledger, bank, _, _, invest, _) = ledger()
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: transfer(invest, bank), now: now)
+        XCTAssertEqual(model.investmentDirection, .redeem)
+        XCTAssertEqual(model.effectiveSavingsSide, .spendable)
+        model.selectSavingsSide(.savings)
+        XCTAssertTrue(model.save())
+        XCTAssertEqual(model.ledger.entries.last?.savingsSide, .savings)
+        XCTAssertEqual(model.ledger.entries.last?.intoFixedSavings, true)
+    }
 }

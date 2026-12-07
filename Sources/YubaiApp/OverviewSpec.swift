@@ -34,6 +34,10 @@ extension OverviewSpec {
     static let recoveriesEmptyTop: CGFloat = 120 // canvas Q-Recover: 「都收回了」离总数 120
     static let disabledOpacity = 0.4 // canvas Account-Reconcile.dc.html: zero difference apply state
 
+    // OpenDesign yhu-7-savings.html: 流动现金归属分组卡子行左竖线
+    static let ownershipBarWidth: CGFloat = 2
+    static let ownershipBarInset: CGFloat = 10
+
     // canvas Review.dc.html: 攒下 amount
     static let saved = DS.TextStyle(size: 22, lineHeight: 28, weight: .semibold, tracking: 0, family: .text, relativeTo: .title2, monospacedDigit: true)
     // canvas Account-Reconcile.dc.html: difference

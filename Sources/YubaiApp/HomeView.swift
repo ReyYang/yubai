@@ -65,6 +65,10 @@ struct HomeView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
+        let topupOffer = store.ledger.homeTasks.compactMap { task -> SavingsTopupOffer? in
+            if case .savingsTopup(let offer) = task { return offer }
+            return nil
+        }.first
         HomePage(ledger: store.ledger.current, now: store.ledger.financialNow, request: request, fixture: HomeFixture.current, scrollRequest: store.navigation.rootScrollRequest[.ledger, default: 0],
                  openBudget: { store.navigation.tabRouteRequest = .formula },
                  openSettings: { store.navigation.tabRouteRequest = .settings },
@@ -77,6 +81,11 @@ struct HomeView: View {
                  recordSalary: { store.requestCaptureSheet(.prefilledEntry(.init(category: nil, amount: nil, purpose: "工资", nature: .income))) },
                  cover: { amount in
                      _ = store.update("补上") { try Reserve.transfer(.take, amount: amount, in: &$0, now: store.ledger.financialNow) }
+                 },
+                 topupOffer: topupOffer,
+                 resolveTopup: { offer, choice in
+                     let label = choice == .makeUpNextCycle ? "下期补齐" : "本期认亏"
+                     _ = store.update(label) { try Reserve.resolveTopup(offer, choice: choice, in: &$0, now: store.ledger.financialNow) }
                  },
                  spendablePeriod: { store.ledger.funds.spendable },
                  budgetsValue: { store.ledger.homeBudgets },
@@ -109,6 +118,8 @@ private struct HomePage: View {
     let menuAction: (Entry, BillMenuAction) -> Void
     let recordSalary: () -> Void
     let cover: (Int64) -> Void
+    var topupOffer: SavingsTopupOffer? = nil
+    var resolveTopup: ((SavingsTopupOffer, SavingsTopupChoice) -> Void)? = nil
     var spendablePeriod: (() -> SpendableBreakdown)? = nil
     var budgetsValue: (() -> HomeBudgets)? = nil
     var dailySpendingValue: (() -> DailySpending)? = nil
@@ -147,6 +158,13 @@ private struct HomePage: View {
                             searchResults
                         } else {
                             if preset == nil { hero.id("homeTop") }
+                            if preset == nil && !selecting, let offer = topupOffer, let resolveTopup {
+                                HomeShortfallCard(offer: offer, mergedAmount: mergedAmount(for: offer)) { choice in
+                                    resolveTopup(offer, choice)
+                                }
+                                .padding(.top, DS.Space.s12)
+                                .transition(.opacity.animation(DSMotion.animation(.rowEnter, reduceMotion: reduceMotion, property: .opacity)))
+                            }
                             if !selecting {
                                 // Its bottom gap becomes part of the first day line's tap area when that line opens 记一笔.
                                 DSAskBar(onAsk: beginSearch).padding(.top, DS.Space.s16)
@@ -239,6 +257,14 @@ private struct HomePage: View {
                 HomeStatus(text: "照这个速度，\(BudgetPageDate.text(date)) 花完")
             }
             DSHomeBudgetColumns(budgets: budgets, onBudget: openBudget)
+        }
+    }
+
+    private func mergedAmount(for offer: SavingsTopupOffer) -> Int64 {
+        offer.withdrawals.reduce(Int64(0)) { total, item in
+            guard case .cycleShortfall(let start) = item,
+                  let cycle = ledger.savingHistory.first(where: { $0.cycleStart == start }) else { return total }
+            return total + cycle.saved
         }
     }
 
@@ -522,6 +548,65 @@ private struct HomeStatus: View {
             .frame(height: HomeSpec.statusHeight).dsSurface(DS.Color.warnSoft, radius: DS.Radius.s)
             .frame(minHeight: action == nil ? nil : DS.Size.tapMin)
             .padding(.top, DS.Space.s12)
+    }
+}
+
+/// OpenDesign yhu-7-savings.html: 做法 B payday shortfall / reserve top-up confirmation card.
+private struct HomeShortfallCard: View {
+    let offer: SavingsTopupOffer
+    let mergedAmount: Int64
+    let resolve: (SavingsTopupChoice) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicType
+
+    private var title: String {
+        if offer.shortfallAmount > 0 && offer.withdrawalAmount == 0 {
+            return "上期少存 " + Money.text(offer.amount, currency: false)
+        }
+        return "待补存着 " + Money.text(offer.amount, currency: false)
+    }
+
+    var body: some View {
+        let stacked = dynamicType.isAccessibilitySize
+        VStack(alignment: .leading, spacing: DS.Space.s12) {
+            VStack(alignment: .leading, spacing: DS.Space.s4) {
+                HStack(spacing: DS.Space.s8) {
+                    Text(title).dsText(DS.Font.tTitle).monospacedDigit()
+                        .foregroundStyle(DS.Color.warnStrong).lineLimit(1)
+                        .minimumScaleFactor(HomeSpec.numberMinimumScale)
+                    Spacer(minLength: .zero)
+                    DSIconView(icon: .saveFirst, size: DS.Size.icon, color: DS.Color.warnInk)
+                        .accessibilityHidden(true)
+                }
+                if offer.shortfallAmount > 0 && mergedAmount > 0 {
+                    Text("已并入 " + Money.text(mergedAmount, currency: false))
+                        .dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.warnInk)
+                }
+            }
+            let layout = stacked
+                ? AnyLayout(VStackLayout(spacing: DS.Space.s8))
+                : AnyLayout(HStackLayout(spacing: DS.Space.s8))
+            layout {
+                actionButton("下期补齐", primary: true, identifier: "shortfallMakeUp") { resolve(.makeUpNextCycle) }
+                actionButton("本期认亏", primary: false, identifier: "shortfallForgive") { resolve(.forgive) }
+            }
+        }
+        .padding(DS.Space.s16)
+        .dsFillWidth()
+        .dsSurface(DS.Color.warnSoft, radius: DS.Radius.m)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("homeShortfallCard")
+    }
+
+    private func actionButton(_ label: String, primary: Bool, identifier: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).dsText(DS.Font.tPill).fontWeight(.semibold)
+                .foregroundStyle(primary ? DS.Color.onBrand : DS.Color.warnStrong)
+                .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                .frame(maxWidth: .infinity, minHeight: HomeSpec.statusHeight)
+                .dsPill(primary ? DS.Color.warn : DS.Color.raised)
+                .frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+        }.dsPressStyle().accessibilityIdentifier(identifier)
     }
 }
 

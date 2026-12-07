@@ -426,9 +426,15 @@ struct EntrySheetView: View {
 
     @ViewBuilder private var typeBody: some View {
         if model.draft.isRoute {
-            EntryTransferRouteView(model: model, pillFocus: pillFocus)
-                .padding(.top, EntrySpec.routeTop)
-                .padding(.horizontal, DS.Space.s20)
+            VStack(spacing: DS.Space.s12) {
+                EntryTransferRouteView(model: model, pillFocus: pillFocus)
+                if let direction = model.investmentDirection {
+                    EntryInvestmentSideView(model: model, direction: direction)
+                        .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                }
+            }
+            .padding(.top, EntrySpec.routeTop)
+            .padding(.horizontal, DS.Space.s20)
         } else {
             // Canvas Q-Lend: a lend takes no category; the row keeps its place so nothing below jumps.
             EntryCategoryRowView(model: model)
@@ -577,6 +583,7 @@ private struct EntryAmountBlockView: View {
 
     private var amountColor: Color {
         if model.draft.expression.isEmpty { return DS.Color.chevron }
+        if model.reserveShortageForInvestment { return DS.Color.warnInk }
         return model.draft.type == .income ? DS.Color.accentInk : DS.Color.ink
     }
 }
@@ -1100,6 +1107,22 @@ private struct EntryExpandedPanelView: View {
 }
 
 /// Spec-Redlines 副作用行: 30 high when there is one, otherwise nothing.
+private struct EntryInvestmentSideView: View {
+    let model: EntrySheetViewModel
+    let direction: EntrySheetViewModel.InvestmentDirection
+
+    var body: some View {
+        let choices: [(SavingsSide, String)] = direction == .buy
+            ? [(.spendable, "从还能花出"), (.savings, "从存着出")]
+            : [(.spendable, "进还能花"), (.savings, "回存着")]
+        DSSegmented(choices: choices,
+                    selection: Binding(get: { model.effectiveSavingsSide }, set: { model.selectSavingsSide($0) }),
+                    width: nil,
+                    identifier: { "entryInvestmentSide_" + $0.rawValue })
+            .accessibilityIdentifier("entryInvestmentSide")
+    }
+}
+
 private struct EntryEffectLineView: View {
     let model: EntrySheetViewModel
     @Environment(\.dsReduceMotion) private var reduced
@@ -1107,7 +1130,18 @@ private struct EntryEffectLineView: View {
     var body: some View {
         let _ = EntryRenderDiagnostics.hit(.effectLine)
         Group {
-            if let deposited = model.depositedThisCycle {
+            if let investment = model.investmentPreviewText {
+                Text(investment.text)
+                    .dsText(DS.Font.tSub).monospacedDigit()
+                    .foregroundStyle(investment.warning ? DS.Color.warnInk : DS.Color.ink3)
+                    .lineLimit(1).minimumScaleFactor(EntrySpec.amountMinimumScale)
+                    .padding(.horizontal, investment.warning ? DS.Space.s12 : .zero)
+                    .padding(.vertical, investment.warning ? DS.Space.s4 : .zero)
+                    .background(investment.warning ? DS.Color.warnSoft : Color.clear, in: DS.Shape.pill)
+                    .frame(maxWidth: .infinity, minHeight: EntrySpec.effectHeight)
+                    .transition(.opacity)
+                    .accessibilityIdentifier(model.reserveShortageForInvestment ? "entryReserveShortage" : "entryInvestmentEffect")
+            } else if let deposited = model.depositedThisCycle {
                 Text("算作存入 · 本期已存 " + Money.text(deposited, currency: false))
                     .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
                     .lineLimit(1)
@@ -1127,7 +1161,7 @@ private struct EntryEffectLineView: View {
             }
         }
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity),
-                   value: model.effect != nil || model.depositedThisCycle != nil || model.lendEffect != nil)
+                   value: model.effect != nil || model.depositedThisCycle != nil || model.lendEffect != nil || model.investmentPreviewText != nil)
     }
 }
 

@@ -94,7 +94,7 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
     public init(name: String, kind: AccountKind = .bank, balance: Int64 = 0, at: Date = Dates.now, reconciled: Bool = true) {
         self.name = name; self.kind = kind; self.anchorBalance = balance; self.anchorDate = at; self.reconciled = reconciled
     }
-    var holdsCash: Bool { kind == .cash || kind == .bank }
+    public var holdsCash: Bool { kind == .cash || kind == .bank }
     var hasOpeningBalance: Bool {
         // FirstUse's earliest supported anchor is a placeholder even when reconciled.
         anchorBalance != 0 || (reconciled && anchorDate.timeIntervalSince1970 != -2_208_988_800)
