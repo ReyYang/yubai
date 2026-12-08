@@ -103,4 +103,101 @@ final class AssistantTransportTests: XCTestCase {
         }
     }
 
+    func testThinkingModeToolCallsAndMultiTurnRoundTripReasoningContent() async throws {
+        var calls = 0
+        let stub = CloudTestStub(rawResponse: true) { request in
+            calls += 1
+            let payload = try CloudTestStub.payload(in: request)
+            let messages = try XCTUnwrap(payload["messages"] as? [[String: Any]])
+            if calls == 1 {
+                return #"{"choices":[{"message":{"role":"assistant","content":null,"reasoning_content":"先查一下 微信转账-张三 62220212345678 的资金","tool_calls":[{"id":"call-1","type":"function","function":{"name":"get_funds","arguments":"{}"}}]}}]}"#
+            } else if calls == 2 {
+                let assistant = try XCTUnwrap(messages.first { ($0["role"] as? String) == "assistant" })
+                let reasoning = try XCTUnwrap(assistant["reasoning_content"] as? String)
+                XCTAssertFalse(reasoning.isEmpty)
+                XCTAssertFalse(reasoning.contains("张三"), "reasoning_content must still be redacted")
+                XCTAssertFalse(reasoning.contains("62220212345678"), "reasoning_content must still redact card numbers")
+                return #"{"choices":[{"message":{"role":"assistant","content":"一切正常。","reasoning_content":"资金已查完，直接答复"}}]}"#
+            } else {
+                let assistants = messages.filter { ($0["role"] as? String) == "assistant" }
+                XCTAssertEqual(assistants.count, 1)
+                XCTAssertEqual(assistants[0]["reasoning_content"] as? String, "资金已查完，直接答复")
+                return #"{"choices":[{"message":{"role":"assistant","content":"好的，随时问我。","reasoning_content":"简短回应"}}]}"#
+            }
+        }
+        defer { stub.close() }
+        let ledger = AssistantFixtures.context().ledger
+        let session = AskYubaiSession()
+        let first = try await session.ask("我这个月还有多少要付的？", ledger: ledger, transport: stub.backend)
+        XCTAssertEqual(first.text, "一切正常。")
+        XCTAssertEqual(first.reasoningContent, "资金已查完，直接答复")
+        let second = try await session.ask("hi", ledger: ledger, transport: stub.backend)
+        XCTAssertEqual(second.text, "好的，随时问我。")
+        XCTAssertEqual(calls, 3)
+    }
+
+    func testReasoning400ErrorIsNotMisclassifiedAsModelUnavailable() async throws {
+        let stub = CloudTestStub(rawResponse: true, statusCode: 400) { _ in
+            #"{"error":{"message":"The reasoning_content in the thinking mode must be passed back to the API for this model."}}"#
+        }
+        defer { stub.close() }
+        do {
+            _ = try await stub.send(ChatRequest(messages: [ChatMessage(role: .user, content: "你好")]))
+            XCTFail("HTTP 400 must throw")
+        } catch {
+            XCTAssertNil(error as? DeepSeekError, "Ordinary 400 mentioning 'model' must not latch modelUnavailable")
+        }
+    }
+
+    func testNonOrganizingRetiredModelAutoRecoversFromCatalog() async throws {
+        var posts = 0
+        let catalog = #"{"data":[{"id":"deepseek-flash"},{"id":"deepseek-v4-pro"}]}"#
+        let stub = CloudTestStub(rawResponse: true, model: "deepseek-chat", responseStatus: { posts == 1 ? 400 : 200 },
+                                 catalogReply: { _ in catalog }) { request in
+            posts += 1
+            let payload = try CloudTestStub.payload(in: request)
+            if posts == 1 {
+                XCTAssertEqual(payload["model"] as? String, "deepseek-chat")
+                return #"{"error":{"message":"Model Not Exist","type":"invalid_request_error"}}"#
+            }
+            XCTAssertEqual(payload["model"] as? String, "deepseek-flash")
+            return #"{"choices":[{"message":{"role":"assistant","content":"已自动切到可用模型。"}}]}"#
+        }
+        defer { stub.close() }
+        let reply = try await stub.send(ChatRequest(messages: [ChatMessage(role: .user, content: "hi")], purpose: "问余白"))
+        XCTAssertEqual(reply.content, "已自动切到可用模型。")
+        XCTAssertEqual(posts, 2)
+    }
+
+    func testHTTP402ThrowsInsufficientBalanceAndVerifyKeyClassifiesResponses() async throws {
+        let chat402 = CloudTestStub(rawResponse: true, statusCode: 402) { _ in #"{"error":{"message":"Insufficient Balance"}}"# }
+        defer { chat402.close() }
+        do {
+            _ = try await chat402.send(ChatRequest(messages: [ChatMessage(role: .user, content: "hi")], purpose: "问余白"))
+            XCTFail("HTTP 402 must throw")
+        } catch {
+            XCTAssertEqual(error as? DeepSeekError, .insufficientBalance)
+        }
+
+        let okStub = CloudTestStub(rawResponse: true, statusCode: 200) { request in
+            XCTAssertEqual(request.url?.path, "/models")
+            return #"{"data":[{"id":"deepseek-flash"},{"id":"deepseek-v4-pro"}]}"#
+        }
+        defer { okStub.close() }
+        let ok = await okStub.verifyKey()
+        XCTAssertEqual(ok, .connected(models: ["deepseek-flash", "deepseek-v4-pro"]))
+
+        for (status, expected) in [(401, DeepSeekKeyCheckResult.unauthorized), (403, .unauthorized), (402, .insufficientBalance), (503, .serverError(503))] {
+            let stub = CloudTestStub(rawResponse: true, statusCode: status) { _ in "test-key" }
+            defer { stub.close() }
+            let result = await stub.verifyKey()
+            XCTAssertEqual(result, expected)
+        }
+
+        let offline = CloudTestStub { _ in throw URLError(.notConnectedToInternet) }
+        defer { offline.close() }
+        let offlineResult = await offline.verifyKey()
+        XCTAssertEqual(offlineResult, .network)
+    }
+
 }

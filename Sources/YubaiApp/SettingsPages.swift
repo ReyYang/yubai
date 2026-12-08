@@ -431,6 +431,10 @@ struct AISettingsView: View {
 
     private func setCloud(_ on: Bool) {
         if on && !available { store.navigation.settingsSheet = .apiKey(enabling: true); return }
+        if on {
+            IntelligenceRuntime.cloud.clearUnavailable()
+            store.ask.clearFailure()
+        }
         store.update("云端 AI", entryMotion: false, showToast: false) { $0.preferences.cloudAIEnabled = on }
     }
 }

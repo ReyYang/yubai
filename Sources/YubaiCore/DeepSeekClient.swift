@@ -223,6 +223,8 @@ public enum DeepSeekError: Error, LocalizedError, Equatable, Sendable {
     case invalidResponse
     /// 401 / 403: the key is wrong or has no access. Retrying cannot help; the key settings can.
     case unauthorized
+    /// 402: the DeepSeek account balance is insufficient.
+    case insufficientBalance
     public var errorDescription: String? {
         switch self {
         case .modelUnavailable(let model): return "模型「\(model)」现在用不了。请到智能与隐私换一个模型名字再试。"
@@ -230,15 +232,32 @@ public enum DeepSeekError: Error, LocalizedError, Equatable, Sendable {
         case .http(let status): return "DeepSeek 返回错误（HTTP \(status)）。"
         case .invalidResponse: return "云端响应无法解析。"
         case .unauthorized: return "云端密钥无效或无权访问，请检查密钥设置。"
+        case .insufficientBalance: return "DeepSeek 账号余额不足，请充值后再试。"
         }
     }
     static func modelError(status: Int, body: Data, model: String) -> DeepSeekError? {
         let text = String(decoding: body, as: UTF8.self).lowercased()
-        if text.contains("model_not_found") || ([400, 404, 503].contains(status) && (text.contains("model") || text.contains("模型"))) {
-            return .modelUnavailable(model)
-        }
+        if text.contains("model_not_found") { return .modelUnavailable(model) }
+        guard [400, 404, 503].contains(status), text.contains("model") || text.contains("模型") else { return nil }
+        if status == 404 { return .modelUnavailable(model) }
+        let phrases = [
+            "model not exist", "model does not exist", "does not exist",
+            "invalid model", "unknown model", "unsupported model",
+            "model unavailable", "model is unavailable", "model deprecated", "model retired",
+            "模型不存在", "无效的模型", "不支持的模型", "模型不可用", "模型已下线"
+        ]
+        if phrases.contains(where: text.contains) { return .modelUnavailable(model) }
         return nil
     }
+}
+
+public enum DeepSeekKeyCheckResult: Equatable, Sendable {
+    case connected(models: [String])
+    case unauthorized
+    case insufficientBalance
+    case network
+    case serverError(Int)
+    case invalidResponse
 }
 
 /// Minimal OpenAI-compatible chat client for DeepSeek. Does not print credentials.
@@ -324,6 +343,37 @@ public struct DeepSeekClient: ChatTransport {
         return models
     }
 
+    /// Zero-token authenticated connectivity & key check against `/models`. Never exposes response bodies.
+    public func verifyKey(session: URLSession = CloudNetworking.session, timeout: TimeInterval = 15) async -> DeepSeekKeyCheckResult {
+        struct Response: Decodable {
+            struct Model: Decodable { var id: String }
+            var data: [Model]
+        }
+        let root = Self.chatCompletionsURL(baseURL: configuration.baseURL).deletingLastPathComponent().deletingLastPathComponent()
+        var request = URLRequest(url: root.appendingPathComponent("models"), timeoutInterval: timeout)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let data: Data; let response: URLResponse
+        do { (data, response) = try await Self.attemptData(for: request, session: session) }
+        catch { return .network }
+        guard let http = response as? HTTPURLResponse else { return .invalidResponse }
+        if http.statusCode == 401 || http.statusCode == 403 { return .unauthorized }
+        if http.statusCode == 402 { return .insufficientBalance }
+        guard (200..<300).contains(http.statusCode) else { return .serverError(http.statusCode) }
+        guard let result = try? JSONDecoder().decode(Response.self, from: data) else { return .invalidResponse }
+        var seen: Set<String> = []
+        let models = result.data.compactMap { model -> String? in
+            let id = model.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty, id.count <= 200, !id.contains(where: { $0.isNewline }), seen.insert(id).inserted else { return nil }
+            return id
+        }
+        guard !models.isEmpty else { return .invalidResponse }
+        await modelCatalog.store(models, for: configuration)
+        return .connected(models: models)
+    }
+
     public func send(_ input: ChatRequest, session: URLSession) async throws -> ChatMessage {
         struct Payload: Encodable {
             var model: String; var messages: [ChatMessage]; var tools: [ChatToolDefinition]?
@@ -333,6 +383,7 @@ public struct DeepSeekClient: ChatTransport {
         var messages = input.messages
         for i in messages.indices {
             if let content = messages[i].content { messages[i].content = redactor.content(content) }
+            if let reasoning = messages[i].reasoningContent { messages[i].reasoningContent = redactor.content(reasoning) }
             if var calls = messages[i].toolCalls {
                 for j in calls.indices { calls[j].function.arguments = redactor.content(calls[j].function.arguments) }
                 messages[i].toolCalls = calls
@@ -380,10 +431,15 @@ public struct DeepSeekClient: ChatTransport {
         do {
             var number = 0, retry = 0
             var fallbackTried = false
+            var recoveredModel: String?
             while true {
                 try Task.checkCancellation()
                 number += 1
-                model = fallbackTried ? selectedModel : await routing.current(preferred: preferred)
+                if let override = recoveredModel {
+                    model = override
+                } else {
+                    model = fallbackTried ? selectedModel : await routing.current(preferred: preferred)
+                }
                 payload.model = model
                 let attemptBody = try encoder.encode(payload)
                 request.httpBody = attemptBody
@@ -428,6 +484,9 @@ public struct DeepSeekClient: ChatTransport {
                         if http.statusCode == 401 || http.statusCode == 403 {
                             throw DeepSeekError.unauthorized
                         }
+                        if http.statusCode == 402 {
+                            throw DeepSeekError.insufficientBalance
+                        }
                         throw YubaiError.invalid("云端服务返回错误（HTTP \(http.statusCode)）。本机计算结果已保留。")
                     }
                     struct Response: Decodable {
@@ -459,7 +518,7 @@ public struct DeepSeekClient: ChatTransport {
                     sendLog.attempt(id: logID, number: number, response: loggedResponse, model: model,
                         body: model == initial.model ? nil : attemptBody, apiKey: configuration.apiKey)
                     if fallbackTried { await routing.recovered(using: selectedModel) }
-                    return ChatMessage(role: .assistant, content: message.content, toolCalls: message.tool_calls)
+                    return ChatMessage(role: .assistant, content: message.content, toolCalls: message.tool_calls, reasoningContent: message.reasoning_content)
                 } catch {
                     await ImportRequestScope.current?.controller.failed()
                     loggedResponse.durationMilliseconds = Int((DispatchTime.now().uptimeNanoseconds - attemptStarted) / 1_000_000)
@@ -470,6 +529,19 @@ public struct DeepSeekClient: ChatTransport {
                     sendLog.attempt(id: logID, number: number, response: loggedResponse, retryDelay: delay, model: model,
                         body: model == initial.model ? nil : attemptBody, apiKey: configuration.apiKey)
                     if fallback { fallbackTried = true; continue }
+                    if !organizing, recoveredModel == nil, !Task.isCancelled, case .modelUnavailable = error as? DeepSeekError {
+                        if let catalog = try? await modelCatalog.models(for: configuration, fetch: {
+                            try await self.listModels(session: session, timeout: min(5, configuration.timeout))
+                        }), !catalog.isEmpty {
+                            let canonical = DeepSeekConfiguration.canonicalModel(model, availableModels: catalog)
+                            let candidate = catalog.contains(canonical) ? canonical
+                                : (catalog.first(where: { $0.localizedCaseInsensitiveContains("flash") }) ?? catalog.first)
+                            if let candidate, candidate != model {
+                                recoveredModel = candidate
+                                continue
+                            }
+                        }
+                    }
                     guard let delay else { throw error }
                     retry += 1
                     try await retrySleep(delay)

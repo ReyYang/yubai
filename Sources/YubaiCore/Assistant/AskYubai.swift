@@ -204,7 +204,11 @@ public actor AskYubaiSession {
         }
         let reply = try await AskYubai.answer(text, history: history, transport: transport, context: context, characterBudget: characterBudget, tone: tone)
         try Task.checkCancellation()
-        history += [ChatMessage(role: .user, content: context.redactor.text(text)), ChatMessage(role: .assistant, content: reply.purchaseQuestions?.map { "\($0.text)（\($0.options.joined(separator: "／")))）" }.joined(separator: "\n") ?? reply.text)]
+        let assistantReasoning = reply.reasoningContent ?? (history.contains { $0.reasoningContent != nil } ? "" : nil)
+        history += [
+            ChatMessage(role: .user, content: context.redactor.text(text)),
+            ChatMessage(role: .assistant, content: reply.purchaseQuestions?.map { "\($0.text)（\($0.options.joined(separator: "／")))）" }.joined(separator: "\n") ?? reply.text, reasoningContent: assistantReasoning)
+        ]
         return reply
     }
 }

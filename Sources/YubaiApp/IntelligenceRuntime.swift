@@ -205,9 +205,11 @@ import UIKit
         statusTask = Task { [weak self] in
             let value = await APIKeyStore.shared.status()
             guard let self, self.configurationRevision == revision else { return }
+            let keyChanged = self.configuration?.apiKey != value.configuration?.apiKey
             self.configuration = value.configuration
             self.hasKeychainKey = value.hasKeychainKey
             self.configured = value.configuration != nil
+            if keyChanged { self.clear() }
         }
         #if DEBUG && targetEnvironment(simulator)
         if UITestSupport.script != nil { return }
@@ -215,6 +217,7 @@ import UIKit
         if unavailableModel != model { clear() }
     }
     func waitForRefresh() async { await statusTask?.value }
+    func clearUnavailable() { clear() }
     func saveModel(_ name: String) throws {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, clean.count <= 200, !clean.contains(where: { $0.isNewline }) else { throw YubaiError.invalid("请输入有效的模型名字。") }

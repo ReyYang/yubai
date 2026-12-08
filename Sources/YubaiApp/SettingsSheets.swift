@@ -663,9 +663,11 @@ struct APIKeySheet: View {
             if store.settingsFixture == nil {
                 do { try await Task.detached(priority: .userInitiated) { try APIKeyStore.shared.delete() }.value }
                 catch { store.navigation.error = error.localizedDescription; return }
+                IntelligenceRuntime.cloud.clearUnavailable()
                 IntelligenceRuntime.cloud.refresh(); await IntelligenceRuntime.cloud.waitForRefresh()
             }
             key = ""
+            store.ask.clearFailure()
             store.update("云端 AI", entryMotion: false, showToast: false) { $0.preferences.cloudAIEnabled = false }
             closeRequested = true
         }
@@ -693,9 +695,11 @@ struct APIKeySheet: View {
             if store.settingsFixture == nil {
                 do { try await Task.detached(priority: .userInitiated) { try APIKeyStore.shared.save(value) }.value }
                 catch { store.navigation.error = error.localizedDescription; return }
+                IntelligenceRuntime.cloud.clearUnavailable()
                 IntelligenceRuntime.cloud.refresh(); await IntelligenceRuntime.cloud.waitForRefresh()
             }
             key = ""
+            store.ask.clearFailure()
             if enabling { store.update("云端 AI", entryMotion: false, showToast: false) { $0.preferences.cloudAIEnabled = true } }
             close()
         }

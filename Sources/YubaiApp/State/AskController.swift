@@ -34,6 +34,8 @@ import YubaiDesignSystem
 
     func cancel() { task?.cancel(); task = nil; busy = false }
 
+    func clearFailure() { failed = false }
+
     /// Fixture boards only.
     func seed(_ messages: [AskMessage], failed: Bool = false, busy: Bool = false, label: String = "") {
         self.messages = messages; self.failed = failed; self.busy = busy; runningLabel = label
