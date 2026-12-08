@@ -92,14 +92,20 @@ final class AskYubaiTests: XCTestCase {
         ledger.accounts = [account]
         ledger.fixedSavings = 6_000
         ledger.savingRule = .fixed(10_000)
-        try Reserve.transfer(.putBack, amount: 3_000, allocation: .cyclePlan, in: &ledger, now: now)
+        ledger.entries = [
+            Entry(date: now, amount: 15_000, nature: .income, accountID: account.id, title: "兼职"),
+            Entry(date: now, amount: 4_000, nature: .expense, accountID: account.id, title: "午餐"),
+        ]
+        try Reserve.transfer(.putBack, amount: 3_000, in: &ledger, now: now)
         let context = ToolContext(ledger: ledger, now: now)
         let funds = try ReadOnlyTool.getFunds.run(.object([:]), context)
         let judgment = try JudgePurchaseTool().judge(.object(["title": .string("咖啡"), "amount": .string("20")]), context)
         let affordability = try XCTUnwrap(judgment.facts["affordability"])
+        let expectedSaved = OverviewAnalytics.review(in: ledger, selection: .current, now: now).saved
+        XCTAssertEqual(expectedSaved, 11_000)
         for facts in [funds, affordability] {
-            XCTAssertEqual(facts["cycle_saved"], .money(3_000))
-            XCTAssertEqual(facts["remaining_saving"], .money(7_000))
+            XCTAssertEqual(facts["cycle_saved"], .money(11_000))
+            XCTAssertEqual(facts["remaining_saving"], .money(10_000))
             XCTAssertEqual(facts["fixed_savings"], .money(9_000))
         }
     }

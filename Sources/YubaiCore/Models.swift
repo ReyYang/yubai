@@ -1300,11 +1300,17 @@ public struct Ledger: Codable, Equatable, Sendable {
               skippedSavingCycleStart.map(dateValid) ?? true,
               savingHistory.count <= 5000,
               Set(savingHistory.map(\.cycleStart)).count == savingHistory.count,
-              savingHistory.allSatisfy({ dateValid($0.cycleStart) && dateValid($0.cycleEnd) && $0.cycleStart <= $0.cycleEnd &&
-                  (0...Money.limit).contains($0.income) && (0...Money.limit).contains($0.target) && (0...$0.target).contains($0.saved) &&
-                  (0...$0.saved).contains($0.depositsApplied ?? 0) &&
-                  (0...$0.target).contains($0.shortfall ?? 0) &&
-                  (0...Money.limit).contains($0.leftover) && ($0.unspent.map { (0...Money.limit).contains($0) } ?? true) })
+              savingHistory.allSatisfy({ cycle in
+                  dateValid(cycle.cycleStart) && dateValid(cycle.cycleEnd) && cycle.cycleStart <= cycle.cycleEnd &&
+                  (0...Money.limit).contains(cycle.income) && (0...Money.limit).contains(cycle.target) && (0...cycle.target).contains(cycle.saved) &&
+                  (0...cycle.saved).contains(cycle.depositsApplied ?? 0) &&
+                  (0...Money.limit).contains(cycle.shortfall ?? 0) &&
+                  (0...Money.limit).contains(cycle.reserveTruncated ?? 0) &&
+                  (0...Money.limit).contains(cycle.leftover) && (cycle.unspent.map { (0...Money.limit).contains($0) } ?? true) &&
+                  (cycle.leftoverTransferID.map { id in
+                      cycle.leftover > 0 && savingsTransfers.contains { $0.id == id && $0.direction == .putBack && $0.amount == cycle.leftover }
+                  } ?? true)
+              })
         else { throw YubaiError.invalid("攒钱的金额或周期无效。") }
         guard paydayConfirmSince.map(dateValid) ?? true,
               salarySetupDeferral.map({ dateValid($0.deferredAt) && $0.postedIncomeIDs.count <= 1_000_000 }) ?? true,

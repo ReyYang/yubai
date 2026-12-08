@@ -47,6 +47,8 @@ public struct SpendableBreakdown: Equatable, Sendable {
     /// Bills counted in income, including receipts assigned to this cycle after posting.
     public internal(set) var incomeEntryIDs: Set<UUID> = []
     public var plannedSaving: Int64
+    /// Portion of `plannedSaving` coming from prior-cycle shortfall/withdrawal make-ups (含补上期).
+    public var paybackSaving: Int64 = 0
     /// Deposits credited toward this cycle's saving plan so far.
     public internal(set) var depositsApplied: Int64 = 0
     public var remainingSaving: Int64 { max(0, plannedSaving - depositsApplied) }
@@ -140,6 +142,8 @@ extension Finance {
             spent += amount
             spentEntryIDs.insert(entry.id)
         }
+        let paybacks = Reserve.paybackAmounts(ledger, cycleStart: cycle.start, now: now)
+        let paybackTotal = paybacks.reduce(Int64(0)) { $0 + $1.amount }
         let planned = plannedSaving(in: ledger, income: income, cycleStart: cycle.start, now: now)
         let periodEnd = Dates.addDays(1, to: cycle.end)
         let today = Dates.day(now)
@@ -168,12 +172,12 @@ extension Finance {
             rows.append(SpendableRow(kind: .saving, amount: -remaining, originalAmount: remaining,
                 transferIDs: ledger.savingsTransfers.filter { $0.date >= cycle.start && $0.date <= now && ($0.fromSetAside > 0 || $0.countsTowardPlan) }.map(\.id),
                 coverIDs: ledger.cycleCovers.filter { $0.source == .saveLess && $0.cycleStart == cycle.start && $0.date <= now }.map(\.id),
-                paybackIDs: Reserve.paybackAmounts(ledger, cycleStart: cycle.start, now: now).map(\.id),
+                paybackIDs: paybacks.map(\.id),
                 setting: ledger.savingRule))
         }
         if bills != 0 { rows.append(SpendableRow(kind: .bills, amount: -bills, originalAmount: bills, occurrences: commitments)) }
         return SpendableBreakdown(cycleStart: cycle.start, cycleEnd: cycle.end, asOf: now, rows: rows, state: state, rawR: raw,
-            income: income, incomeEntryIDs: incomeEntryIDs, plannedSaving: planned, depositsApplied: depositsApplied,
+            income: income, incomeEntryIDs: incomeEntryIDs, plannedSaving: planned, paybackSaving: min(planned, paybackTotal), depositsApplied: depositsApplied,
             billsRest: bills, spent: spent, spentEntryIDs: spentEntryIDs,
             headlineAmount: !known ? max(0, spent) : deficit > 0 ? deficit : max(0, raw),
             waterBar: known ? .init(fill: fill, tick: tick, fast: fast) : nil)

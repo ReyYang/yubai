@@ -20,7 +20,8 @@ public struct SavingsTransfer: Codable, Equatable, Identifiable, Sendable {
     /// Optional for backward compatibility; nil means `.extra` (does not offset the cycle plan).
     public var allocation: PutBackAllocation?
     public var effectiveAllocation: PutBackAllocation { allocation ?? .extra }
-    public var countsTowardPlan: Bool { direction == .putBack && effectiveAllocation == .cyclePlan }
+    /// YHU-8:「存着」与「本月先攒」周期内彻底独立，手动「存进去」不再抵扣本月先攒。
+    public var countsTowardPlan: Bool { false }
     public var delta: Int64 { direction == .putBack ? amount : -(amount - fromSetAside) }
 
     public init(id: UUID, date: Date, cycleStart: Date, direction: Direction, amount: Int64, fromSetAside: Int64, allocation: PutBackAllocation? = nil) {
@@ -79,10 +80,9 @@ extension Reserve {
         public var remainingSavingAfter: Int64 = 0
     }
 
-    /// True when「存进去」needs the user to pick between「计入本月计划」and「额外存入」.
-    /// When false (`remainingSaving == 0`),「存进去」defaults directly to `.extra`.
+    /// YHU-8:「存进去」只从还能花额外存入「存着」，不再抵扣「本月先攒」，无需二选一。
     public static func needsPutBackAllocationChoice(_ ledger: Ledger, now: Date) -> Bool {
-        Finance.spendableBreakdown(ledger, now: now).remainingSaving > 0
+        false
     }
 
     public static func transferPreview(_ ledger: Ledger, direction: SavingsTransfer.Direction, amount: Int64,
@@ -112,16 +112,10 @@ extension Reserve {
             guard amount <= funds.fixedSavingsTotal else { return nil }
             storedAllocation = nil
         case .putBack:
-            let remaining = funds.spendable.remainingSaving
-            let effective: SavingsTransfer.PutBackAllocation = remaining > 0 ? allocation : .extra
-            let maxAmount: Int64 = effective == .cyclePlan
-                ? max(0, funds.spendable.rawR + remaining)
-                : funds.available
-            guard amount <= maxAmount else { return nil }
-            let applied = effective == .cyclePlan ? min(amount, remaining) : 0
+            guard amount <= funds.available else { return nil }
             guard funds.fixedSavingsTotal <= Money.limit - amount,
-                  funds.fixedSavingsTotal + max(0, funds.savingTarget - applied) <= Money.limit - amount else { return nil }
-            storedAllocation = effective == .cyclePlan ? .cyclePlan : nil
+                  funds.fixedSavingsTotal + funds.savingTarget <= Money.limit - amount else { return nil }
+            storedAllocation = nil
         }
         return SavingsTransfer(id: UUID(), date: now, cycleStart: funds.cycleStart, direction: direction,
                                amount: amount, fromSetAside: 0, allocation: storedAllocation)
@@ -148,6 +142,11 @@ extension Reserve {
         var next = ledger
         next.savingsTransfers.removeAll { $0.id == id }
         next.savingsTopupDecisions.removeAll { $0.transferID == id }
+        for index in next.savingHistory.indices where next.savingHistory[index].leftoverTransferID == id {
+            next.savingHistory[index].leftover = 0
+            next.savingHistory[index].leftoverTransferID = nil
+            next.savingHistory[index].leftoverChoice = .keep
+        }
         next.updatedAt = max(next.updatedAt, now)
         try next.validate(); ledger = next
     }

@@ -77,15 +77,16 @@ final class DepositRoutingTests: XCTestCase {
         buy.otherAccountID = invest.id
         var windfall = Entry(date: Dates.parse("2026-11-06")!, amount: 20_000, nature: .income, accountID: bank.id, title: "奖金", category: "工资")
         windfall.intoFixedSavings = true
-        // Legacy cash-to-cash savings transfer and cycle-plan putBack DO count toward the monthly plan.
+        // YHU-8: open-cycle put-backs and legacy transfers no longer offset the monthly plan,
+        // so depositedThisCycle only reflects the draft itself when dated inside this cycle.
         var legacyTransfer = Entry(date: Dates.parse("2026-11-07")!, amount: 20_000, nature: .transfer, accountID: bank.id, title: "存入", category: "内部移动")
         legacyTransfer.otherAccountID = bank2.id
         legacyTransfer.intoFixedSavings = true
         let lastMonth = Entry(date: Dates.parse("2026-10-20")!, amount: 99_900, nature: .investBuy, accountID: bank.id, title: "旧", category: "内部移动")
         ledger.entries = [buy, windfall, legacyTransfer, lastMonth]
-        try Reserve.transfer(.putBack, amount: 30_000, allocation: .cyclePlan, in: &ledger, now: Dates.parse("2026-11-08")!)
-        try Reserve.transfer(.putBack, amount: 15_000, allocation: .extra, in: &ledger, now: Dates.parse("2026-11-09")!)
-        XCTAssertEqual(EntrySaveMapper.depositedThisCycle(in: ledger, now: now, adding: 10_000, on: now), 60_000)
-        XCTAssertEqual(EntrySaveMapper.depositedThisCycle(in: ledger, now: now, adding: 10_000, on: Dates.parse("2026-10-30")!), 50_000)
+        try Reserve.transfer(.putBack, amount: 30_000, in: &ledger, now: Dates.parse("2026-11-08")!)
+        try Reserve.transfer(.putBack, amount: 15_000, in: &ledger, now: Dates.parse("2026-11-09")!)
+        XCTAssertEqual(EntrySaveMapper.depositedThisCycle(in: ledger, now: now, adding: 10_000, on: now), 10_000)
+        XCTAssertEqual(EntrySaveMapper.depositedThisCycle(in: ledger, now: now, adding: 10_000, on: Dates.parse("2026-10-30")!), 0)
     }
 }

@@ -36,7 +36,7 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(spendable.savingCovered, 500_000)
         XCTAssertEqual(spendable.remainingSaving, 500_000)
         let result = OverviewAnalytics.review(in: ledger, selection: .current, now: now)
-        XCTAssertEqual(result.saved, 0)
+        XCTAssertEqual(result.saved, 50_000, "算法甲: 有效进账 50,000 − 花费 0")
         XCTAssertNil(result.previousSaved)
         XCTAssertNil(result.savedDelta)
     }
@@ -70,7 +70,7 @@ final class OverviewAnalyticsTests: XCTestCase {
         ledger.entries = [income, deposit, reserve, deleted, original, refund, reserveRefund, reservePurchaseRefund, purchase,
                           expense(12_000, "购物", account: account, at: "2026-10-23 11:59:00"),
                           expense(9_000, "购物", account: account, at: "2026-10-23 12:01:00")]
-        try Reserve.transfer(.putBack, amount: 5_000, allocation: .cyclePlan, in: &ledger, now: date("2026-11-03"))
+        try Reserve.transfer(.putBack, amount: 5_000, in: &ledger, now: date("2026-11-03"))
         var previous = CycleSaving(cycleStart: date("2026-10-01"), cycleEnd: date("2026-10-31 08:00:00"),
                                    income: 80_000, target: 18_000, saved: 15_000)
         previous.depositsApplied = 4_000
@@ -81,19 +81,31 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(spendable.spentEntryIDs, [original.id, refund.id])
         XCTAssertEqual(result.spent, 20_000)
         XCTAssertEqual(result.previousSpent, 12_000)
-        XCTAssertEqual(result.saved, 5_000)
-        XCTAssertEqual(result.previousSaved, 15_000)
-        XCTAssertEqual(result.savedDelta, -10_000)
-        XCTAssertEqual(OverviewAnalytics.review(in: ledger, selection: .previous, now: now).saved, 15_000)
+        // 算法甲: 本期进账 (200,000 + 3,000 直入存着收入) − 本期花费 20,000 = 183,000；手动存进去与投资申购不影响攒下。
+        XCTAssertEqual(result.saved, 183_000)
+        // 上期同期进账 0 − 花费 12,000 = −12,000；差额 183,000 − (−12,000) = 195,000。
+        XCTAssertEqual(result.previousSaved, -12_000)
+        XCTAssertEqual(result.savedDelta, 195_000)
+        // 上期整期 (2026-10-01 .. 2026-10-31，不与 11-01 重叠): 进账 0 − 花费 21,000 = −21,000。
+        XCTAssertEqual(OverviewAnalytics.review(in: ledger, selection: .previous, now: now).saved, -21_000)
     }
 
     func testSavingsComparisonIncludesARecordedZeroOnTheFirstDay() {
-        var (ledger, _) = sample()
+        var (ledger, account) = sample()
         ledger.savingHistory = [CycleSaving(cycleStart: date("2026-10-01"), cycleEnd: date("2026-10-31"),
                                            income: 80_000, target: 10_000, saved: 0)]
-        let result = OverviewAnalytics.review(in: ledger, selection: .current, now: date("2026-11-01"))
-        XCTAssertEqual(result.previousSaved, 0)
-        XCTAssertEqual(result.savedDelta, 0)
+        // Comparison window has no entries → nil comparison
+        let emptyPrev = OverviewAnalytics.review(in: ledger, selection: .current, now: date("2026-11-01 12:00:00"))
+        XCTAssertNil(emptyPrev.previousSaved)
+        XCTAssertNil(emptyPrev.savedDelta)
+        // Comparison window has matching income & expense netting to 0 → previousSaved is 0, not nil
+        ledger.entries = [
+            Entry(date: date("2026-10-01 09:00:00"), amount: 10_000, nature: .income, accountID: account.id, title: "兼职"),
+            expense(10_000, "购物", account: account, at: "2026-10-01 10:00:00"),
+        ]
+        let balanced = OverviewAnalytics.review(in: ledger, selection: .current, now: date("2026-11-01 12:00:00"))
+        XCTAssertEqual(balanced.previousSaved, 0)
+        XCTAssertEqual(balanced.savedDelta, 0)
     }
 
     private func history(_ amounts: [String: Int64], account: Account, months: [String] = ["2026-08", "2026-09", "2026-10"]) -> [Entry] {
@@ -339,52 +351,72 @@ final class OverviewAnalyticsTests: XCTestCase {
         XCTAssertEqual(assets.investments.first?.updatedAt, now)
     }
 
-    func testReviewSavingsUsesOnlyRecordedCyclesForHistoricalRanges() throws {
+    func testReviewSavingsUsesIncomeMinusSpendingAcrossAllRanges() throws {
         var (ledger, bank) = sample()
         ledger.savingRule = .fixed(20_000)
-        ledger.entries = ["2026-09-12", "2026-10-12", "2026-11-12"].map {
-            Entry(date: date($0), amount: 100_000, nature: .income, accountID: bank.id, title: "工资", category: "工资奖金")
-        }
-        let withoutHistory = OverviewAnalytics.review(in: ledger, selection: .previous, now: now)
-        XCTAssertEqual(withoutHistory.saved, 0)
-        XCTAssertNil(withoutHistory.savedDelta)
+        ledger.entries = [
+            Entry(date: date("2026-09-12"), amount: 100_000, nature: .income, accountID: bank.id, title: "工资", category: "工资奖金"),
+            Entry(date: date("2026-10-12"), amount: 100_000, nature: .income, accountID: bank.id, title: "工资", category: "工资奖金"),
+            Entry(date: date("2026-11-12"), amount: 100_000, nature: .income, accountID: bank.id, title: "工资", category: "工资奖金"),
+            expense(30_000, "购物", account: bank, at: "2026-10-15"),
+        ]
+        // 上期 (Oct): 100,000 − 30,000 = 70,000; 上上期 (Sep): 100,000 − 0 = 100,000; delta = -30,000
+        let prev = OverviewAnalytics.review(in: ledger, selection: .previous, now: now)
+        XCTAssertEqual(prev.saved, 70_000)
+        XCTAssertEqual(prev.previousSaved, 100_000)
+        XCTAssertEqual(prev.savedDelta, -30_000)
 
+        // Manual putBack and closed CycleSaving do not change 算法甲 (income − spent)
         ledger.savingHistory = [
             CycleSaving(cycleStart: date("2026-09-01"), cycleEnd: date("2026-09-30"),
                         income: 100_000, target: 12_000, saved: 12_000),
         ]
-        try Reserve.transfer(.putBack, amount: 7_000, allocation: .cyclePlan, in: &ledger, now: date("2026-11-12"))
+        try Reserve.transfer(.putBack, amount: 7_000, in: &ledger, now: date("2026-11-12"))
         let selection = OverviewPeriodSelection.custom(start: date("2026-09-15"), end: date("2026-11-15"))
+        // Custom [Sep 15 .. Nov 15]: Oct 12 income 100,000 + Nov 12 income 100,000 − Oct 15 expense 30,000 = 170,000.
+        // Comparison [Jul 15 .. Sep 14]: Sep 12 income 100,000 → delta = +70,000.
         let partial = OverviewAnalytics.review(in: ledger, selection: selection, now: now)
-        XCTAssertEqual(partial.saved, 19_000, "Each overlapping cycle contributes its actual savings once")
-        XCTAssertNil(partial.savedDelta)
-        ledger.savingHistory.append(CycleSaving(cycleStart: date("2026-08-01"), cycleEnd: date("2026-08-31"),
-                                                income: 80_000, target: 10_000, saved: 5_000))
-        XCTAssertEqual(OverviewAnalytics.review(in: ledger, selection: selection, now: now).savedDelta, 14_000)
-        let activeOnly = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-11-15"), end: date("2026-11-17")), now: now)
-        XCTAssertEqual(activeOnly.saved, 7_000)
-        XCTAssertNil(activeOnly.savedDelta)
+        XCTAssertEqual(partial.saved, 170_000)
+        XCTAssertEqual(partial.previousSaved, 100_000)
+        XCTAssertEqual(partial.savedDelta, 70_000)
+        // Custom [Nov 15 .. Nov 17] has comparison [Nov 12 .. Nov 14] which contains the Nov 12 income (100,000).
+        let afterIncome = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-11-15"), end: date("2026-11-17")), now: now)
+        XCTAssertEqual(afterIncome.saved, 0)
+        XCTAssertEqual(afterIncome.previousSaved, 100_000)
+        XCTAssertEqual(afterIncome.savedDelta, -100_000)
+        // Custom [Nov 16 .. Nov 17] has comparison [Nov 14 .. Nov 15] with no entries in either window → nil.
+        let emptyWindow = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-11-16"), end: date("2026-11-17")), now: now)
+        XCTAssertEqual(emptyWindow.saved, 0)
+        XCTAssertNil(emptyWindow.previousSaved)
+        XCTAssertNil(emptyWindow.savedDelta)
     }
 
-    func testCustomSavingsIncludesOverlappingCycleClosedBeforeAnchorChange() throws {
-        var (ledger, _) = sample()
+    func testCustomSavingsTracksIncomeMinusSpendingAcrossAnchorChange() throws {
+        var (ledger, bank) = sample()
         ledger.cycleAnchor = .payday
         ledger.preferences.cycleStartDay = 10
         ledger.savingRule = .fixed(20_000)
-        try Reserve.transfer(.putBack, amount: 7_000, allocation: .cyclePlan, in: &ledger, now: date("2026-11-05"))
+        ledger.entries = [
+            Entry(date: date("2026-10-15"), amount: 120_000, nature: .income, accountID: bank.id, title: "10月工资"),
+            expense(40_000, "吃饭", account: bank, at: "2026-10-20"),
+            Entry(date: date("2026-11-15"), amount: 150_000, nature: .income, accountID: bank.id, title: "11月工资"),
+            expense(50_000, "购物", account: bank, at: "2026-11-16"),
+        ]
+        try Reserve.transfer(.putBack, amount: 7_000, in: &ledger, now: date("2026-11-05"))
         Savings.closeCycles(&ledger, now: now)
         XCTAssertEqual(ledger.savingHistory.last?.cycleStart, date("2026-10-10"))
         XCTAssertEqual(ledger.savingHistory.last?.cycleEnd, date("2026-11-09"))
         XCTAssertEqual(ledger.savingHistory.last?.saved, 20_000)
 
         ledger.cycleAnchor = .calendarMonth
-        try Reserve.transfer(.putBack, amount: 3_000, allocation: .cyclePlan, in: &ledger, now: date("2026-11-15"))
+        try Reserve.transfer(.putBack, amount: 3_000, in: &ledger, now: date("2026-11-15"))
         XCTAssertEqual(Finance.cycle(in: ledger, now: now).start, date("2026-11-01"))
         let october = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-10-01"), end: date("2026-10-31")), now: now)
-        XCTAssertEqual(october.saved, 20_000)
+        XCTAssertEqual(october.saved, 80_000)
         let november = OverviewAnalytics.review(in: ledger, selection: .custom(start: date("2026-11-01"), end: date("2026-11-30")), now: now)
-        XCTAssertEqual(november.saved, 23_000)
-        XCTAssertNil(november.previousSaved)
+        XCTAssertEqual(november.saved, 100_000)
+        XCTAssertEqual(november.previousSaved, 80_000)
+        XCTAssertEqual(november.savedDelta, 20_000)
     }
 
     func testPreviousUsesRecordedCycleAfterAnchorChange() {
@@ -398,11 +430,11 @@ final class OverviewAnalyticsTests: XCTestCase {
         let previous = OverviewAnalytics.review(in: ledger, selection: .previous, now: now)
         XCTAssertEqual(previous.window.interval.start, date("2026-09-24 02:00:00"))
         XCTAssertEqual(previous.window.displayedRange.upperBound, date("2026-10-24"))
-        XCTAssertEqual(previous.saved, 17_000)
+        XCTAssertEqual(previous.saved, -5_000)
         XCTAssertEqual(previous.spent, 5_000)
     }
 
-    func testCurrentIncludesNowAndDepositsUseDestinationPosting() {
+    func testCurrentIncludesNowAndExcludesCashTransfersFromSaved() {
         var (ledger, bank) = sample()
         let reserve = Account(name: "存款", at: date("2026-10-01"))
         ledger.accounts.append(reserve)
@@ -414,14 +446,54 @@ final class OverviewAnalyticsTests: XCTestCase {
                           expense(1_000, "购物", account: bank, at: "2026-11-23 12:00:01")]
         let result = OverviewAnalytics.review(in: ledger, selection: .current, now: now)
         XCTAssertEqual(result.spent, 3_000)
-        XCTAssertEqual(result.saved, 0)
+        XCTAssertEqual(result.saved, -3_000)
         ledger.savingRule = .fixed(5_000)
         let withPlan = OverviewAnalytics.review(in: ledger, selection: .current, now: now)
-        XCTAssertEqual(withPlan.saved, 5_000)
+        XCTAssertEqual(withPlan.saved, -3_000)
         XCTAssertNil(withPlan.savedDelta)
         let drill = OverviewAnalytics.categoryDrill(in: ledger, title: "购物", categories: ["购物"], isOther: false, selection: .current, now: now)
         XCTAssertTrue(drill.entries.allSatisfy { $0.date < drill.window.interval.end })
         XCTAssertEqual(drill.totalCount, 1)
+    }
+
+    func testReviewSavedAlgorithmARespectsDeferredIncomeAndIgnoresAdjustmentsAndTransfers() throws {
+        var (ledger, bank) = sample()
+        let invest = Account(name: "基金", kind: .investment, balance: 200_000, at: date("2026-09-30"))
+        ledger.accounts.append(invest)
+        // Early Dec salary received on Nov 29, deferred to Dec 1
+        var earlySalary = Entry(date: date("2026-11-29 09:00:00"), amount: 1_000_000, nature: .income, accountID: bank.id, title: "12月工资")
+        earlySalary.countsFromCycleStart = date("2026-12-01")
+        // Bonus directly into fixed savings counts as real income in Nov
+        let bonus = Entry(date: date("2026-11-10 10:00:00"), amount: 200_000, nature: .income, accountID: bank.id, title: "奖金", intoFixedSavings: true)
+        // Adjustment and investment sell must NOT count as income
+        let adjust = Entry(date: date("2026-11-12 10:00:00"), amount: 500_000, nature: .adjustmentIn, accountID: bank.id, title: "余额调整")
+        var sell = Entry(date: date("2026-11-14 10:00:00"), amount: 100_000, nature: .investSell, accountID: bank.id, title: "赎回")
+        sell.otherAccountID = invest.id
+        ledger.entries = [
+            earlySalary, bonus, adjust, sell,
+            expense(250_000, "购物", account: bank, at: "2026-11-15 12:00:00"),
+            expense(100_000, "吃饭", account: bank, at: "2026-12-03 12:00:00"),
+        ]
+        try Reserve.transfer(.putBack, amount: 50_000, in: &ledger, now: date("2026-11-16 12:00:00"))
+        try Reserve.transfer(.take, amount: 20_000, in: &ledger, now: date("2026-11-18 12:00:00"))
+
+        // On Nov 30: earlySalary is deferred to Dec 1 → Nov saved = 200,000 − 250,000 = −50,000
+        let novEnd = OverviewAnalytics.review(in: ledger, selection: .current, now: date("2026-11-30 12:00:00"))
+        XCTAssertEqual(novEnd.saved, -50_000)
+
+        // On Dec 5: earlySalary counts in Dec (1,000,000 − 100,000 = 900,000); Nov comparison [Nov 1 .. Nov 5] has no entries → nil
+        let dec5 = date("2026-12-05 12:00:00")
+        let decReview = OverviewAnalytics.review(in: ledger, selection: .current, now: dec5)
+        XCTAssertEqual(decReview.saved, 900_000)
+        XCTAssertNil(decReview.previousSaved)
+
+        // On Dec 20: Nov comparison [Nov 1 .. Nov 20] has bonus 200,000 − expense 250,000 = −50,000 (earlySalary NOT counted in Nov!)
+        let dec20 = date("2026-12-20 12:00:00")
+        let dec20Review = OverviewAnalytics.review(in: ledger, selection: .current, now: dec20)
+        XCTAssertEqual(dec20Review.saved, 900_000)
+        XCTAssertEqual(dec20Review.previousSaved, -50_000)
+        XCTAssertEqual(dec20Review.savedDelta, 950_000)
+        XCTAssertEqual(OverviewAnalytics.review(in: ledger, selection: .previous, now: dec20).saved, -50_000)
     }
 
     func testSingleMemberOtherKeepsItsCategoryNameAndNoBudget() {

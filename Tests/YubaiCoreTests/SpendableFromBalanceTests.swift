@@ -273,16 +273,18 @@ final class SpendableFromBalanceTests: XCTestCase {
         ledger.savingRule = .fixed(200_000)
         try deposit(200_000, into: savings, in: &ledger)
 
-        XCTAssertEqual(spendable(ledger).rawR, 800_000)
-        XCTAssertEqual(spendable(ledger).remainingSaving, 0)
+        // YHU-8: 存着与本月先攒独立，手动/转账存入存着不再抵扣本月先攒。
+        XCTAssertEqual(spendable(ledger).rawR, 600_000)
+        XCTAssertEqual(spendable(ledger).remainingSaving, 200_000)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 200_000)
         Savings.closeCycles(&ledger, now: nextMonth)
 
         let reloaded = try LedgerCodec.decode(LedgerCodec.encode(ledger))
         XCTAssertEqual(reloaded.savingHistory.last?.saved, 200_000)
-        XCTAssertEqual(reloaded.fixedSavingsTotal(now: nextMonth), 200_000)
-        XCTAssertEqual(Finance.closedFormula(reloaded, cycleStart: opening).remaining, 800_000)
-        XCTAssertEqual(OverviewAnalytics.review(in: reloaded, selection: .previous, now: nextMonth).saved, 200_000)
+        XCTAssertEqual(reloaded.fixedSavingsTotal(now: nextMonth), 400_000)
+        XCTAssertEqual(Finance.closedFormula(reloaded, cycleStart: opening).remaining, 600_000)
+        // 算法甲: no income or expense entries recorded → review saved is 0.
+        XCTAssertEqual(OverviewAnalytics.review(in: reloaded, selection: .previous, now: nextMonth).saved, 0)
     }
 
     func testInvestmentBuysNeverOffsetRemainingSavingPlan() throws {
@@ -312,19 +314,21 @@ final class SpendableFromBalanceTests: XCTestCase {
     func testPartialDepositLeavesOnlyCashCoveredRemainderForClose() throws {
         var ledger = ledger(cash: 700_000, saved: 500_000)
         ledger.savingRule = .fixed(300_000)
-        try Reserve.transfer(.putBack, amount: 100_000, allocation: .cyclePlan, in: &ledger, now: now)
-        ledger.entries.append(Entry(date: now, amount: 150_000, accountID: ledger.accounts[0].id, title: "支出"))
-
-        let value = spendable(ledger)
-        XCTAssertEqual(value.rawR, -250_000)
-        XCTAssertEqual(value.rows.first { $0.kind == .saving }?.amount, -200_000)
-        XCTAssertEqual(value.savingCovered, 0)
-        // With 50,000 expense instead, cash = 650,000, saved = 600,000, remainingSaving = 200,000 -> savingCovered = 50,000.
+        // rawR is already -100,000 (available == 0), so manual putBack is rejected.
+        XCTAssertThrowsError(try Reserve.transfer(.putBack, amount: 100_000, in: &ledger, now: now)) {
+            XCTAssertEqual($0 as? YubaiError, .invalid("还能花的金额不够。"))
+        }
+        ledger.entries.append(Entry(date: now, amount: 250_000, accountID: ledger.accounts[0].id, title: "支出"))
+        let heavyOver = spendable(ledger)
+        XCTAssertEqual(heavyOver.rawR, -350_000)
+        XCTAssertEqual(heavyOver.rows.first { $0.kind == .saving }?.amount, -300_000)
+        XCTAssertEqual(heavyOver.savingCovered, 0)
+        // With 50,000 expense instead, cash = 650,000, saved = 500,000, remainingSaving = 300,000 → savingCovered = 150,000.
         ledger.entries[0].amount = 50_000
         let coveredValue = spendable(ledger)
         XCTAssertEqual(coveredValue.rawR, -150_000)
-        XCTAssertEqual(coveredValue.rows.first { $0.kind == .saving }?.amount, -200_000)
-        XCTAssertEqual(coveredValue.savingCovered, 50_000)
+        XCTAssertEqual(coveredValue.rows.first { $0.kind == .saving }?.amount, -300_000)
+        XCTAssertEqual(coveredValue.savingCovered, 150_000)
         Savings.closeCycles(&ledger, now: nextMonth)
 
         XCTAssertEqual(ledger.savingHistory.last?.saved, 150_000)
@@ -339,7 +343,7 @@ final class SpendableFromBalanceTests: XCTestCase {
             ledger.accounts.append(destination)
             ledger.savingRule = .fixed(20_000)
             if usePutBack {
-                try Reserve.transfer(.putBack, amount: 10_000, allocation: .cyclePlan, in: &ledger, now: now)
+                try Reserve.transfer(.putBack, amount: 10_000, in: &ledger, now: now)
             } else {
                 try deposit(10_000, into: destination, in: &ledger)
             }
@@ -347,8 +351,9 @@ final class SpendableFromBalanceTests: XCTestCase {
             let actual = Dictionary(uniqueKeysWithValues: Reconciliation.rows(in: ledger, now: reconcileAt).map { ($0.id, $0.book) })
             let before = Finance.funds(ledger, now: reconcileAt)
 
-            XCTAssertEqual(before.spendable.remainingSaving, 10_000)
-            XCTAssertEqual(before.spendable.rawR, 50_000)
+            // YHU-8: 存着 +10,000, 本月先攒保持 20,000, 还能花 = 100,000 - 40,000 - 20,000 = 40,000.
+            XCTAssertEqual(before.spendable.remainingSaving, 20_000)
+            XCTAssertEqual(before.spendable.rawR, 40_000)
             XCTAssertEqual(Reconciliation.preview(ledger, actual: actual, now: reconcileAt).spendableAfter, before.spendable)
             try Reconciliation.apply(&ledger, actual: actual, now: reconcileAt)
             let after = Finance.funds(ledger, now: reconcileAt)
@@ -357,30 +362,31 @@ final class SpendableFromBalanceTests: XCTestCase {
 
             Savings.closeCycles(&ledger, now: nextMonth)
             let record = try XCTUnwrap(ledger.savingHistory.last)
-            XCTAssertEqual(record.depositsApplied, 10_000)
-            XCTAssertEqual(record.savedAtClose, 10_000)
-            XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), before.fixedSavingsTotal + 10_000)
+            XCTAssertNil(record.depositsApplied)
+            XCTAssertEqual(record.savedAtClose, 20_000)
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), before.fixedSavingsTotal + 20_000)
         }
     }
 
     func testOverlappingCycleDoesNotReuseAClosedCyclesDeposit() throws {
         var ledger = ledger(cash: 100_000, saved: 30_000)
         ledger.savingRule = .fixed(10_000)
-        try Reserve.transfer(.putBack, amount: 10_000, allocation: .cyclePlan, in: &ledger, now: Dates.parse("2026-11-25 12:00")!)
+        try Reserve.transfer(.putBack, amount: 10_000, in: &ledger, now: Dates.parse("2026-11-25 12:00")!)
         Savings.closeCycles(&ledger, now: nextMonth)
-        XCTAssertEqual(ledger.savingHistory.last?.depositsApplied, 10_000)
+        XCTAssertNil(ledger.savingHistory.last?.depositsApplied)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 50_000)
 
         try CycleStart.set(day: 20, weekendShift: false, in: &ledger, now: nextMonth)
         let afterSwitch = Finance.spendableBreakdown(ledger, now: nextMonth)
         XCTAssertEqual(afterSwitch.cycleStart, Dates.parse("2026-11-20"))
         XCTAssertEqual(afterSwitch.remainingSaving, 10_000)
-        XCTAssertEqual(afterSwitch.rawR, 50_000)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 40_000)
+        XCTAssertEqual(afterSwitch.rawR, 40_000)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 50_000)
 
-        try Reserve.transfer(.putBack, amount: 12_000, allocation: .cyclePlan, in: &ledger, now: nextMonth)
-        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: nextMonth).remainingSaving, 0)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 52_000)
-        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: nextMonth).rawR, 48_000)
+        try Reserve.transfer(.putBack, amount: 12_000, in: &ledger, now: nextMonth)
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: nextMonth).remainingSaving, 10_000)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 62_000)
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: nextMonth).rawR, 28_000)
     }
 
     func testEarlierCashDepositUsesPlanWhileLaterInvestmentStaysIndependent() throws {
@@ -391,22 +397,30 @@ final class SpendableFromBalanceTests: XCTestCase {
         ledger.savingRule = .fixed(200_000)
         try deposit(150_000, into: savings, in: &ledger)
         ledger.entries.append(Entry(date: now, amount: 100_000, nature: .investBuy, accountID: savings.id, title: "申购", savingsSide: .spendable))
-        XCTAssertEqual(spendable(ledger).remainingSaving, 50_000)
+        // YHU-8: 存着 650,000, 本月先攒保持 200,000, 现金 900,000 → 还能花 50,000.
+        XCTAssertEqual(spendable(ledger).remainingSaving, 200_000)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 650_000)
-        XCTAssertEqual(spendable(ledger).rawR, 200_000)
+        XCTAssertEqual(spendable(ledger).rawR, 50_000)
     }
 
     func testLatePaydayDepositsShareTheSamePlanAcrossTheScheduledBoundary() throws {
         var ledger = LedgerFixture.ledger()
         ledger.paydayConfirmSince = Dates.parse("2026-12-10")!
         let late = Dates.parse("2026-12-12 12:00")!
-        try Reserve.transfer(.putBack, amount: 150_000, allocation: .cyclePlan, in: &ledger, now: Dates.parse("2026-12-09 12:00")!)
-        try Reserve.transfer(.putBack, amount: 100_000, allocation: .cyclePlan, in: &ledger, now: late)
+        try Reserve.transfer(.putBack, amount: 150_000, in: &ledger, now: Dates.parse("2026-12-09 12:00")!)
+        let remainingAvailable = Finance.funds(ledger, now: late).available
+        let savedBeforeLate = ledger.fixedSavingsTotal(now: late)
+        XCTAssertGreaterThan(remainingAvailable, 0)
+        XCTAssertThrowsError(try Reserve.transfer(.putBack, amount: remainingAvailable + 1, in: &ledger, now: late)) {
+            XCTAssertEqual($0 as? YubaiError, .invalid("还能花的金额不够。"))
+        }
+        try Reserve.transfer(.putBack, amount: remainingAvailable, in: &ledger, now: late)
 
         let value = Finance.spendableBreakdown(ledger, now: late)
         XCTAssertEqual(value.cycleStart, Dates.parse("2026-11-10")!)
-        XCTAssertEqual(value.remainingSaving, 0)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: late), 750_000)
+        XCTAssertEqual(value.remainingSaving, 200_000)
+        XCTAssertEqual(value.rawR, 0)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: late), savedBeforeLate + remainingAvailable)
     }
 
     func testFirstUseDoesNotCloseThePreviousMonth() {

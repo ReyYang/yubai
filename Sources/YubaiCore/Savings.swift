@@ -95,24 +95,22 @@ extension Ledger {
         let affectsSavingsBalance: Bool
     }
 
-    /// Deposits that count toward a cycle's saving plan:
-    /// - Manual put-backs explicitly allocated to `.cyclePlan`
-    /// - Fixed income flows set to「到账放进存着」(`planID != nil`)
-    /// - Legacy cash-to-cash transfers marked `intoFixedSavings`
-    /// Investment buys never offset an open cycle's saving plan (YHU-7 Rule 3).
+    /// Open cycles never offset「本月先攒」(YHU-8: 存着与本月先攒彻底独立).
     /// When `includeClosedLegacyInvestments` is true (used only by `fixedSavingsActivity`),
-    /// pre-YHU-7 `investBuy` entries (`savingsSide == nil && !fromReserve`) inside already-closed
-    /// pre-YHU-7 cycles (`orthogonalModel != true`) are included so historical 存着 balances do not jump on upgrade.
+    /// pre-YHU-7 closed historical cycles (`orthogonalModel != true`) retain their legacy replay
+    /// so existing ledgers' historical「存着」balances never jump on upgrade.
     func planDeposits(accountsByID: [UUID: Account], now: Date, includeClosedLegacyInvestments: Bool = false) -> [PlanDeposit] {
-        var result: [PlanDeposit] = savingsTransfers.compactMap { transfer in
-            guard transfer.countsTowardPlan, transfer.date <= now else { return nil }
-            return PlanDeposit(amount: transfer.amount, date: transfer.date, recordedAt: transfer.date,
-                               isLegacyInvestment: false, affectsSavingsBalance: true)
-        }
+        guard includeClosedLegacyInvestments else { return [] }
         let today = Dates.day(now)
+        var result: [PlanDeposit] = []
+        for transfer in savingsTransfers where transfer.direction == .putBack && transfer.effectiveAllocation == .cyclePlan && transfer.date <= now {
+            if let closed = closedSavingCycle(containing: transfer.date, by: today), closed.orthogonalModel != true {
+                result.append(PlanDeposit(amount: transfer.amount, date: transfer.date, recordedAt: transfer.date,
+                                          isLegacyInvestment: false, affectsSavingsBalance: true))
+            }
+        }
         for entry in entries where entry.deletedAt == nil {
-            if includeClosedLegacyInvestments,
-               let legacy = legacyInvestmentBuyPosting(for: entry, accountsByID: accountsByID),
+            if let legacy = legacyInvestmentBuyPosting(for: entry, accountsByID: accountsByID),
                legacy.date <= now,
                let closed = closedSavingCycle(containing: legacy.date, by: today),
                closed.orthogonalModel != true {
@@ -124,7 +122,9 @@ extension Ledger {
             if entry.nature == .income, entry.intoFixedSavings, entry.planID != nil,
                let account = accountsByID[entry.accountID], account.holdsCash {
                 let date = entry.postingDate(for: account.id)
-                if date <= now {
+                if date <= now,
+                   let closed = closedSavingCycle(containing: date, by: today),
+                   closed.orthogonalModel != true {
                     result.append(PlanDeposit(amount: entry.amount, date: date, recordedAt: entry.recordedAt ?? date,
                                               isLegacyInvestment: false,
                                               affectsSavingsBalance: account.includes(entry, posting: date)))
@@ -135,7 +135,9 @@ extension Ledger {
                accountsByID[entry.accountID]?.holdsCash == true,
                let otherID = entry.otherAccountID, let other = accountsByID[otherID], other.holdsCash {
                 let date = entry.postingDate(for: otherID)
-                if date <= now {
+                if date <= now,
+                   let closed = closedSavingCycle(containing: date, by: today),
+                   closed.orthogonalModel != true {
                     result.append(PlanDeposit(amount: entry.amount, date: date, recordedAt: entry.recordedAt ?? date,
                                               isLegacyInvestment: false,
                                               affectsSavingsBalance: other.includes(entry, posting: date)))
@@ -167,6 +169,9 @@ extension Ledger {
                 let amount = cycle.mergedSavings
                 opening -= amount
                 postings.append((date, .distantPast, .delta(amount)))
+                if let truncated = cycle.reserveTruncated, truncated > 0 {
+                    postings.append((date, .distantPast, .delta(-truncated)))
+                }
             }
         }
 
@@ -306,22 +311,27 @@ public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
     public var settlementAdjustment: Int64?
     /// Deposits credited toward the plan before close.
     var depositsApplied: Int64?
-    /// Unfunded shortfall against this cycle's base saving target (做法 B: offered on payday to make up or forgive).
+    /// Unfunded shortfall against this cycle's base saving target plus any reserve truncation (做法 B: offered on payday to make up or forgive).
     public var shortfall: Int64?
-    /// True when closed under the YHU-7 two-layer model (investment buys decoupled from saving plans).
+    /// Amount deducted from prior「存着」at cycle close when net cash fell below prior「存着」(YHU-8).
+    public var reserveTruncated: Int64?
+    /// Links `leftover` to the dated `SavingsTransfer(.putBack)` posted at confirmation time (YHU-8).
+    public var leftoverTransferID: UUID?
+    /// True when closed under the YHU-7+ two-layer model (investment buys decoupled from saving plans).
     var orthogonalModel: Bool?
     var savedAtClose: Int64 { saved - (depositsApplied ?? 0) }
-    var mergedSavings: Int64 { savedAtClose + leftover }
+    var mergedSavings: Int64 { savedAtClose + (leftoverTransferID == nil ? leftover : 0) }
     public var unspent: Int64?
     public var leftoverChoice: LeftoverChoice?
     /// False when no saving rule existed during the cycle, so a rule set later
     /// is never applied to months before it. Leftover may still have been merged.
     public var tracked = true
-    public init(cycleStart: Date, cycleEnd: Date, income: Int64, target: Int64, saved: Int64, leftover: Int64 = 0, tracked: Bool = true, unspent: Int64? = nil, leftoverChoice: LeftoverChoice? = nil, autoSaved: Bool? = nil, settlementAdjustment: Int64? = nil, shortfall: Int64? = nil) {
+    public init(cycleStart: Date, cycleEnd: Date, income: Int64, target: Int64, saved: Int64, leftover: Int64 = 0, tracked: Bool = true, unspent: Int64? = nil, leftoverChoice: LeftoverChoice? = nil, autoSaved: Bool? = nil, settlementAdjustment: Int64? = nil, shortfall: Int64? = nil, reserveTruncated: Int64? = nil, leftoverTransferID: UUID? = nil) {
         self.cycleStart = cycleStart; self.cycleEnd = cycleEnd; self.income = income; self.target = target; self.saved = saved; self.leftover = leftover; self.tracked = tracked
         self.unspent = unspent; self.leftoverChoice = leftoverChoice; self.autoSaved = autoSaved; self.settlementAdjustment = settlementAdjustment; self.shortfall = shortfall
+        self.reserveTruncated = reserveTruncated; self.leftoverTransferID = leftoverTransferID
     }
-    private enum CodingKeys: String, CodingKey { case cycleStart, cycleEnd, income, target, saved, leftover, tracked, unspent, leftoverChoice, autoSaved, settlementAdjustment, depositsApplied, shortfall, orthogonalModel }
+    private enum CodingKeys: String, CodingKey { case cycleStart, cycleEnd, income, target, saved, leftover, tracked, unspent, leftoverChoice, autoSaved, settlementAdjustment, depositsApplied, shortfall, reserveTruncated, leftoverTransferID, orthogonalModel }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         cycleStart = try c.decode(Date.self, forKey: .cycleStart); cycleEnd = try c.decode(Date.self, forKey: .cycleEnd)
@@ -332,6 +342,8 @@ public struct CycleSaving: Codable, Equatable, Sendable, Identifiable {
         settlementAdjustment = try c.decodeIfPresent(Int64.self, forKey: .settlementAdjustment)
         depositsApplied = try c.decodeIfPresent(Int64.self, forKey: .depositsApplied)
         shortfall = try c.decodeIfPresent(Int64.self, forKey: .shortfall)
+        reserveTruncated = try c.decodeIfPresent(Int64.self, forKey: .reserveTruncated)
+        leftoverTransferID = try c.decodeIfPresent(UUID.self, forKey: .leftoverTransferID)
         orthogonalModel = try c.decodeIfPresent(Bool.self, forKey: .orthogonalModel)
         unspent = try c.decodeIfPresent(Int64.self, forKey: .unspent)
         leftoverChoice = try c.decodeIfPresent(LeftoverChoice.self, forKey: .leftoverChoice)
@@ -444,36 +456,86 @@ public enum Savings {
         snapshot.entries = ledger.entries
         SpendingParts.closeCycle(&ledger, snapshot: snapshot, close: close, nextStart: current.start)
         let value = Finance.spendableBreakdown(snapshot, now: close)
-        let addedAtClose = value.savingCovered
+        let priorReserve = max(0, snapshot.fixedSavingsTotal(now: close))
+        let shouldLock = priorReserve + value.remainingSaving
+        let netCash = max(0, value.rawR + shouldLock)
+        let targetReserve = value.offersFormula ? min(shouldLock, netCash) : priorReserve + value.savingCovered
+        let addedAtClose = max(0, targetReserve - priorReserve)
+        let reserveTruncated = value.offersFormula ? max(0, priorReserve - targetReserve) : 0
         let saved = value.depositsApplied + addedAtClose
         let baseRule = snapshot.isSavingSkipped(forCycleStart: previous.start) ? 0 : (snapshot.savingRule?.target(income: value.income) ?? 0)
         let baseTarget = snapshot.effectiveSavingTarget(baseRule, cycleStart: previous.start, now: close)
         Reserve.recordPaybacks(&ledger, cycleStart: previous.start, saved: saved, baseTarget: baseTarget, close: close)
         ledger.fixedSavings = (ledger.fixedSavings ?? 0) + addedAtClose
-        let baseShortfall = (ledger.savingRule != nil && value.offersFormula) ? max(0, baseTarget - saved) : 0
+        let planShortfall = (ledger.savingRule != nil && value.offersFormula) ? max(0, baseTarget - saved) : 0
+        let totalShortfall = min(Money.limit, planShortfall + reserveTruncated)
+        let shouldPromptLeftover = value.offersFormula && value.available > 0
+
+        // Multi-cycle gap rule: closing a newer cycle settles earlier unanswered leftover
+        // prompts as `.keep` and auto-forgives earlier unanswered cycle shortfalls so the
+        // user is only prompted about the most recently ended cycle.
+        let answeredWithdrawals = Set(ledger.savingsTopupDecisions.flatMap(\.withdrawals) + (ledger.reservePaybacks ?? []).map(\.withdrawal))
+        var staleShortfalls: [ReserveWithdrawal] = []
+        for index in ledger.savingHistory.indices where ledger.savingHistory[index].cycleStart < previous.start {
+            if ledger.savingHistory[index].autoSaved != true && ledger.savingHistory[index].leftoverChoice == nil {
+                ledger.savingHistory[index].leftoverChoice = .keep
+            }
+            if let priorShortfall = ledger.savingHistory[index].shortfall, priorShortfall > 0 {
+                let withdrawal = ReserveWithdrawal.cycleShortfall(ledger.savingHistory[index].cycleStart)
+                if !answeredWithdrawals.contains(withdrawal) {
+                    staleShortfalls.append(withdrawal)
+                }
+            }
+        }
+        if !staleShortfalls.isEmpty {
+            ledger.savingsTopupDecisions.append(SavingsTopupDecision(id: UUID(), withdrawals: staleShortfalls,
+                                                                     date: current.start, amount: 0, transferID: nil))
+        }
+
         var record = CycleSaving(cycleStart: previous.start, cycleEnd: previous.end, income: value.income,
             target: value.plannedSaving, saved: saved, leftover: 0, tracked: ledger.savingRule != nil,
-            unspent: value.available, leftoverChoice: .keep,
-            shortfall: baseShortfall > 0 ? baseShortfall : nil)
+            unspent: value.available, leftoverChoice: shouldPromptLeftover ? nil : .keep,
+            shortfall: totalShortfall > 0 ? totalShortfall : nil,
+            reserveTruncated: reserveTruncated > 0 ? reserveTruncated : nil)
         record.orthogonalModel = true
         if value.depositsApplied > 0 { record.depositsApplied = value.depositsApplied }
         ledger.savingHistory.append(record)
     }
 
     public static func pendingLeftover(in ledger: Ledger) -> CycleSaving? {
-        ledger.savingHistory.filter { $0.autoSaved != true && $0.leftoverChoice == nil && ($0.unspent ?? 0) > 0 }.max { $0.cycleStart < $1.cycleStart }
+        guard let latest = ledger.savingHistory.max(by: { $0.cycleStart < $1.cycleStart }) else { return nil }
+        guard latest.autoSaved != true, latest.leftoverChoice == nil, (latest.unspent ?? 0) > 0 else { return nil }
+        return latest
     }
-    public static func resolveLeftover(cycleStart: Date, choice: LeftoverChoice, in ledger: inout Ledger) throws {
+
+    /// Maximum amount from a closed cycle's leftover that can currently be moved into「存着」.
+    public static func savableLeftover(for cycle: CycleSaving, in ledger: Ledger, now: Date = Dates.now) -> Int64 {
+        guard let unspent = cycle.unspent, unspent > 0 else { return 0 }
+        return min(unspent, Finance.funds(ledger, now: now).available)
+    }
+
+    public static func resolveLeftover(cycleStart: Date, choice: LeftoverChoice, amount: Int64? = nil, in ledger: inout Ledger, now: Date = Dates.now) throws {
         guard let index = ledger.savingHistory.firstIndex(where: { abs($0.cycleStart.timeIntervalSince(cycleStart)) <= 36 * 3600 }),
               ledger.savingHistory[index].leftoverChoice == nil, let unspent = ledger.savingHistory[index].unspent, unspent > 0 else {
             throw YubaiError.invalid("攒钱的金额或周期无效。")
         }
         var next = ledger
         if choice == .save {
-            next.fixedSavings = (next.fixedSavings ?? 0) + unspent
-            next.savingHistory[index].leftover = unspent
+            let target = amount ?? unspent
+            let funds = Finance.funds(next, now: now)
+            guard target > 0, target <= unspent, target <= funds.available,
+                  funds.fixedSavingsTotal <= Money.limit - target,
+                  funds.fixedSavingsTotal + funds.savingTarget <= Money.limit - target else {
+                throw YubaiError.invalid("还能花的金额不够。")
+            }
+            let transfer = SavingsTransfer(id: UUID(), date: now, cycleStart: funds.cycleStart,
+                                           direction: .putBack, amount: target, fromSetAside: 0, allocation: nil)
+            next.savingsTransfers.append(transfer)
+            next.savingHistory[index].leftover = target
+            next.savingHistory[index].leftoverTransferID = transfer.id
         }
         next.savingHistory[index].leftoverChoice = choice
+        next.updatedAt = max(next.updatedAt, now)
         try next.validate(); ledger = next
     }
 

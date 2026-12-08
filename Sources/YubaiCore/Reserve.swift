@@ -94,6 +94,7 @@ public enum Reserve {
                     date: payment.cycleStart, title: "", amount: payment.amount, kind: .monthly(cycleStart: payment.cycleStart, pending: false), paybackID: payback.id))
             }
         }
+        let leftoverTransferIDs = Set(ledger.savingHistory.compactMap(\.leftoverTransferID))
         for cycle in ledger.savingHistory where cycle.cycleEnd < now {
             let key = String(cycle.cycleStart.timeIntervalSince1970)
             let released = ledger.savingsTransfers.filter { $0.direction == .take && $0.date <= now && abs($0.cycleStart.timeIntervalSince(cycle.cycleStart)) <= 36 * 3600 }.reduce(Int64(0)) { $0 + $1.fromSetAside }
@@ -102,7 +103,12 @@ public enum Reserve {
                 lines.append(ReserveLine(id: "monthly:" + key, date: cycle.cycleStart, title: "", amount: monthly,
                                          kind: .monthly(cycleStart: cycle.cycleStart, pending: false)))
             }
-            if cycle.leftover != 0 {
+            if let truncated = cycle.reserveTruncated, truncated > 0 {
+                let month = Dates.calendar.component(.month, from: cycle.cycleStart)
+                lines.append(ReserveLine(id: "truncated:" + key, date: Dates.addDays(1, to: cycle.cycleEnd),
+                                         title: "\(month) 月结期冲抵", amount: -truncated, kind: .adjust))
+            }
+            if cycle.leftover != 0 && cycle.leftoverTransferID == nil {
                 lines.append(ReserveLine(id: "leftover:" + key, date: Dates.addDays(1, to: cycle.cycleEnd), title: "", amount: cycle.leftover, kind: .leftover))
             }
         }
@@ -150,8 +156,11 @@ public enum Reserve {
             lines.append(ReserveLine(id: "cover:" + cover.id.uuidString, date: cover.date, title: "", amount: -cover.amount, kind: .cover(cover.id)))
         }
         for transfer in ledger.savingsTransfers where transfer.date <= now {
-            lines.append(ReserveLine(id: "transfer:" + transfer.id.uuidString, date: transfer.date, title: "",
-                                     amount: transfer.direction == .take ? -transfer.amount : transfer.amount, kind: .transfer(transfer.id, transfer.direction)))
+            let isLeftover = leftoverTransferIDs.contains(transfer.id)
+            lines.append(ReserveLine(id: "transfer:" + transfer.id.uuidString, date: transfer.date,
+                                     title: isLeftover ? "上期多剩" : "",
+                                     amount: transfer.direction == .take ? -transfer.amount : transfer.amount,
+                                     kind: .transfer(transfer.id, transfer.direction)))
         }
         for carry in ledger.carryReleases where carry.date <= now {
             lines.append(ReserveLine(id: "carry:" + carry.id.uuidString, date: carry.date, title: "上期留下", amount: -carry.amount, kind: .leftover))

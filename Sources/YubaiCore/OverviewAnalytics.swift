@@ -181,32 +181,15 @@ public enum OverviewAnalytics {
                                                 previous: members.reduce(0) { $0 + comparison[$1, default: 0] },
                                                 isOther: true, isAnomaly: false))
         }
-        let currentStart = Finance.cycle(in: ledger, now: now).start
-        let saved: Int64
-        let previousSaved: Int64?
-        switch selection {
-        case .current, .previous:
-            let closedCycles = ledger.savingHistory.filter { $0.cycleEnd < currentStart }
-            saved = selection == .current
-                ? Finance.spendableBreakdown(ledger, now: now).depositsApplied
-                : closedCycles.first { $0.cycleStart == data.window.interval.start }?.saved ?? 0
-            previousSaved = closedCycles.first { $0.cycleStart == data.window.comparison.start }?.saved
-        case .custom:
-            // A cycle closed under the old anchor can overlap the current cycle.
-            let today = Dates.day(now)
-            let closedCycles = ledger.savingHistory.filter { $0.cycleEnd < today }
-            let activeSaving = data.window.interval.start <= now && data.window.interval.end > currentStart
-                ? Finance.spendableBreakdown(ledger, now: now).depositsApplied : 0
-            saved = activeSaving + (saving(in: closedCycles, during: data.window.interval) ?? 0)
-            // A cycle straddling the two ranges is counted in the selected range.
-            let previousCycles = closedCycles.filter { Dates.addDays(1, to: $0.cycleEnd) <= data.window.interval.start }
-            previousSaved = saving(in: previousCycles, during: data.window.comparison)
-        }
         let spent = data.current.reduce(Int64(0)) { $0 + $1.amount }
+        let previousSpent = data.previous.reduce(Int64(0)) { $0 + $1.amount }
+        let income = reviewIncome(in: ledger, window: data.window, now: now)
+        let saved = income.current - spent
+        let previousSaved: Int64? = (income.hasPrevious || !data.previous.isEmpty) ? (income.previous - previousSpent) : nil
         let unsorted = data.current.filter { Classification.isPending($0.assignment.category) }
         let unsortedAmount = unsorted.reduce(Int64(0)) { $0 + $1.amount }
         var snapshot = OverviewReviewSnapshot(spent: spent,
-                                      previousSpent: data.previous.reduce(0) { $0 + $1.amount },
+                                      previousSpent: previousSpent,
                                       saved: saved, previousSaved: previousSaved,
                                       window: data.window,
                                       anomaly: overspend.map { slice($0.category, amount: $0.amount, previous: $0.baseline, anomaly: true) },
@@ -336,12 +319,30 @@ public enum OverviewAnalytics {
         return (window, current, previous)
     }
 
-    private static func saving(in closedCycles: [CycleSaving], during interval: DateInterval) -> Int64? {
-        // Each closed cycle contributes its stored total, even for a partial range.
-        let cycles = closedCycles.filter {
-            $0.cycleStart < interval.end && interval.start < Dates.addDays(1, to: $0.cycleEnd)
+    private static func reviewIncome(in ledger: Ledger, window: OverviewPeriodWindow, now: Date)
+        -> (current: Int64, previous: Int64, hasPrevious: Bool) {
+        let today = Dates.day(now)
+        var current: Int64 = 0, previous: Int64 = 0, hasPrevious = false
+        for entry in ledger.entries where entry.deletedAt == nil && entry.kind != .adjustment && entry.nature == .income && entry.date <= now {
+            let inCurrent: Bool
+            let inPrevious: Bool
+            if let deferred = entry.countsFromCycleStart {
+                let day = Dates.day(deferred)
+                guard day <= today else { continue }
+                inCurrent = window.interval.start < window.interval.end && Dates.day(window.interval.start) <= day && day < window.interval.end
+                inPrevious = window.comparison.start < window.comparison.end && Dates.day(window.comparison.start) <= day && day < window.comparison.end
+            } else {
+                inCurrent = contains(window.interval, entry.date)
+                inPrevious = contains(window.comparison, entry.date)
+            }
+            if inCurrent {
+                current += entry.amount
+            } else if inPrevious {
+                previous += entry.amount
+                hasPrevious = true
+            }
         }
-        return cycles.isEmpty ? nil : cycles.reduce(0) { $0 + $1.saved }
+        return (current, previous, hasPrevious)
     }
 
     /// The same span in up to 3 earlier periods, most recent first.

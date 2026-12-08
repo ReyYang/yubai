@@ -216,7 +216,7 @@ public enum ButlerSuggestions {
                 next.butlerAI?.reviews.append(ButlerReview(id: UUID(), suggestion: value, dueAt: Dates.addDays(14, to: now)))
             case .saveLeftover(let start):
                 guard let cycle = next.savingHistory.first(where: { Dates.text($0.cycleStart) == start }) else { throw YubaiError.invalid("这个周期已经变了。") }
-                try Savings.resolveLeftover(cycleStart: cycle.cycleStart, choice: .save, in: &next)
+                try Savings.resolveLeftover(cycleStart: cycle.cycleStart, choice: .save, in: &next, now: now)
             case .addWish(let title, let cents):
                 var wish = WishItem(title: title, amount: cents); wish.createdAt = now
                 wish.coolUntil = Wishlist.cooldownUntil(amount: cents, fromPrinciples: next.profile.principles, now: now)
