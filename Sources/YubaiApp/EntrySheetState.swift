@@ -3,7 +3,7 @@ import YubaiCore
 import YubaiDesignSystem
 
 enum EntryDrawer: Equatable {
-    case purpose, calendar, source, destination, more, split, lend
+    case purpose, subcategory, calendar, source, destination, more, split, lend
 
     /// Lists that pop out of a pill above the sheet; only one is open at a time.
     var isPopover: Bool { [.calendar, .source, .destination, .more, .lend].contains(self) }
@@ -217,6 +217,11 @@ struct EntryCategoryState: Equatable {
                                              intoFixedSavings: kept.intoFixedSavings, deposit: nil)
         }
         initialCategory = editingID == nil ? nil : EntryCategoryState(draft)
+        if categoryOnly, let selected = draft.category,
+           ledger.orderedCategories(income: draft.nature.categoryIncome)
+            .first(where: { $0.name == selected })?.subcategories.isEmpty == false {
+            expandedCategory = selected
+        }
         normalizeAccounts()
         // Filled before the sheet shows, so the row does not pop in and push the layout down.
         balanceAfter = Self.balancePreview(editingID: editingID, input: input(category: selectedCategory), in: ledger, now: now) ?? []
@@ -242,7 +247,7 @@ struct EntryCategoryState: Equatable {
     var ledger: Ledger { store?.ledger.current ?? fixtureLedger }
     var now: Date { fixtureNow ?? Dates.now }
     var hasReceipt: Bool { draft.screenshot != nil }
-    var hidesKeypad: Bool { drawer == .purpose }
+    var hidesKeypad: Bool { drawer == .purpose || drawer == .subcategory }
     var canRepeat: Bool {
         guard editingID == nil, draft.lendTo == nil else { return false }
         return draft.originalNature == nil && (draft.type == .income || draft.type == .expense ||
@@ -442,6 +447,7 @@ struct EntryCategoryState: Equatable {
         categoryTouched = true
         draft.category = category
         draft.subcategory = subcategory
+        if drawer == .subcategory { drawer = nil }
         suggestion = nil
         needsCategory = false
     }
@@ -452,9 +458,42 @@ struct EntryCategoryState: Equatable {
             categoryTouched = true
             draft.category = nil
             draft.subcategory = nil
+            if drawer == .subcategory { drawer = nil }
         } else {
             select(category: category)
         }
+    }
+
+    /// YHU-8 4A: one-tap toggle of a subcategory chip directly below the category circles.
+    func toggle(subcategory name: String) {
+        categoryTouched = true
+        draft.subcategory = draft.subcategory == name ? nil : name
+        if drawer == .subcategory { drawer = nil }
+    }
+
+    /// YHU-8 4A: inline quick-add of a subcategory under the currently selected category.
+    @discardableResult func addSubcategory(_ name: String) -> Bool {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let category = draft.category, !cleaned.isEmpty else { return false }
+        let income = draft.nature.categoryIncome
+        guard mutateLedger("添加小类", { try CategoryModel.addSubcategory(cleaned, to: category, income: income, in: &$0) }) else {
+            return false
+        }
+        categoryTouched = true
+        draft.subcategory = cleaned
+        return true
+    }
+
+    /// YHU-8 4A / S15: opening「全部」pre-expands the currently selected category when it has subcategories.
+    func openCategoryPanel() {
+        if drawer == .subcategory { drawer = nil }
+        if let selected = draft.category,
+           categories.first(where: { $0.name == selected })?.subcategories.isEmpty == false {
+            expandedCategory = selected
+        } else {
+            expandedCategory = nil
+        }
+        categoryPanel = true
     }
 
     /// The panel only picks: a category without subcategories is chosen at once,

@@ -41,7 +41,9 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
     func testHomeHeroPushAndSearchAcrossLedger() {
         launch("-YubaiHomeFixture", "normal")
         wait("fundsFormula", type: .button).tap()
-        XCTAssertTrue(wait("formulaResult").label.contains("17,848.40"))
+        // YHU-8: HomeFixture(.normal) includes a 1,000.00 investBuy (intoFixedSavings = false)
+        // which no longer offsets remainingSaving, so available is 16,848.40.
+        XCTAssertTrue(wait("formulaResult").label.contains("16,848.40"))
         wait("BackButton", type: .button).tap()
         wait("openLedgerSearch", type: .button).tap()
         let field = wait("entriesSearch", type: .textField)

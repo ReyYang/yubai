@@ -80,7 +80,8 @@ struct AmountKeypadOverlay<Accessory: View>: View {
                         Color.clear.frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
                     }
                 }
-                Text(SettingsDisplay.typed(expression.formattedDisplay)).dsText(DS.Font.nDetail).foregroundStyle(DS.Color.ink)
+                Text(SettingsDisplay.typed(expression.formattedDisplay)).dsText(DS.Font.nDetail)
+                    .foregroundStyle(currentCents > 0 && !saveEnabled ? DS.Color.warnInk : DS.Color.ink)
                     .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).accessibilityIdentifier(identifier + "Amount")
                 accessory(currentCents)
             }

@@ -69,6 +69,10 @@ struct HomeView: View {
             if case .savingsTopup(let offer) = task { return offer }
             return nil
         }.first
+        let leftoverCycle = store.ledger.homeTasks.compactMap { task -> CycleSaving? in
+            if case .cycleLeftover(let cycle) = task { return cycle }
+            return nil
+        }.first
         HomePage(ledger: store.ledger.current, now: store.ledger.financialNow, request: request, fixture: HomeFixture.current, scrollRequest: store.navigation.rootScrollRequest[.ledger, default: 0],
                  openBudget: { store.navigation.tabRouteRequest = .formula },
                  openSettings: { store.navigation.tabRouteRequest = .settings },
@@ -79,13 +83,27 @@ struct HomeView: View {
                  deleteBill: { store.deleteBill($0) },
                  menuAction: { store.perform($1, on: $0) },
                  recordSalary: { store.requestCaptureSheet(.prefilledEntry(.init(category: nil, amount: nil, purpose: "工资", nature: .income))) },
-                 cover: { amount in
-                     _ = store.update("补上") { try Reserve.transfer(.take, amount: amount, in: &$0, now: store.ledger.financialNow) }
-                 },
                  topupOffer: topupOffer,
                  resolveTopup: { offer, choice in
                      let label = choice == .makeUpNextCycle ? "下期补齐" : "本期认亏"
-                     _ = store.update(label) { try Reserve.resolveTopup(offer, choice: choice, in: &$0, now: store.ledger.financialNow) }
+                     let toast = choice == .makeUpNextCycle
+                         ? "已挂入下期补齐 " + Money.text(offer.amount, currency: false)
+                         : "本期已认亏"
+                     _ = store.update(label, entryMotion: false, toast: toast) {
+                         try Reserve.resolveTopup(offer, choice: choice, in: &$0, now: store.ledger.financialNow)
+                     }
+                 },
+                 leftoverCycle: leftoverCycle,
+                 resolveLeftover: { cycle, choice, amount in
+                     let label = choice == .save ? "并进存着" : "留着花"
+                     let toast = choice == .save
+                         ? "已并进存着 " + Money.text(amount, currency: false)
+                         : "已留着花"
+                     _ = store.update(label, entryMotion: false, toast: toast) {
+                         try Savings.resolveLeftover(cycleStart: cycle.cycleStart, choice: choice,
+                                                     amount: choice == .save ? amount : nil,
+                                                     in: &$0, now: store.ledger.financialNow)
+                     }
                  },
                  spendablePeriod: { store.ledger.funds.spendable },
                  budgetsValue: { store.ledger.homeBudgets },
@@ -117,9 +135,10 @@ private struct HomePage: View {
     let deleteBill: (Entry) -> Void
     let menuAction: (Entry, BillMenuAction) -> Void
     let recordSalary: () -> Void
-    let cover: (Int64) -> Void
     var topupOffer: SavingsTopupOffer? = nil
     var resolveTopup: ((SavingsTopupOffer, SavingsTopupChoice) -> Void)? = nil
+    var leftoverCycle: CycleSaving? = nil
+    var resolveLeftover: ((CycleSaving, LeftoverChoice, Int64) -> Void)? = nil
     var spendablePeriod: (() -> SpendableBreakdown)? = nil
     var budgetsValue: (() -> HomeBudgets)? = nil
     var dailySpendingValue: (() -> DailySpending)? = nil
@@ -159,11 +178,27 @@ private struct HomePage: View {
                         } else {
                             if preset == nil { hero.id("homeTop") }
                             if preset == nil && !selecting, let offer = topupOffer, let resolveTopup {
-                                HomeShortfallCard(offer: offer, mergedAmount: mergedAmount(for: offer)) { choice in
+                                HomeShortfallCard(offer: offer,
+                                                  mergedAmount: mergedAmount(for: offer),
+                                                  truncatedAmount: truncatedAmount(for: offer)) { choice in
                                     resolveTopup(offer, choice)
                                 }
                                 .padding(.top, DS.Space.s12)
                                 .transition(.opacity.animation(DSMotion.animation(.rowEnter, reduceMotion: reduceMotion, property: .opacity)))
+                            } else if preset == nil && !selecting,
+                                      let cycle = leftoverCycle,
+                                      let resolveLeftover,
+                                      let unspent = cycle.unspent, unspent > 0 {
+                                let available = period.available
+                                let savable = min(unspent, available)
+                                // YHU-8 5A: cap leftover transfer to current available; hide when nothing can be saved.
+                                if savable > 0 {
+                                    HomeLeftoverCard(unspent: unspent, available: available, savable: savable) { choice in
+                                        resolveLeftover(cycle, choice, savable)
+                                    }
+                                    .padding(.top, DS.Space.s12)
+                                    .transition(.opacity.animation(DSMotion.animation(.rowEnter, reduceMotion: reduceMotion, property: .opacity)))
+                                }
                             }
                             if !selecting {
                                 // Its bottom gap becomes part of the first day line's tap area when that line opens 记一笔.
@@ -181,7 +216,7 @@ private struct HomePage: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .environment(\.defaultMinListRowHeight, .zero)
-                .contentMargins(.bottom, navigationHeight + DS.Space.s12 + toastClearance, for: .scrollContent)
+                .contentMargins(.bottom, (searching && focused ? .zero : navigationHeight) + DS.Space.s12 + toastClearance, for: .scrollContent)
                 .scrollDismissesKeyboard(.interactively)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { selectionDrag.listFrame = $0 }
                 .onChange(of: navigationHeight, initial: true) { _, height in selectionDrag.bottomInset = height }
@@ -246,13 +281,7 @@ private struct HomePage: View {
             let salaryDue = HomeSalaryStatus.make(ledger, now: now).isDue
             if salaryDue {
                 HomeStatus(text: "工资未到账", action: "记工资", onAction: recordSalary, identifier: "recordSalary")
-            }
-            if over {
-                let reserve = ledger.fixedSavingsTotal(now: now)
-                HomeStatus(text: "存着 " + Money.text(reserve, currency: false),
-                           action: reserve >= amount ? "补上 " + Money.text(amount, currency: false) : nil,
-                           onAction: { cover(amount) }, identifier: "coverFromReserve")
-            } else if !salaryDue && tight {
+            } else if !over && tight {
                 let date = Dates.addDays(projected, to: now)
                 HomeStatus(text: "照这个速度，\(BudgetPageDate.text(date)) 花完")
             }
@@ -265,6 +294,14 @@ private struct HomePage: View {
             guard case .cycleShortfall(let start) = item,
                   let cycle = ledger.savingHistory.first(where: { $0.cycleStart == start }) else { return total }
             return total + cycle.saved
+        }
+    }
+
+    private func truncatedAmount(for offer: SavingsTopupOffer) -> Int64 {
+        offer.withdrawals.reduce(Int64(0)) { total, item in
+            guard case .cycleShortfall(let start) = item,
+                  let cycle = ledger.savingHistory.first(where: { $0.cycleStart == start }) else { return total }
+            return total + (cycle.reserveTruncated ?? 0)
         }
     }
 
@@ -551,10 +588,11 @@ private struct HomeStatus: View {
     }
 }
 
-/// OpenDesign yhu-7-savings.html: 做法 B payday shortfall / reserve top-up confirmation card.
+/// OpenDesign yhu-8-design.html: 做法 B payday shortfall / reserve top-up confirmation card.
 private struct HomeShortfallCard: View {
     let offer: SavingsTopupOffer
     let mergedAmount: Int64
+    let truncatedAmount: Int64
     let resolve: (SavingsTopupChoice) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicType
 
@@ -563,6 +601,16 @@ private struct HomeShortfallCard: View {
             return "上期少存 " + Money.text(offer.amount, currency: false)
         }
         return "待补存着 " + Money.text(offer.amount, currency: false)
+    }
+
+    private var subFact: String? {
+        if truncatedAmount > 0 {
+            return "含冲抵存着 " + Money.text(truncatedAmount, currency: false)
+        }
+        if offer.shortfallAmount > 0 && mergedAmount > 0 {
+            return "已并入 " + Money.text(mergedAmount, currency: false)
+        }
+        return nil
     }
 
     var body: some View {
@@ -577,8 +625,8 @@ private struct HomeShortfallCard: View {
                     DSIconView(icon: .saveFirst, size: DS.Size.icon, color: DS.Color.warnInk)
                         .accessibilityHidden(true)
                 }
-                if offer.shortfallAmount > 0 && mergedAmount > 0 {
-                    Text("已并入 " + Money.text(mergedAmount, currency: false))
+                if let subFact {
+                    Text(subFact)
                         .dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.warnInk)
                 }
             }
@@ -607,6 +655,69 @@ private struct HomeShortfallCard: View {
                 .dsPill(primary ? DS.Color.warn : DS.Color.raised)
                 .frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
         }.dsPressStyle().accessibilityIdentifier(identifier)
+    }
+}
+
+/// OpenDesign yhu-8-design.html: payday leftover confirmation card (5A truncation when current available < unspent).
+private struct HomeLeftoverCard: View {
+    let unspent: Int64
+    let available: Int64
+    let savable: Int64
+    let resolve: (LeftoverChoice) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicType
+
+    private var capped: Bool { savable < unspent }
+    private var primaryTitle: String {
+        capped ? "存 " + Money.text(savable, currency: false) + " 进存着" : "并进存着"
+    }
+
+    var body: some View {
+        let stacked = dynamicType.isAccessibilitySize
+        VStack(alignment: .leading, spacing: DS.Space.s12) {
+            VStack(alignment: .leading, spacing: DS.Space.s4) {
+                HStack(spacing: DS.Space.s8) {
+                    Text("上期多剩 " + Money.text(unspent, currency: false))
+                        .dsText(DS.Font.tTitle).monospacedDigit()
+                        .foregroundStyle(DS.Color.accentInk).lineLimit(1)
+                        .minimumScaleFactor(HomeSpec.numberMinimumScale)
+                    Spacer(minLength: .zero)
+                    DSIconView(icon: .saveFirst, size: DS.Size.icon, color: DS.Color.accentInk)
+                        .accessibilityHidden(true)
+                }
+                if capped {
+                    Text("当前还能花 " + Money.text(available, currency: false))
+                        .dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink2)
+                }
+            }
+            let layout = stacked
+                ? AnyLayout(VStackLayout(spacing: DS.Space.s8))
+                : AnyLayout(HStackLayout(spacing: DS.Space.s8))
+            layout {
+                Button { resolve(.save) } label: {
+                    Text(primaryTitle).dsText(DS.Font.tPill).fontWeight(.semibold).monospacedDigit()
+                        .foregroundStyle(DS.Color.accentInk)
+                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                        .padding(.horizontal, DS.Space.s12)
+                        .frame(maxWidth: .infinity, minHeight: HomeSpec.statusHeight)
+                        .dsPill(DS.Color.selected)
+                        .dsShadow(DS.Shadow.near)
+                        .frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                }.dsPressStyle().accessibilityIdentifier("leftoverSave")
+                Button { resolve(.keep) } label: {
+                    Text("留着花").dsText(DS.Font.tPill).fontWeight(.semibold)
+                        .foregroundStyle(DS.Color.ink2)
+                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                        .padding(.horizontal, DS.Space.s12)
+                        .frame(maxWidth: .infinity, minHeight: HomeSpec.statusHeight)
+                        .frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                }.dsPressStyle().accessibilityIdentifier("leftoverKeep")
+            }
+        }
+        .padding(DS.Space.s16)
+        .dsFillWidth()
+        .dsSurface(DS.Color.accentSoft, radius: DS.Radius.m)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("homeLeftoverCard")
     }
 }
 
@@ -670,7 +781,7 @@ private struct HomeRunningDots: View {
     HomePage(ledger: fixture.makeLedger().ledger, now: fixture.now, request: nil, fixture: fixture, scrollRequest: 0,
              openBudget: {}, openSettings: {}, openImport: {}, openBill: { _ in }, openAsk: { _ in },
              openMenu: { _ in }, deleteBill: { _ in }, menuAction: { _, _ in },
-             recordSalary: {}, cover: { _ in })
+             recordSalary: {})
         .safeAreaInset(edge: .bottom, spacing: .zero) { DSTabBar(selection: .constant(.home), onEntry: {}) }
 }
 
@@ -679,6 +790,6 @@ private struct HomeRunningDots: View {
     HomePage(ledger: fixture.makeLedger().ledger, now: fixture.now, request: nil, fixture: fixture, scrollRequest: 0,
              openBudget: {}, openSettings: {}, openImport: {}, openBill: { _ in }, openAsk: { _ in },
              openMenu: { _ in }, deleteBill: { _ in }, menuAction: { _, _ in },
-             recordSalary: {}, cover: { _ in })
+             recordSalary: {})
 }
 #endif

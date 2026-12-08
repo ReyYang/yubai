@@ -55,25 +55,34 @@ final class SavingsModelTests: YubaiUITestCase {
         XCTAssertTrue(element("overviewLiquidCash").exists)
         XCTAssertTrue(element("overviewReserve").exists)
         XCTAssertTrue(element("overviewRemainingSaving").exists)
+        label("overviewRemainingSaving", contains: "这个月要攒")
         XCTAssertTrue(element("overviewCashSpendable").exists)
-        attach("yhu7-1-assets-light")
+        attach("yhu8-assets-light")
 
         tap("overviewReserve")
         XCTAssertTrue(element("reservePage").waitForExistence(timeout: 5))
         let beforeLabel = element("reserveTotal").label
         tap("reservePut")
         XCTAssertTrue(element("reserveKeypad").waitForExistence(timeout: 5))
-        XCTAssertTrue(element("putBackPlan").exists)
-        XCTAssertTrue(element("putBackExtra").exists)
+        XCTAssertFalse(element("putBackPlan").exists, "YHU-8 removed dual allocation segmented control")
+        XCTAssertFalse(element("putBackExtra").exists, "YHU-8 removed dual allocation segmented control")
         keys("2000")
-        label("reservePutBackPreview", contains: "剩余要存")
-        attach("yhu7-2-reserve-plan")
-
-        tap("putBackExtra")
         label("reservePutBackPreview", contains: "还能花")
-        tap("putBackPlan")
+        attach("yhu8-reserve-put")
+
         tap("saveQuickEntry")
         XCTAssertTrue(waitForDisappearance(element("reserveKeypad")))
+        XCTAssertTrue(UIConditionWait.run(timeout: 5, read: { self.element("reserveTotal").label != beforeLabel }))
+        let transferRow = element("reserveLine_0")
+        XCTAssertTrue(transferRow.waitForExistence(timeout: 5))
+        attach("yhu8-reserve-after-put")
+        transferRow.swipeLeft()
+        let deleteButton = app.buttons["删除"]
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 5))
+        deleteButton.tap()
+        XCTAssertTrue(element("undoLastChange").waitForExistence(timeout: 5))
+        XCTAssertTrue(UIConditionWait.run(timeout: 5, read: { self.element("reserveTotal").label == beforeLabel }))
+        tap("undoLastChange")
         XCTAssertTrue(UIConditionWait.run(timeout: 5, read: { self.element("reserveTotal").label != beforeLabel }))
     }
 
@@ -167,7 +176,7 @@ final class SavingsModelTests: YubaiUITestCase {
         XCTAssertTrue(element("homeShortfallCard").waitForExistence(timeout: 8))
         XCTAssertTrue(element("shortfallMakeUp").isHittable)
         XCTAssertTrue(element("shortfallForgive").isHittable)
-        attach("yhu7-4-home-shortfall-dark-ax1")
+        attach("yhu8-home-shortfall-dark-ax1")
 
         tap("tab_insights")
         tap("overviewSegment_资产")
@@ -176,6 +185,135 @@ final class SavingsModelTests: YubaiUITestCase {
         XCTAssertTrue(element("overviewReserve").exists)
         XCTAssertTrue(element("overviewRemainingSaving").exists)
         XCTAssertTrue(element("overviewCashSpendable").exists)
-        attach("yhu7-1-assets-dark-ax1")
+        attach("yhu8-assets-dark-ax1")
+    }
+
+    func testHomeOverspendHasNoCoverBar() {
+        launch(["-YubaiHomeFixture", "over"])
+        XCTAssertTrue(element("fundsFormula").waitForExistence(timeout: 8))
+        XCTAssertFalse(element("coverFromReserve").exists, "YHU-8 removes overspend 补上 bar from home")
+        attach("yhu8-home-overspend")
+    }
+
+    func testHomeLeftoverFullAndCappedCards() {
+        launch(["-YubaiHomeFixture", "leftover"])
+        XCTAssertTrue(element("homeLeftoverCard").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["上期多剩 1,200.00"].exists)
+        label("leftoverSave", contains: "并进存着")
+        attach("yhu8-home-leftover")
+        tap("leftoverSave")
+        XCTAssertTrue(waitForDisappearance(element("homeLeftoverCard")))
+
+        app.terminate()
+        launch(["-YubaiHomeFixture", "leftover-capped"])
+        XCTAssertTrue(element("homeLeftoverCard").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["上期多剩 1,200.00"].exists)
+        XCTAssertTrue(app.staticTexts["当前还能花 300.00"].exists)
+        label("leftoverSave", contains: "存 300.00 进存着")
+        attach("yhu8-home-leftover-capped")
+    }
+
+    func testHomeShortfallTruncatedShowsSubFact() {
+        launch(["-YubaiHomeFixture", "shortfall-truncated"])
+        XCTAssertTrue(element("homeShortfallCard").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["上期少存 4,000.00"].exists)
+        XCTAssertTrue(app.staticTexts["含冲抵存着 1,000.00"].exists)
+        attach("yhu8-home-shortfall-truncated")
+
+        // Tap 下期补齐 -> 还能花公式页「这个月要攒」shows 含补上期 4,000.00 subtitle.
+        tap("shortfallMakeUp")
+        XCTAssertTrue(waitForDisappearance(element("homeShortfallCard")))
+        tap("fundsFormula")
+        XCTAssertTrue(element("formulaRow_saving").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["含补上期 4,000.00"].exists)
+        attach("yhu8-formula-saving-subtitle")
+
+        // Open 存着 to verify 10 月结期冲抵 amber line appears cleanly.
+        tap("BackButton")
+        tap("tab_insights")
+        tap("overviewSegment_资产")
+        tap("overviewReserve")
+        XCTAssertTrue(element("reservePage").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["10 月结期冲抵"].waitForExistence(timeout: 5))
+        attach("yhu8-reserve-truncated-line")
+    }
+
+    func testReviewNegativeSavedUsesAmberTint() {
+        launch(["-YubaiReviewFixture", "negative"])
+        XCTAssertTrue(element("overviewSaved").waitForExistence(timeout: 8))
+        label("overviewSaved", contains: "−3,345.60")
+        attach("yhu8-review-negative-saved")
+    }
+
+    func testDirectDepositBillCardShowsPutIntoReserve() {
+        launch(["-YubaiBillFixture", "direct-deposit"])
+        XCTAssertTrue(element("billFloatingCard").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["放进存着 · 现存"].exists)
+        attach("yhu8-bill-direct-deposit")
+    }
+
+    func testEntrySubcategoryStripAndSearchTabBarAnchor() {
+        launch(["-YubaiHomeFixture", "normal"])
+        // 1. Search keyboard keeps tab bar anchored at bottom of screen.
+        let tabBarBefore = element("mainNavigation").frame
+        tap("openLedgerSearch")
+        let searchField = element("entriesSearch")
+        XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+        searchField.tap()
+        XCTAssertTrue(UIConditionWait.run(timeout: 5, read: { self.app.keyboards.firstMatch.exists }))
+        let tabBarDuring = element("mainNavigation").frame
+        XCTAssertEqual(tabBarDuring.maxY, tabBarBefore.maxY, accuracy: 4, "Tab bar must stay anchored at screen bottom behind keyboard")
+        attach("yhu8-search-keyboard-tabbar")
+        tap("entriesSearchCancel")
+        XCTAssertTrue(waitForDisappearance(searchField))
+
+        // 2. Entry sheet drawer + 1-step inline subcategory strip + pre-expanded All Categories panel.
+        tap("addEntry")
+        XCTAssertTrue(element("entryCategory_购物").waitForExistence(timeout: 8))
+        tap("entryCategory_购物")
+        XCTAssertTrue(element("entrySubcategoryStrip").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("entrySubcategory_数码配件").exists)
+        attach("yhu8-entry-subcategory-strip")
+        tap("entrySubcategory_数码配件")
+        tap("entryCategoryMore")
+        XCTAssertTrue(element("entryCategoryPicker").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["只记购物"].exists)
+        attach("yhu8-entry-all-preexpanded")
+    }
+
+    func testBudgetInlineDeleteUndoAndFrequentManualCRUD() {
+        launch(["-YubaiBudgetFixture", "edit"])
+        XCTAssertTrue(element("deleteBudget_吃饭").waitForExistence(timeout: 8))
+        attach("yhu8-budget-edit")
+        tap("deleteBudget_吃饭")
+        XCTAssertTrue(waitForDisappearance(element("editBudget_吃饭")))
+        XCTAssertTrue(element("undoLastChange").waitForExistence(timeout: 5))
+        tap("undoLastChange")
+        XCTAssertTrue(element("editBudget_吃饭").waitForExistence(timeout: 5))
+
+        // Navigate back and open Frequent management via long-press on + 记一笔.
+        tap("BackButton")
+        let addBtn = element("addEntry")
+        XCTAssertTrue(addBtn.waitForExistence(timeout: 8))
+        addBtn.press(forDuration: 0.8)
+        XCTAssertTrue(element("manageQuickRepeats").waitForExistence(timeout: 5))
+        tap("manageQuickRepeats")
+        XCTAssertTrue(element("frequentEntriesPage").waitForExistence(timeout: 5))
+        attach("yhu8-frequent-empty")
+
+        tap("addFrequentButton")
+        XCTAssertTrue(element("frequentEditorSheet").waitForExistence(timeout: 5))
+        let purpose = element("frequentEntryPurpose")
+        purpose.tap()
+        purpose.typeText("测试午饭")
+        let amount = element("frequentEntryAmount")
+        amount.tap()
+        amount.typeText("28")
+        attach("yhu8-frequent-create")
+        tap("saveFrequentEntry")
+        XCTAssertTrue(waitForDisappearance(element("frequentEditorSheet")))
+        XCTAssertTrue(element("frequentEntry_0").waitForExistence(timeout: 5))
+        label("frequentEntry_0", contains: "测试午饭")
+        attach("yhu8-frequent-list")
     }
 }

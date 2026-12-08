@@ -19,7 +19,7 @@ struct AssetsView: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier("assetsPage")
     }
 
-    /// OpenDesign yhu-7-savings.html: 流动现金 grouping card making 存着 / 本月剩余要存 / 还能花
+    /// OpenDesign yhu-8-design.html: 流动现金 grouping card making 存着 / 这个月要攒 / 还能花
     /// visibly subsets of liquid cash rather than additive totals.
     private func cash(_ ownership: OverviewAssetsSnapshot.CashOwnership) -> some View {
         let over = ownership.spendableRaw < 0
@@ -43,7 +43,7 @@ struct AssetsView: View {
             ) { store.navigation.tabRouteRequest = .reserve }
             if ownership.remainingSaving > 0 {
                 ownershipRow(
-                    title: "本月剩余要存",
+                    title: "这个月要攒",
                     amount: OverviewDisplay.money(ownership.remainingSaving),
                     titleColor: DS.Color.ink2,
                     amountColor: DS.Color.ink2,

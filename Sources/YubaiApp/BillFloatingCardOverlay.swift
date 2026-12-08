@@ -177,7 +177,7 @@ private struct BillCardContent: View {
             return BillImpact(label: "从存着出 · 还剩", value: money(ledger.fixedSavingsTotal(now: now)))
         }
         if entry.intoFixedSavings {
-            return BillImpact(label: "本期已攒", value: money(Finance.spendableBreakdown(ledger, now: now).depositsApplied))
+            return BillImpact(label: "放进存着 · 现存", value: money(ledger.fixedSavingsTotal(now: now)))
         }
         if entry.nature.paired, entry.nature != .investBuy, entry.nature != .investSell {
             return BillImpact(label: "还能花", value: "不变")

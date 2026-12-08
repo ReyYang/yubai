@@ -38,8 +38,8 @@ final class AskFlowTests: YubaiUITestCase {
         tap("askHomeSearch")
         XCTAssertTrue(any("askSheet").waitForExistence(timeout: 8))
         label("askVerdict", contains: "先别买", timeout: 15)
-        // 还能花 17,848.40 (cash-based since #139/#143) less the 1,299 asked about.
-        XCTAssertTrue(app.staticTexts["16,549.40"].waitForExistence(timeout: 5), "the after value comes from YubaiCore")
+        // YHU-8: 还能花 16,848.40 (normal fixture with 1,000 investBuy not offsetting saving) less 1,299.
+        XCTAssertTrue(app.staticTexts["15,549.40"].waitForExistence(timeout: 5), "the after value comes from YubaiCore")
     }
 
     func testApprovalAppliesOnlyOnConfirmAndUndoBringsItBack() {

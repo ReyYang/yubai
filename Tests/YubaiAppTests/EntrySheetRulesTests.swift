@@ -199,4 +199,37 @@ final class EntrySheetRulesTests: XCTestCase {
         XCTAssertEqual(model.ledger.entries.last?.savingsSide, .savings)
         XCTAssertEqual(model.ledger.entries.last?.intoFixedSavings, true)
     }
+
+    func testSubcategoryToggleInlineAddAndPreExpandedCategoryPanel() {
+        var (ledger, bank, _, _, _, _) = ledger()
+        var food = YubaiCore.Category("餐饮")
+        food.subcategories = ["午餐", "晚餐"]
+        let other = YubaiCore.Category("其他")
+        ledger.categories = [food, other]
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: expense(bank), now: now)
+
+        model.toggle(category: "餐饮")
+        XCTAssertEqual(model.draft.category, "餐饮")
+        XCTAssertEqual(model.subcategories, ["午餐", "晚餐"])
+        XCTAssertNil(model.draft.subcategory)
+
+        model.toggle(subcategory: "午餐")
+        XCTAssertEqual(model.draft.subcategory, "午餐")
+        model.toggle(subcategory: "午餐")
+        XCTAssertNil(model.draft.subcategory)
+
+        XCTAssertTrue(model.addSubcategory("夜宵"))
+        XCTAssertEqual(model.draft.subcategory, "夜宵")
+        XCTAssertTrue(model.subcategories.contains("夜宵"))
+
+        model.openCategoryPanel()
+        XCTAssertTrue(model.categoryPanel)
+        XCTAssertEqual(model.expandedCategory, "餐饮")
+        model.dismissCategoryPanel()
+
+        model.toggle(category: "其他")
+        XCTAssertTrue(model.subcategories.isEmpty)
+        model.openCategoryPanel()
+        XCTAssertNil(model.expandedCategory)
+    }
 }

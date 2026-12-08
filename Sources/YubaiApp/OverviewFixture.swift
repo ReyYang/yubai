@@ -8,6 +8,8 @@ enum OverviewFixture {
     case unsorted
     /// The 多花 card's page.
     case anomaly
+    /// YHU-8: spending exceeds income so 复盘「已攒」renders negative in warnInk.
+    case negative
 
     static let current: Self? = {
         #if DEBUG
@@ -17,6 +19,7 @@ enum OverviewFixture {
             case "period": return .period
             case "unsorted": return .unsorted
             case "anomaly": return .anomaly
+            case "negative": return .negative
             default: return .review
             }
         }
@@ -52,7 +55,7 @@ enum OverviewFixture {
 
     func makeSeed() -> Seed {
         switch self {
-        case .review, .period, .drill, .unsorted, .anomaly: reviewSeed()
+        case .review, .period, .drill, .unsorted, .anomaly, .negative: reviewSeed()
         case .assets, .account, .reconcile, .reconcileCredit, .invest: accountSeed()
         }
     }
@@ -130,6 +133,9 @@ enum OverviewFixture {
             for day in 11...22 {
                 ledger.entries.append(spending("2026-11-\(day)", "便利店 \(day)", 30_000, category: Classification.pendingCategory, subcategory: nil))
             }
+        }
+        if self == .negative {
+            ledger.entries.append(spending("2026-11-20", "大件装修", 1_500_000, category: "居住"))
         }
         var seed = Seed(ledger: ledger)
         if self == .anomaly, let found = OverviewAnalytics.review(in: ledger, selection: .current, now: now).anomaly {

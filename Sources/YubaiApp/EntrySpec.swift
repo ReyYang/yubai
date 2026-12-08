@@ -90,6 +90,8 @@ extension EntrySpec {
     static let purposeIcon: CGFloat = 15 // Main.dc.html 用途 edit icon 15
     static let categoryTop: CGFloat = 10 // Spec-Redlines 分类行距用途 10
     static let categoryInset: CGFloat = 12 // Spec-Redlines 分类行左右内边距 12
+    static let subcatStripTop: CGFloat = 4 // canvas yhu-8-design.html: 10pt visual gap minus 6pt hit inset
+    static let subcatAddFieldWidth: CGFloat = 96 // canvas yhu-8-design.html: inline quick-add subcategory input
     static let pillsTop: CGFloat = 12 // Spec-Redlines 胶囊行距分类 12
     static let pillInset: CGFloat = 14 // Spec-Redlines 胶囊左右 14
     static let pillIcon: CGFloat = 16 // Main.dc.html 胶囊 icon 16

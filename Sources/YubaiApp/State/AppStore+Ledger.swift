@@ -51,7 +51,7 @@ extension AppStore {
         if next.wishlist.contains(where: { $0.status == .thinking }) { Wishlist.autoLink(&next, addedEntryIDs: addedIDs, now: now) }
         FixedFlows.autoLink(&next, addedEntryIDs: addedIDs, now: now)
     }
-    @discardableResult func update(_ reason: String, preservingUpdatedAt: Bool = false, preservingRecovery: Bool = true, undoSnapshot: Ledger? = nil, recordUndo: Bool = true, reportError: Bool = true, entryMotion: Bool = true, allowLockedCapture: Bool = false, showToast: Bool = true, recoveryReason: String? = nil, _ change: (inout Ledger) throws -> Void) -> Bool {
+    @discardableResult func update(_ reason: String, preservingUpdatedAt: Bool = false, preservingRecovery: Bool = true, undoSnapshot: Ledger? = nil, recordUndo: Bool = true, reportError: Bool = true, entryMotion: Bool = true, allowLockedCapture: Bool = false, showToast: Bool = true, toast: String? = nil, recoveryReason: String? = nil, _ change: (inout Ledger) throws -> Void) -> Bool {
         guard canEditLedger(allowLockedCapture: allowLockedCapture) else { return false }
         guard ledger.loadFailure == nil else { navigation.error = "请先恢复账本，原文件将保持不变。"; return false }
         let before = ledger.current; var next = before
@@ -78,8 +78,9 @@ extension AppStore {
                 if showToast { navigation.billUndo = nil }
                 ledger.undoLedger = undoSnapshot ?? before; ledger.undoLabel = reason
                 if showToast {
-                    if entryMotion && !motion.saved.isEmpty { entry.saveToastTask?.cancel(); entry.pendingSaveToast = resultToast(reason, before: before, after: next); navigation.toast = nil }
-                    else { navigation.toast = resultToast(reason, before: before, after: next) }
+                    let message = toast ?? resultToast(reason, before: before, after: next)
+                    if entryMotion && !motion.saved.isEmpty { entry.saveToastTask?.cancel(); entry.pendingSaveToast = message; navigation.toast = nil }
+                    else { navigation.toast = message }
                 }
             }
             return true

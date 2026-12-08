@@ -434,8 +434,12 @@ struct RootView: View {
             tabNavigation(activeTab, generation: generation)
                 .id("\(generation)-\(activeTab.rawValue)")
             QuickRepeatOverlay()
+            VStack(spacing: .zero) {
+                Spacer(minLength: .zero)
+                tabBarOverlay
+            }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
-            .overlay(alignment: .bottom) { tabBarOverlay }
             .onChange(of: store.navigation.navigationRevision) { _, _ in tabPaths = [:] }
             .onChange(of: store.navigation.tabRouteRequest, initial: true) { _, route in
                 if let route { openTabRoute(route) }
@@ -585,7 +589,7 @@ struct RootView: View {
         case .ask: EmptyView()
         case .backup: BackupView()
         case .syncVersions: SyncVersionsView()
-        case .frequentEntries: FrequentEntriesView().manualSheetHeader("编辑常用", cancelTitle: "关闭", showsAction: false)
+        case .frequentEntries: FrequentEntriesView()
         }
     }
 }

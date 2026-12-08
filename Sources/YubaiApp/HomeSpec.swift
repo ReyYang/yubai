@@ -56,6 +56,12 @@ extension HomeSpec {
     static let calmTop: CGFloat = 18 // canvas Budget.dc.html: calm rows
     static let amountPill: CGFloat = 40 // canvas Budget.dc.html: budget edit pill height
     static let amountPillWidth: CGFloat = 112 // canvas Budget.dc.html: budget edit pill width
+    static let budgetDeleteDot: CGFloat = 26 // canvas yhu-8-design.html: inline delete circle in budget editor
+    static let budgetDeleteIcon: CGFloat = 14 // canvas yhu-8-design.html: minus glyph inside inline delete circle
+    static let budgetDragIcon: CGFloat = 18 // canvas yhu-8-design.html: trailing drag handle icon
+    static let budgetDragThreshold: CGFloat = 4 // canvas yhu-8-design.html: vertical drag takeover threshold
+    static let frequentDragIcon: CGFloat = 16 // canvas yhu-8-design.html: frequent row trailing drag handle
+    static let frequentLabelWidth: CGFloat = 54 // canvas yhu-8-design.html: frequent drawer field label column
     static let sheetGrabberWidth: CGFloat = 36 // canvas Budget.dc.html: budget amount sheet grabber, Stage A shape
     static let dismissalDistance: CGFloat = 110 // canvas Bill.dc.html: floating card drag dismissal
 

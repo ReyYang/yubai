@@ -420,17 +420,17 @@ extension View {
             .listRowBackground(Color.clear)
     }
 
-    /// A row of a raised, radius-m group 16 in from each edge; the group's ends round.
-    func dsCardRow(first: Bool, last: Bool) -> some View {
+    /// A row of a raised, radius-m group `inset` in from each edge; the group's ends round.
+    func dsCardRow(first: Bool, last: Bool, inset: CGFloat = DS.Space.s16) -> some View {
         let radius = DS.Radius.m
-        return listRowInsets(EdgeInsets(top: .zero, leading: DS.Space.s16, bottom: .zero, trailing: DS.Space.s16))
+        return listRowInsets(EdgeInsets(top: .zero, leading: inset, bottom: .zero, trailing: inset))
             .listRowSeparator(.hidden)
             .listRowBackground(
                 UnevenRoundedRectangle(topLeadingRadius: first ? radius : .zero, bottomLeadingRadius: last ? radius : .zero,
                                        bottomTrailingRadius: last ? radius : .zero, topTrailingRadius: first ? radius : .zero,
                                        style: .continuous)
                     .fill(DS.Color.raised)
-                    .padding(.horizontal, DS.Space.s16)
+                    .padding(.horizontal, inset)
             )
     }
 }
