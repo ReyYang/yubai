@@ -495,16 +495,18 @@ final class SpendableFromBalanceTests: XCTestCase {
         XCTAssertEqual(Finance.spendableBreakdown(ledger, now: later).rawR, 200_000)
     }
 
-    func testOneSidedInvestmentBuyPreservesLegacyReplayAndRespectsExplicitSavingsSide() throws {
+    func testOneSidedInvestmentBuyStaysDecoupledInOpenCycleAndRespectsExplicitSavingsSide() throws {
         var ledger = ledger(cash: 1_000_000, saved: 500_000)
         ledger.savingRule = .fixed(200_000)
         ledger.entries.append(Entry(date: now, amount: 300_000, nature: .investBuy,
                                     accountID: ledger.accounts[0].id, title: "导入申购"))
-        // Pre-YHU-7 legacy bill (savingsSide == nil && !fromReserve): preserves legacy replay
+        // Open-cycle imported/legacy one-sided investBuy (savingsSide == nil && !fromReserve):
+        // decoupled from both 本月剩余要存 and 存着 (treated as cash outflow from 还能花).
         try ledger.validate()
-        XCTAssertEqual(spendable(ledger).remainingSaving, 0)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 400_000)
-        XCTAssertEqual(spendable(ledger).rawR, 300_000)
+        XCTAssertEqual(spendable(ledger).depositsApplied, 0)
+        XCTAssertEqual(spendable(ledger).remainingSaving, 200_000)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 500_000)
+        XCTAssertEqual(spendable(ledger).rawR, 0)
 
         // YHU-7 explicit `.spendable`: decoupled from both monthly plan and 存着
         ledger.entries[0].savingsSide = .spendable

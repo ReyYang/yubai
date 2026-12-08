@@ -173,11 +173,15 @@ private struct BillCardContent: View {
             return BillImpact(label: "你实际承担", value: money(personal),
                               tail: status.map { $0.people.isEmpty ? "" : "· \($0.people.count + 1) 人" } ?? "")
         }
-        if entry.fromReserve { return BillImpact(label: "从存着出 · 还剩", value: money(ledger.fixedSavingsTotal(now: now))) }
-        if entry.intoFixedSavings || entry.nature == .investBuy {
+        if entry.fromReserve || (entry.nature == .investBuy && entry.savingsSide == .savings) {
+            return BillImpact(label: "从存着出 · 还剩", value: money(ledger.fixedSavingsTotal(now: now)))
+        }
+        if entry.intoFixedSavings {
             return BillImpact(label: "本期已攒", value: money(Finance.spendableBreakdown(ledger, now: now).depositsApplied))
         }
-        if entry.nature.paired { return BillImpact(label: "还能花", value: "不变") }
+        if entry.nature.paired, entry.nature != .investBuy, entry.nature != .investSell {
+            return BillImpact(label: "还能花", value: "不变")
+        }
         if let next = entry.countsFromCycleStart {
             let end = Finance.cycle(in: ledger, now: next).end
             return BillImpact(label: "算进", value: "\(BudgetPageDate.text(next)) – \(BudgetPageDate.text(end))")
