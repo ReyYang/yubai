@@ -63,6 +63,7 @@ public struct CloudSharePolicy: Sendable {
         for index in request.messages.indices {
             // Tool-call arguments are the model's own output (ids, echoed values); leave them.
             if let content = request.messages[index].content { request.messages[index].content = self.content(content) }
+            if let reasoning = request.messages[index].reasoningContent { request.messages[index].reasoningContent = self.content(reasoning) }
         }
         return request
     }

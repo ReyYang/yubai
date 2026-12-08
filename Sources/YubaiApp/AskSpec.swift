@@ -10,6 +10,8 @@ enum AskSpec {
     static let headerSide: CGFloat = 96 // canvas Ask.dc.html: header grid 96 / 1fr / 96
     static let headerInset: CGFloat = 8 // canvas Ask.dc.html: header padding and badge margin
     static let badgeHeight: CGFloat = 22 // canvas Ask.dc.html: AI 未连接 badge
+    static let badgeChevron: CGFloat = 11 // OpenDesign yhu-9-api-key.html: 4B AI 未连接可点右箭头
+    static let badgeGap: CGFloat = 3 // OpenDesign yhu-9-api-key.html: 4B 胶囊文字与箭头间距
     static let contentGap: CGFloat = 12 // canvas Ask.dc.html: message gap
 
     // Messages

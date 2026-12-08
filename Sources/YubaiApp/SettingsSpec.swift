@@ -73,6 +73,21 @@ extension SettingsSpec {
     static let keyPrefix = 3 // SPEC §5: shown key start
     static let keySuffix = 4 // SPEC §5: shown key end
     static let keyBullets = 16 // canvas Settings.dc.html: masked key bullets
+    // OpenDesign yhu-9-api-key.html: 1A+2A+3A 密钥卡、连接态胶囊、验证反馈与独立删除卡
+    static let keyMaskBullets = 8 // OpenDesign yhu-9-api-key.html: 当前密钥脱敏位数
+    static let keyCardPaddingV: CGFloat = 16 // OpenDesign yhu-9-api-key.html: 当前密钥卡上下内边距
+    static let keyStatusPillHeight: CGFloat = 24 // OpenDesign yhu-9-api-key.html: 已连接/密钥无效胶囊高
+    static let keyStatusPillInset: CGFloat = 10 // OpenDesign yhu-9-api-key.html: 状态胶囊左右内边距
+    static let keyStatusIcon: CGFloat = 12 // OpenDesign yhu-9-api-key.html: 状态胶囊图标
+    static let keyActionRow: CGFloat = 48 // OpenDesign yhu-9-api-key.html: 测试连接行高
+    static let keyActionIcon: CGFloat = 16 // OpenDesign yhu-9-api-key.html: 刷新/清空图标
+    static let keyFeedbackIcon: CGFloat = 15 // OpenDesign yhu-9-api-key.html: 验证失败警告图标
+    static let keyFeedbackVertical: CGFloat = 10 // OpenDesign yhu-9-api-key.html: 琥珀反馈条上下内边距
+    static let keyDotSize: CGFloat = 6 // OpenDesign yhu-9-api-key.html: 三点呼吸直径
+    static let keyDotGap: CGFloat = 5 // OpenDesign yhu-9-api-key.html: 三点间距
+    static let keyDangerCard: CGFloat = 50 // OpenDesign yhu-9-api-key.html: 2A 独立删除密钥卡高
+    static let keyInputTrailing: CGFloat = 8 // OpenDesign yhu-9-api-key.html: 输入框右侧留给清空钮
+    static let keyHeaderGap: CGFloat = 10 // OpenDesign yhu-9-api-key.html: 更换态顶部旧尾号底距
 
     // Amount sheets
     static let amountVertical: CGFloat = 14 // canvas SettingsMore.dc.html: amount box padding

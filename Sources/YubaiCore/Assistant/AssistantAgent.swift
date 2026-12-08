@@ -15,14 +15,16 @@ public struct AssistantReply: Equatable, Sendable {
     public var purchaseQuestions: [PurchaseQuestion]? = nil
     public var purchaseJudgment: PurchaseJudgment? = nil
     public var pastedStatement: PastedStatement? = nil
+    /// Preserved for multi-turn DeepSeek thinking-mode requests carrying tools.
+    public var reasoningContent: String? = nil
     public let proposedChangeSets: [ChangeSet]
     public let text: String
     public let evidenceEntryIDs: [UUID]
     public let toolTrace: [AssistantToolTrace]
     public let unverifiedAmounts: [String]
-    public init(proposedChangeSets: [ChangeSet], text: String, evidenceEntryIDs: [UUID] = [], toolTrace: [AssistantToolTrace] = [], unverifiedAmounts: [String] = []) {
+    public init(proposedChangeSets: [ChangeSet], text: String, evidenceEntryIDs: [UUID] = [], toolTrace: [AssistantToolTrace] = [], unverifiedAmounts: [String] = [], reasoningContent: String? = nil) {
         self.proposedChangeSets = proposedChangeSets; self.text = text; self.evidenceEntryIDs = evidenceEntryIDs
-        self.toolTrace = toolTrace; self.unverifiedAmounts = unverifiedAmounts
+        self.toolTrace = toolTrace; self.unverifiedAmounts = unverifiedAmounts; self.reasoningContent = reasoningContent
     }
 }
 
@@ -50,9 +52,10 @@ public struct AssistantAgent: Sendable {
         var usedMemoryIDs = Set<UUID>()
         var rememberedResults: [String: JSONValue] = [:]
         var previousResults: [String: JSONValue] = [:]
+        var lastReasoningContent: String?
         let ledgerIDs = Set(context.ledger.activeEntries.map(\.id))
         func makeReply(text: String, unverified: [String] = []) -> AssistantReply {
-            var answer = AssistantReply(proposedChangeSets: proposed, text: text, evidenceEntryIDs: evidence, toolTrace: trace, unverifiedAmounts: unverified)
+            var answer = AssistantReply(proposedChangeSets: proposed, text: text, evidenceEntryIDs: evidence, toolTrace: trace, unverifiedAmounts: unverified, reasoningContent: lastReasoningContent)
             answer.purchaseJudgment = judgment
             answer.purchaseVerdict = verdict; answer.purchaseQuestions = purchaseQuestions
             answer.memoryLedgerID = context.ledger.id; answer.memoryLedgerUpdatedAt = context.ledger.updatedAt
@@ -76,6 +79,7 @@ public struct AssistantAgent: Sendable {
             let reply = try await transport.send(ChatRequest(messages: conversation, tools: definitions, purpose: purpose, groupID: groupID, groupTitle: groupTitle))
             try Task.checkCancellation()
             guard reply.role == .assistant else { throw YubaiError.invalid("云端未返回助手消息。") }
+            lastReasoningContent = reply.reasoningContent.map { redactor.content($0) }
             let calls = reply.toolCalls ?? []
             if calls.isEmpty {
                 if judgment != nil && verdict == nil {
@@ -98,7 +102,10 @@ public struct AssistantAgent: Sendable {
                     }
                     // A rewrite that verifies no more figures may only have dropped a correct answer.
                     let remaining = AssistantAmountGuard.unverified(in: revised, results: results)
-                    if remaining.count <= unverified.count { text = revised; unverified = remaining }
+                    if remaining.count <= unverified.count {
+                        text = revised; unverified = remaining
+                        if let retryReasoning = retry.reasoningContent { lastReasoningContent = redactor.content(retryReasoning) }
+                    }
                 }
                 if let judgment, !judgment.hasProfile, !text.contains("还不知道你在乎什么") {
                     text += "\n还不知道你在乎什么，可以在『消费观』里补上"
@@ -174,6 +181,7 @@ public struct AssistantAgent: Sendable {
     private func clean(_ message: ChatMessage) -> ChatMessage {
         var copy = message
         if let content = copy.content { copy.content = context.redactor.content(content) }
+        if let reasoning = copy.reasoningContent { copy.reasoningContent = context.redactor.content(reasoning) }
         if var calls = copy.toolCalls {
             for i in calls.indices { calls[i].function.arguments = context.redactor.content(calls[i].function.arguments) }
             copy.toolCalls = calls
@@ -198,7 +206,7 @@ public enum AssistantContextBudget {
     static func count(_ messages: [ChatMessage]) -> Int {
         messages.reduce(0) { total, message in
             let calls = (message.toolCalls ?? []).reduce(0) { $0 + $1.id.count + $1.function.name.count + $1.function.arguments.count }
-            return total + (message.content?.count ?? 0) + (message.toolCallID?.count ?? 0) + calls
+            return total + (message.content?.count ?? 0) + (message.reasoningContent?.count ?? 0) + (message.toolCallID?.count ?? 0) + calls
         }
     }
     private static func toolNote(_ message: ChatMessage, call: ChatToolCall?) -> String {

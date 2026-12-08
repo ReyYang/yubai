@@ -50,6 +50,10 @@ final class CloudTestStub {
         try await backend.client.listModels(session: session)
     }
 
+    func verifyKey() async -> DeepSeekKeyCheckResult {
+        await backend.client.verifyKey(session: session)
+    }
+
     static func messages(in request: URLRequest) throws -> [[String: String]] {
         guard let messages = try payload(in: request)["messages"] as? [[String: String]] else { throw URLError(.cannotDecodeContentData) }
         return messages

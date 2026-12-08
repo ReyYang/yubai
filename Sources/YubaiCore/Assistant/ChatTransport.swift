@@ -18,13 +18,15 @@ public struct ChatMessage: Codable, Equatable, Sendable {
     public enum Role: String, Codable, Sendable { case system, user, assistant, tool }
     public var role: Role
     public var content: String?
+    public var reasoningContent: String?
     public var toolCalls: [ChatToolCall]?
     public var toolCallID: String?
-    public init(role: Role, content: String? = nil, toolCalls: [ChatToolCall]? = nil, toolCallID: String? = nil) {
-        self.role = role; self.content = content; self.toolCalls = toolCalls; self.toolCallID = toolCallID
+    public init(role: Role, content: String? = nil, toolCalls: [ChatToolCall]? = nil, toolCallID: String? = nil, reasoningContent: String? = nil) {
+        self.role = role; self.content = content; self.reasoningContent = reasoningContent; self.toolCalls = toolCalls; self.toolCallID = toolCallID
     }
     private enum CodingKeys: String, CodingKey {
         case role, content
+        case reasoningContent = "reasoning_content"
         case toolCalls = "tool_calls", toolCallID = "tool_call_id"
     }
 }

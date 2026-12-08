@@ -17,7 +17,7 @@ struct AskMessage: Identifiable {
     enum Kind {
         case user(String)
         case reply(AssistantReply, question: String)
-        case local(AskLocal.Answer, needsAI: Bool)
+        case local(AskLocal.Answer, needsAI: Bool, reason: String? = nil)
     }
     let id = UUID()
     let kind: Kind
@@ -95,9 +95,18 @@ private struct AskSheetContent: View {
                 HStack {
                     Spacer(minLength: AskSpec.headerSide)
                     if !store.ask.available(store) {
-                        Text("AI 未连接").dsText(AskSpec.badge).foregroundStyle(DS.Color.warnInk)
+                        Button(action: openSettings) {
+                            HStack(spacing: AskSpec.badgeGap) {
+                                Text("AI 未连接").dsText(AskSpec.badge).foregroundStyle(DS.Color.warnInk)
+                                DSIconView(icon: .chevron, size: AskSpec.badgeChevron, color: DS.Color.warnInk)
+                            }
                             .padding(.horizontal, AskSpec.headerInset).frame(height: AskSpec.badgeHeight)
-                            .dsPill(DS.Color.warnSoft).fixedSize().accessibilityIdentifier("askOffline")
+                            .dsPill(DS.Color.warnSoft).fixedSize()
+                            .frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                        }
+                        .dsPressStyle()
+                        .accessibilityIdentifier("askOffline")
+                        .accessibilityHint("打开余白的 AI 设置")
                     }
                 }.padding(.trailing, AskSpec.headerInset + AskSpec.headerInset)
             }.frame(height: AskSpec.headerHeight)
@@ -155,8 +164,8 @@ private struct AskMessageView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
         case let .reply(reply, question):
             AskReplyView(messageID: message.id, reply: reply, question: question, latest: latest, onSend: onSend)
-        case let .local(answer, needsAI):
-            AskLocalCard(answer: answer, needsAI: needsAI, openSettings: openSettings)
+        case let .local(answer, needsAI, reason):
+            AskLocalCard(answer: answer, needsAI: needsAI, reason: reason, openSettings: openSettings)
         }
     }
 }
@@ -409,6 +418,7 @@ private struct AskBatchCard: View {
 private struct AskLocalCard: View {
     let answer: AskLocal.Answer
     let needsAI: Bool
+    let reason: String?
     let openSettings: () -> Void
 
     var body: some View {
@@ -434,7 +444,8 @@ private struct AskLocalCard: View {
                     Spacer(minLength: DS.Space.s8)
                     Text("预算 " + Money.text(budget.amount, currency: false))
                 }.dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3).padding(.top, AskSpec.rowsGap)
-            }.askCard().accessibilityElement(children: .combine).accessibilityIdentifier("askBudgetCard")
+                if let reason, !reason.isEmpty { reasonFooter(reason) }
+            }.askCard().accessibilityElement(children: .contain).accessibilityIdentifier("askBudgetCard")
         case let .purchase(_, _, _, lines):
             VStack(alignment: .leading, spacing: .zero) {
                 VStack(spacing: AskSpec.rowsGap) {
@@ -451,8 +462,23 @@ private struct AskLocalCard: View {
         case .summary(let facts):
             VStack(alignment: .leading, spacing: AskSpec.rowsGap) {
                 ForEach(facts, id: \.self) { Text($0).dsText(AskSpec.body).monospacedDigit().foregroundStyle(DS.Color.ink) }
-            }.askCard().accessibilityElement(children: .combine).accessibilityIdentifier("askSummary")
+                if let reason, !reason.isEmpty { reasonFooter(reason) }
+            }.askCard().accessibilityElement(children: .contain).accessibilityIdentifier("askSummary")
         }
+    }
+
+    private func reasonFooter(_ text: String) -> some View {
+        HStack(spacing: DS.Space.s8) {
+            Text(text).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.warnInk).dsFillWidth()
+            Button(action: openSettings) {
+                Text("去设置").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.accentInk)
+                    .frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+            }.dsPressStyle().fixedSize().accessibilityIdentifier("askGoSettings")
+        }
+        .padding(.top, DS.Space.s4)
+        .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
+        .padding(.top, AskSpec.rowsGap)
+        .accessibilityIdentifier("askOfflineReason")
     }
 }
 

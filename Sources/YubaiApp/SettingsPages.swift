@@ -377,7 +377,8 @@ struct AISettingsView: View {
                     }
                     DSSettingsCard {
                         Button { store.navigation.settingsSheet = .apiKey(enabling: false) } label: {
-                            DSSettingsRow(icon: nil, name: "密钥", accessory: .link(keyHint), separator: false)
+                            DSSettingsRow(icon: nil, name: "密钥", valueTint: keyRowWarning == nil ? DS.Color.ink3 : DS.Color.warnInk,
+                                          accessory: .link(keyRowWarning ?? keyHint), separator: false)
                         }.dsPressStyle().accessibilityIdentifier("openCloudKey")
                         HStack(spacing: DS.Space.s8) {
                             Text("说话方式").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink)
@@ -407,6 +408,11 @@ struct AISettingsView: View {
         #endif
     }
 
+    private var keyRowWarning: String? {
+        guard store.settingsFixture == nil, IntelligenceRuntime.cloud.hasKeychainKey else { return nil }
+        return IntelligenceRuntime.cloud.keyHealth.rowWarning
+    }
+
     private var keyHint: String {
         let key: String?
         if let fixture = store.settingsFixture { key = fixture.apiKey }
@@ -431,6 +437,10 @@ struct AISettingsView: View {
 
     private func setCloud(_ on: Bool) {
         if on && !available { store.navigation.settingsSheet = .apiKey(enabling: true); return }
+        if on {
+            IntelligenceRuntime.cloud.clearUnavailable()
+            store.ask.clearFailure()
+        }
         store.update("云端 AI", entryMotion: false, showToast: false) { $0.preferences.cloudAIEnabled = on }
     }
 }

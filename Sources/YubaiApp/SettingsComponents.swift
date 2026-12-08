@@ -13,6 +13,7 @@ struct DSSettingsRow: View {
     let icon: DS.Icon?
     let name: String
     var tint: Color = DS.Color.ink2
+    var valueTint: Color = DS.Color.ink3
     let accessory: Accessory
     var separator = true
 
@@ -24,7 +25,7 @@ struct DSSettingsRow: View {
                 Spacer(minLength: DS.Space.s8)
                 switch accessory {
                 case .link(let value):
-                    Text(value).dsText(DS.Font.tLabel).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                    Text(value).dsText(DS.Font.tLabel).monospacedDigit().foregroundStyle(valueTint)
                         .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                     DSIconView(icon: .chevron, size: SettingsSpec.chevron, color: DS.Color.chevron)
                 case .toggle(let isOn):
