@@ -70,11 +70,12 @@ struct ReviewView: View {
             VStack(alignment: .trailing, spacing: OverviewSpec.headingGap) {
                 Text("攒下").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink2)
                 Text(OverviewDisplay.money(value.saved)).dsText(OverviewSpec.saved)
-                    .foregroundStyle(DS.Color.accentInk).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                    .foregroundStyle(value.saved < 0 ? DS.Color.warnInk : DS.Color.accentInk)
+                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                     .accessibilityLabel(OverviewDisplay.money(value.saved))
                     .accessibilityIdentifier("overviewSaved")
                 if let delta = value.savedDelta {
-                    Text((delta < 0 ? "少攒 " : "多攒 ") + OverviewDisplay.money(abs(delta)))
+                    Text(delta == 0 ? "持平" : (delta < 0 ? "少攒 " : "多攒 ") + OverviewDisplay.money(abs(delta)))
                         .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
                         .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 }

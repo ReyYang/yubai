@@ -32,7 +32,8 @@ extension Finance {
         let count = min(2400, max(0, limit))
         let current = cycle(in: ledger, now: now).start
         var result = ledger.savingHistory.filter { $0.cycleEnd < current }.map {
-            DateInterval(start: $0.cycleStart, end: Dates.addDays(1, to: $0.cycleEnd))
+            let end = min(current, max($0.cycleStart, Dates.addDays(1, to: Dates.day($0.cycleEnd))))
+            return DateInterval(start: $0.cycleStart, end: end)
         }
         for interval in completedCycles(ledger, now: now, limit: count) {
             if !result.contains(where: { $0.start < interval.end && interval.start < $0.end }) { result.append(interval) }

@@ -32,7 +32,7 @@ struct EntrySheetOverlay: View {
         self.model = model
         self.onClose = onClose
         self.onReceipt = onReceipt
-        _motion = State(initialValue: EntrySheetMotion(settled: model.settled, reveals: true))
+        _motion = State(initialValue: EntrySheetMotion(settled: model.settled))
         _displayedMonth = State(initialValue: DSCalendarPopover.initialMonth(for: model.draft.date, now: model.now))
     }
 
@@ -43,8 +43,8 @@ struct EntrySheetOverlay: View {
             ZStack(alignment: .bottom) {
                 EntryScrimView(motion: motion, color: DS.Color.scrim, close: cancel)
                     .ignoresSafeArea()
-                if model.drawer == .purpose {
-                    // Spec-Redlines 写用途: the sheet's color runs on behind the system keyboard, no seam at its corners.
+                if model.drawer == .purpose || model.drawer == .subcategory {
+                    // Spec-Redlines 写用途 / 添加小类: the sheet's color runs on behind the system keyboard, no seam at its corners.
                     DS.Color.bg.frame(height: DS.Radius.sheet)
                         .offset(y: DS.Radius.sheet)
                         .allowsHitTesting(false)
@@ -52,8 +52,7 @@ struct EntrySheetOverlay: View {
                 }
                 if model.categoryOnly {
                     EntryCategoryPanelView(model: model, safeBottom: bottom, maxHeight: maxHeight, confirm: save, titleFocus: $firstFocus)
-                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, fill: DS.Color.bg,
-                                                             base: DS.Color.bg, scrimTap: cancel))
+                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, fill: DS.Color.bg))
                 } else {
                     EntrySheetView(model: model, safeBottom: bottom, maxHeight: maxHeight,
                                    calendarFocus: $calendarFocus, pillFocus: $pillFocus, firstFocus: $firstFocus, formScroll: $formScroll,
@@ -65,7 +64,7 @@ struct EntrySheetOverlay: View {
                         // Always `.all`: switching the mask when a list closes rebuilds the gesture and swallows
                         // the next tap. `sheetDrag` already declines while a list is open.
                         .simultaneousGesture(sheetDrag, including: .all)
-                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, base: DS.Color.bg, scrimTap: cancel))
+                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose))
                         .accessibilityHidden(model.categoryPanel || model.drawer?.isPopover == true)
                 }
                 if model.categoryPanel && !model.categoryOnly {
@@ -376,7 +375,9 @@ struct EntrySheetView: View {
         .accessibilityAddTraits(.isModal)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.tab)
         .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.drawer == .purpose)
+        .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.drawer == .subcategory)
         .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.drawer == .split)
+        .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.subcategories)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.exception == .split)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.lendTo == nil)
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: model.draft.expression.isExpression)
@@ -437,12 +438,19 @@ struct EntrySheetView: View {
             .padding(.horizontal, DS.Space.s20)
         } else {
             // Canvas Q-Lend: a lend takes no category; the row keeps its place so nothing below jumps.
-            EntryCategoryRowView(model: model)
-                .padding(.top, EntrySpec.categoryTop)
-                .padding(.horizontal, EntrySpec.categoryInset)
-                .opacity(model.draft.lendTo == nil ? 1 : 0)
-                .allowsHitTesting(model.draft.lendTo == nil)
-                .accessibilityHidden(model.draft.lendTo != nil)
+            VStack(spacing: .zero) {
+                EntryCategoryRowView(model: model)
+                    .padding(.top, EntrySpec.categoryTop)
+                    .padding(.horizontal, EntrySpec.categoryInset)
+                if model.draft.lendTo == nil && !model.subcategories.isEmpty {
+                    EntrySubcategoryStripView(model: model)
+                        .padding(.top, EntrySpec.subcatStripTop)
+                        .transition(.opacity.animation(DSMotion.animation(.accordion, reduceMotion: reduced, property: .opacity)))
+                }
+            }
+            .opacity(model.draft.lendTo == nil ? 1 : 0)
+            .allowsHitTesting(model.draft.lendTo == nil)
+            .accessibilityHidden(model.draft.lendTo != nil)
         }
     }
 }
@@ -624,23 +632,99 @@ private struct EntryCategoryRowView: View {
         HStack(alignment: .top, spacing: .zero) {
             ForEach(model.topCategories) { category in
                 let selected = category.name == model.draft.category
+                let hint = selected && !category.subcategories.isEmpty
+                    ? "下方有 \(category.subcategories.count) 个小类"
+                    : "选择分类"
                 EntryCategoryCircle(name: selected ? model.draft.subcategory ?? category.name : category.name,
                                     icon: category.entryIcon, selected: selected, ring: ring,
-                                    suggested: model.draft.category == nil && model.shownSuggestion?.category == category.name) {
+                                    suggested: model.draft.category == nil && model.shownSuggestion?.category == category.name,
+                                    hint: hint) {
                     EntryRenderDiagnostics.event("categoryTap")
-                    withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) {
+                    withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) {
                         model.toggle(category: category.name)
                     }
                 }
                 .accessibilityIdentifier("entryCategory_" + category.name)
             }
-            EntryCategoryCircle(name: "全部", icon: .catAll, ring: ring, hint: "展开全部分类") { model.categoryPanel = true }
+            EntryCategoryCircle(name: "全部", icon: .catAll, ring: ring, hint: "展开全部分类") { model.openCategoryPanel() }
                 .accessibilityIdentifier("entryCategoryMore")
         }
         .modifier(EntryShake(trigger: model.categoryPulse))
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced), value: ring)
         .accessibilityElement(children: .contain)
         .accessibilityValue(ring ? "先选分类" : "")
+    }
+}
+
+/// YHU-8 4A: horizontal subcategory chip strip directly below the category circles.
+private struct EntrySubcategoryStripView: View {
+    let model: EntrySheetViewModel
+    @Environment(\.dsReduceMotion) private var reduced
+    @State private var newSubName = ""
+
+    var body: some View {
+        let _ = EntryRenderDiagnostics.hit(.subRow)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DS.Space.s8) {
+                ForEach(model.subcategories, id: \.self) { sub in
+                    let selected = model.draft.subcategory == sub
+                    Button {
+                        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity)) {
+                            model.toggle(subcategory: sub)
+                        }
+                    } label: {
+                        Text(sub).dsText(DS.Font.tPill)
+                            .fontWeight(selected ? .semibold : .regular)
+                            .foregroundStyle(selected ? DS.Color.accentInk : DS.Color.ink2)
+                            .lineLimit(1)
+                            .padding(.horizontal, DS.Space.s12)
+                            .frame(minHeight: DS.Size.chipH)
+                            .dsPill(selected ? DS.Color.accentSoft : DS.Color.surface)
+                            .frame(minHeight: DS.Size.tapMin)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("entrySubcategory_" + sub)
+                }
+                if model.drawer == .subcategory {
+                    DSInlineTextField(title: "新小类", text: $newSubName, autoFocus: true, embedded: true, font: DS.Font.tPill) {
+                        commitNewSub()
+                    }
+                    .submitLabel(.done)
+                    .frame(minWidth: EntrySpec.subcatAddFieldWidth)
+                    .padding(.horizontal, DS.Space.s12)
+                    .frame(height: DS.Size.chipH)
+                    .dsPill(DS.Color.surface)
+                    .frame(minHeight: DS.Size.tapMin)
+                    .accessibilityIdentifier("entrySubcategoryNewField")
+                } else {
+                    Button {
+                        newSubName = ""
+                        model.drawer = .subcategory
+                    } label: {
+                        DS.Icon.add.view(size: EntrySpec.flagClearIcon, color: DS.Color.accentInk)
+                            .frame(width: DS.Size.chipH, height: DS.Size.chipH)
+                            .dsPill(DS.Color.surface)
+                            .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
+                    .accessibilityLabel("添加小类")
+                    .accessibilityIdentifier("entrySubcategoryAdd")
+                }
+            }
+            .padding(.horizontal, DS.Space.s20)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("entrySubcategoryStrip")
+    }
+
+    private func commitNewSub() {
+        let cleaned = newSubName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleaned.isEmpty { _ = model.addSubcategory(cleaned) }
+        newSubName = ""
+        model.drawer = nil
     }
 }
 
@@ -1496,7 +1580,7 @@ struct EntryCategoryPanelView: View {
 
     private func chips(_ category: YubaiCore.Category) -> some View {
         FlowLayout(centered: false) {
-            chip("不分小类", selected: model.draft.category == category.name && model.draft.subcategory == nil) {
+            chip("只记" + category.name, selected: model.draft.category == category.name && model.draft.subcategory == nil) {
                 model.pickInPanel(category.name, subcategory: nil)
                 confirm?()
             }

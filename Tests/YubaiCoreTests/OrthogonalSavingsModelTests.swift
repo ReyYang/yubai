@@ -53,63 +53,52 @@ final class OrthogonalSavingsModelTests: XCTestCase {
         }
     }
 
-    // MARK: 2. Rule 2 — Manual putBack allocation (.cyclePlan vs .extra) and windfall income
+    // MARK: 2. Rule 2 — Manual putBack is independent of 本月先攒 (YHU-8) and windfall income
 
-    func testManualPutBackCyclePlanVsExtraAndZeroRemainingDefault() throws {
+    func testManualPutBackAlwaysCapsAtSpendableAndNeverOffsetsMonthlyPlan() throws {
         let (initial, _, _, _, _) = baseLedger()
-        XCTAssertTrue(Reserve.needsPutBackAllocationChoice(initial, now: now))
+        XCTAssertFalse(Reserve.needsPutBackAllocationChoice(initial, now: now))
 
-        // Option 1: 计入本月计划 — 2,000 into plan
-        var planLedger = initial
-        let planPreview = Reserve.transferPreview(planLedger, direction: .putBack, amount: 200_000, allocation: .cyclePlan, now: now)
-        XCTAssertTrue(planPreview.valid)
-        XCTAssertEqual(planPreview.savedAfter, 6_700_000)
-        XCTAssertEqual(planPreview.remainingSavingAfter, 300_000)
-        XCTAssertEqual(planPreview.availableAfter, 1_000_000)
+        // Manual putBack (even if a legacy caller passes `.cyclePlan`) moves cash from 还能花 into 存着
+        // without reducing 本月先攒.
+        var ledger = initial
+        let preview = Reserve.transferPreview(ledger, direction: .putBack, amount: 200_000, allocation: .cyclePlan, now: now)
+        XCTAssertTrue(preview.valid)
+        XCTAssertEqual(preview.savedAfter, 6_700_000)
+        XCTAssertEqual(preview.remainingSavingAfter, 500_000)
+        XCTAssertEqual(preview.availableAfter, 800_000)
 
-        let planTransfer = try Reserve.transfer(.putBack, amount: 200_000, allocation: .cyclePlan, in: &planLedger, now: now)
-        XCTAssertTrue(planTransfer.countsTowardPlan)
-        let midPlan = Finance.funds(planLedger, now: now)
-        XCTAssertEqual(midPlan.fixedSavingsTotal, 6_700_000)
-        XCTAssertEqual(midPlan.spendable.remainingSaving, 300_000)
-        XCTAssertEqual(midPlan.spendable.rawR, 1_000_000)
+        let transfer = try Reserve.transfer(.putBack, amount: 200_000, allocation: .cyclePlan, in: &ledger, now: now)
+        XCTAssertFalse(transfer.countsTowardPlan)
+        XCTAssertNil(transfer.allocation)
+        let mid = Finance.funds(ledger, now: now)
+        XCTAssertEqual(mid.fixedSavingsTotal, 6_700_000)
+        XCTAssertEqual(mid.spendable.remainingSaving, 500_000)
+        XCTAssertEqual(mid.spendable.rawR, 800_000)
 
-        Savings.closeCycles(&planLedger, now: nextMonth)
-        planLedger = try LedgerCodec.decode(LedgerCodec.encode(planLedger))
-        XCTAssertEqual(planLedger.fixedSavingsTotal(now: nextMonth), 7_000_000)
-        XCTAssertEqual(planLedger.savingHistory.last?.saved, 500_000)
-        XCTAssertEqual(planLedger.savingHistory.last?.depositsApplied, 200_000)
-        XCTAssertNil(planLedger.savingHistory.last?.shortfall)
+        // Cannot putBack more than current 还能花 (800,000), even though 还能花 + 先攒 = 1,300,000
+        XCTAssertFalse(Reserve.transferPreview(ledger, direction: .putBack, amount: 800_001, allocation: .cyclePlan, now: now).valid)
+        XCTAssertThrowsError(try Reserve.transfer(.putBack, amount: 800_001, allocation: .cyclePlan, in: &ledger, now: now)) {
+            XCTAssertEqual($0 as? YubaiError, .invalid("还能花的金额不够。"))
+        }
 
-        // Option 2: 额外存入 — 2,000 extra on top of plan
-        var extraLedger = initial
-        let extraTransfer = try Reserve.transfer(.putBack, amount: 200_000, allocation: .extra, in: &extraLedger, now: now)
-        XCTAssertFalse(extraTransfer.countsTowardPlan)
-        let midExtra = Finance.funds(extraLedger, now: now)
-        XCTAssertEqual(midExtra.fixedSavingsTotal, 6_700_000)
-        XCTAssertEqual(midExtra.spendable.remainingSaving, 500_000)
-        XCTAssertEqual(midExtra.spendable.rawR, 800_000)
+        // Legacy archive containing an open-cycle `.cyclePlan` transfer also does not offset 本月先攒
+        var legacyOpen = initial
+        legacyOpen.savingsTransfers = [SavingsTransfer(id: UUID(), date: now, cycleStart: opening,
+                                                       direction: .putBack, amount: 200_000, fromSetAside: 0, allocation: .cyclePlan)]
+        let legacyDecoded = try LedgerCodec.decode(LedgerCodec.encode(legacyOpen))
+        XCTAssertFalse(legacyDecoded.savingsTransfers[0].countsTowardPlan)
+        XCTAssertEqual(Finance.spendableBreakdown(legacyDecoded, now: now).remainingSaving, 500_000)
+        XCTAssertEqual(Finance.spendableBreakdown(legacyDecoded, now: now).rawR, 800_000)
 
-        Savings.closeCycles(&extraLedger, now: nextMonth)
-        XCTAssertEqual(extraLedger.fixedSavingsTotal(now: nextMonth), 7_200_000)
-        XCTAssertEqual(extraLedger.savingHistory.last?.saved, 500_000)
-        XCTAssertNil(extraLedger.savingHistory.last?.shortfall)
-
-        // Excess above remainingSaving acts as extra savings; once remaining == 0, defaults to .extra
-        var overPlanLedger = initial
-        try Reserve.transfer(.putBack, amount: 700_000, allocation: .cyclePlan, in: &overPlanLedger, now: now)
-        let afterOver = Finance.funds(overPlanLedger, now: now)
-        XCTAssertEqual(afterOver.fixedSavingsTotal, 7_200_000)
-        XCTAssertEqual(afterOver.spendable.remainingSaving, 0)
-        XCTAssertEqual(afterOver.spendable.rawR, 800_000)
-        XCTAssertFalse(Reserve.needsPutBackAllocationChoice(overPlanLedger, now: now))
-
-        // Remaining is now 0: even passing `.cyclePlan` stores as `.extra`
-        let extraWhenZero = try Reserve.transfer(.putBack, amount: 100_000, allocation: .cyclePlan, in: &overPlanLedger, now: now)
-        XCTAssertNil(extraWhenZero.allocation)
-        XCTAssertFalse(extraWhenZero.countsTowardPlan)
-        XCTAssertEqual(Finance.funds(overPlanLedger, now: now).fixedSavingsTotal, 7_300_000)
-        XCTAssertEqual(Finance.funds(overPlanLedger, now: now).spendable.rawR, 700_000)
+        // Closing cycle merges full 500,000 on top of manual 200,000 → 7,200,000, and exposes 800,000 leftover
+        Savings.closeCycles(&ledger, now: nextMonth)
+        ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 7_200_000)
+        XCTAssertEqual(ledger.savingHistory.last?.saved, 500_000)
+        XCTAssertNil(ledger.savingHistory.last?.depositsApplied)
+        XCTAssertNil(ledger.savingHistory.last?.shortfall)
+        XCTAssertEqual(Savings.pendingLeftover(in: ledger)?.unspent, 800_000)
     }
 
     func testWindfallIncomeIntoFixedSavingsDoesNotOffsetMonthlyPlan() throws {
@@ -462,18 +451,21 @@ final class OrthogonalSavingsModelTests: XCTestCase {
         XCTAssertEqual(Finance.spendableBreakdown(modern, now: now).remainingSaving, 500_000)
     }
 
-    func testFixedIncomeSavingsPlanCreditsPlanWhileUnknownBalanceCloseDoesNotEmitShortfall() throws {
-        // 1. Fixed income plan (`planID != nil`, `intoFixedSavings == true`) still fulfills monthly plan
+    func testFixedIncomeSavingsPlanDoesNotOffsetPlanAndUnknownBalanceCloseEmitsNoShortfall() throws {
+        // 1. YHU-8: Fixed income plan (`planID != nil`, `intoFixedSavings == true`) goes straight into 存着 without offsetting 本月先攒
         var (ledger, bankA, _, _, _) = baseLedger(cash: 8_000_000, saved: 6_500_000, monthlyTarget: 500_000)
+        let before = Finance.spendableBreakdown(ledger, now: now)
         var plan = Plan(title: "公积金", amount: 500_000, dueDate: now, inflow: true, nature: .income, intoFixedSavings: true)
         plan.accountID = bankA.id
         ledger.plans = [plan]
         let settle = try FixedFlows.settle(planID: plan.id, occurrence: now, in: ledger, now: now)
         try settle.apply(to: &ledger)
-        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: now).remainingSaving, 0)
+        let after = Finance.spendableBreakdown(ledger, now: now)
+        XCTAssertEqual(after.remainingSaving, 500_000)
+        XCTAssertEqual(after.rawR, before.rawR)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 7_000_000)
 
-        // 2. Ledger without known opening balance (`!offersFormula`) must not emit a fake shortfall on close
+        // 2. Ledger without known opening balance (`!offersFormula`) emits neither shortfall nor leftover prompt on close
         var unknown = Ledger()
         var wallet = Account(name: "现金", kind: .cash, at: opening)
         wallet.reconciled = false
@@ -485,5 +477,192 @@ final class OrthogonalSavingsModelTests: XCTestCase {
         Savings.closeCycles(&unknown, now: nextMonth)
         XCTAssertNil(unknown.savingHistory.last?.shortfall)
         XCTAssertNil(Reserve.topupOffer(unknown, now: nextMonth))
+        XCTAssertNil(Savings.pendingLeftover(in: unknown))
+    }
+
+    // MARK: 7. YHU-8 — Unified cycle settlement (reserve truncation, surplus leftover, queue priority, multi-cycle gap)
+
+    func testHeavyOverspendTruncatesPriorReserveAndCombinesTotalShortfall() throws {
+        // Owner confirmed scenario: 存着 6,000 + 先攒 3,000 = 9,000; 期末净现金 5,000 → 截断老存着到 5,000, 总缺口 4,000
+        for seedViaTransfer in [false, true] {
+            var ledger = Ledger()
+            let bank = Account(name: "工资卡", kind: .bank, balance: 900_000, at: opening)
+            ledger.accounts = [bank]
+            ledger.cycleAnchor = .calendarMonth
+            ledger.savingRule = .fixed(300_000)
+            if seedViaTransfer {
+                // Ensure truncation works even when raw `ledger.fixedSavings == 0` and all 6,000 came from SavingsTransfer.
+                ledger.fixedSavings = 0
+                try Reserve.transfer(.putBack, amount: 600_000, in: &ledger, now: d("2026-11-02 10:00:00"))
+            } else {
+                ledger.fixedSavings = 600_000
+            }
+            ledger.entries.append(Entry(date: d("2026-11-15 12:00:00"), amount: 400_000, accountID: bank.id, title: "大额消费"))
+            let preClose = d("2026-12-01 00:00:00").addingTimeInterval(-0.001)
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: preClose), 600_000)
+            XCTAssertEqual(Finance.spendableBreakdown(ledger, now: now).rawR, -400_000)
+
+            Savings.closeCycles(&ledger, now: nextMonth)
+            ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+            try ledger.validate()
+
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 500_000, "老存着按净现金截断至 5,000")
+            XCTAssertLessThanOrEqual(ledger.fixedSavingsTotal(now: nextMonth), Finance.funds(ledger, now: nextMonth).cash)
+            XCTAssertEqual(WeeklyLetter.snapshot(ledger, at: preClose).fixedSavingsTotal(now: preClose), 600_000, "结期前快照保持未截断前的 6,000")
+
+            let record = try XCTUnwrap(ledger.savingHistory.last)
+            XCTAssertEqual(record.saved, 0)
+            XCTAssertEqual(record.reserveTruncated, 100_000)
+            XCTAssertEqual(record.shortfall, 400_000)
+            XCTAssertNil(Savings.pendingLeftover(in: ledger))
+
+            let overview = Reserve.overview(ledger, now: nextMonth)
+            let truncLine = try XCTUnwrap(overview.lines.first { $0.id.hasPrefix("truncated:") })
+            XCTAssertEqual(truncLine.title, "11 月结期冲抵")
+            XCTAssertEqual(truncLine.amount, -100_000)
+            XCTAssertEqual(truncLine.kind, .adjust)
+
+            let offer = try XCTUnwrap(Reserve.topupOffer(ledger, now: nextMonth))
+            XCTAssertEqual(offer.amount, 400_000)
+            XCTAssertEqual(offer.shortfallAmount, 400_000)
+
+            // Branch 1: 下期补齐 → next cycle target becomes 3,000 + 4,000 = 7,000 (`paybackSaving = 4,000`)
+            var makeUp = ledger
+            makeUp.entries.append(Entry(date: nextMonth, amount: 1_000_000, nature: .income, accountID: bank.id, title: "12月工资"))
+            try Reserve.resolveTopup(offer, choice: .makeUpNextCycle, in: &makeUp, now: nextMonth)
+            let decBreakdown = Finance.spendableBreakdown(makeUp, now: nextMonth)
+            XCTAssertEqual(decBreakdown.plannedSaving, 700_000)
+            XCTAssertEqual(decBreakdown.paybackSaving, 400_000)
+            XCTAssertEqual(decBreakdown.rawR, 300_000)
+
+            // Close Cycle 2 with enough cash → 存着 recovers to 12,000 (= 6,000 + 3,000 + 3,000), Cycle 3 resets to 3,000
+            Savings.closeCycles(&makeUp, now: thirdMonth)
+            makeUp = try LedgerCodec.decode(LedgerCodec.encode(makeUp))
+            try makeUp.validate()
+            XCTAssertEqual(makeUp.fixedSavingsTotal(now: thirdMonth), 1_200_000)
+            XCTAssertNil(makeUp.savingHistory.last?.shortfall)
+            XCTAssertEqual(Finance.spendableBreakdown(makeUp, now: thirdMonth).plannedSaving, 300_000)
+            XCTAssertEqual(Finance.spendableBreakdown(makeUp, now: thirdMonth).paybackSaving, 0)
+
+            // Branch 2: 本期认亏 → 存着 stays 5,000, Cycle 2 target stays 3,000
+            var forgive = ledger
+            try Reserve.resolveTopup(offer, choice: .forgive, in: &forgive, now: nextMonth)
+            forgive = try LedgerCodec.decode(LedgerCodec.encode(forgive))
+            try forgive.validate()
+            XCTAssertEqual(forgive.fixedSavingsTotal(now: nextMonth), 500_000)
+            XCTAssertEqual(Finance.spendableBreakdown(forgive, now: nextMonth).plannedSaving, 300_000)
+            XCTAssertEqual(Finance.spendableBreakdown(forgive, now: nextMonth).paybackSaving, 0)
+            XCTAssertNil(Reserve.topupOffer(forgive, now: thirdMonth))
+        }
+    }
+
+    func testLightOverspendMergesAvailableCashWithoutTruncatingPriorReserve() throws {
+        var (ledger, _, _, _, _) = baseLedger(cash: 850_000, saved: 600_000, monthlyTarget: 300_000)
+        Savings.closeCycles(&ledger, now: nextMonth)
+        try ledger.validate()
+        let record = try XCTUnwrap(ledger.savingHistory.last)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 850_000)
+        XCTAssertEqual(record.saved, 250_000)
+        XCTAssertNil(record.reserveTruncated)
+        XCTAssertEqual(record.shortfall, 50_000)
+        XCTAssertNil(Savings.pendingLeftover(in: ledger))
+    }
+
+    func testSurplusCloseLeftoverPriorityDelayedSaveAndUndo() throws {
+        var ledger = Ledger()
+        let bank = Account(name: "工资卡", kind: .bank, balance: 1_020_000, at: opening)
+        ledger.accounts = [bank]
+        ledger.cycleAnchor = .payday
+        let salary = Plan(title: "工资", amount: 1_000_000, dueDate: d("2026-11-01"), frequency: .monthly, inflow: true, nature: .income)
+        ledger.plans = [salary]
+        ledger.fixedSavings = 650_000
+        ledger.savingRule = .fixed(300_000)
+        // Take 500 from 存着 mid-cycle so Dec 1 has BOTH a prior withdrawal (priority 1) and leftover (priority 2)
+        try Reserve.transfer(.take, amount: 50_000, in: &ledger, now: d("2026-11-10 10:00:00"))
+        // At close: cash = 1,020,000, 存着 = 600,000, 先攒 = 300,000 → unspent = 120,000
+        Savings.closeCycles(&ledger, now: nextMonth)
+        ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+        try ledger.validate()
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 900_000)
+
+        let pending = try XCTUnwrap(Savings.pendingLeftover(in: ledger))
+        XCTAssertEqual(pending.unspent, 120_000)
+
+        let queue = HomeButler.queue(ledger, now: nextMonth)
+        let topupIndex = try XCTUnwrap(queue.firstIndex { if case .savingsTopup = $0 { return true }; return false })
+        let leftoverIndex = try XCTUnwrap(queue.firstIndex { if case .cycleLeftover = $0 { return true }; return false })
+        XCTAssertLessThan(topupIndex, leftoverIndex, "先缺口/补回 (priority 1)、后余钱 (priority 2)")
+        XCTAssertFalse(queue[leftoverIndex].isDismissible)
+
+        // New cycle salary arrives Dec 1, then user spends heavily so available on Dec 20 is only 50,000 (< 120,000)
+        var decSalary = Entry(date: nextMonth, amount: 1_000_000, nature: .income, accountID: bank.id, title: "12月工资")
+        decSalary.planID = salary.id; decSalary.occurrence = d("2026-12-01")
+        ledger.entries.append(decSalary)
+        ledger.entries.append(Entry(date: d("2026-12-10 12:00:00"), amount: 770_000, accountID: bank.id, title: "大笔开销"))
+        // Now Dec cash = 1,250,000, 存着 = 900,000, 先攒 = 300,000 → available = 50,000
+        let dec18 = d("2026-12-18 12:00:00")
+        let dec20 = d("2026-12-20 12:00:00")
+        XCTAssertEqual(Finance.funds(ledger, now: dec20).available, 50_000)
+        XCTAssertEqual(Savings.savableLeftover(for: pending, in: ledger, now: dec20), 50_000)
+
+        // Full 120,000 is rejected when current available is only 50,000
+        XCTAssertThrowsError(try Savings.resolveLeftover(cycleStart: pending.cycleStart, choice: .save, in: &ledger, now: dec20)) {
+            XCTAssertEqual($0 as? YubaiError, .invalid("还能花的金额不够。"))
+        }
+
+        // Saving the currently available 50,000 posts at Dec 20 without rewriting Dec 18 historical balance
+        try Savings.resolveLeftover(cycleStart: pending.cycleStart, choice: .save, amount: 50_000, in: &ledger, now: dec20)
+        ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+        try ledger.validate()
+        XCTAssertNil(Savings.pendingLeftover(in: ledger))
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: dec18), 900_000, "确认入账按当下时间，不倒插改写历史余额")
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: dec20), 950_000)
+        XCTAssertEqual(Finance.funds(ledger, now: dec20).available, 0)
+
+        let transferID = try XCTUnwrap(ledger.savingHistory.last?.leftoverTransferID)
+        let overview = Reserve.overview(ledger, now: dec20)
+        XCTAssertFalse(overview.lines.contains { $0.id.hasPrefix("leftover:") }, "不再重复输出旧 leftover 行")
+        let transferLine = try XCTUnwrap(overview.lines.first { $0.id == "transfer:" + transferID.uuidString })
+        XCTAssertEqual(transferLine.title, "上期多剩")
+        XCTAssertEqual(transferLine.amount, 50_000)
+
+        // Undo leftover transfer cleanly restores 存着 and resets cycle leftover
+        try Reserve.undoTransfer(transferID, in: &ledger, now: dec20)
+        ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+        try ledger.validate()
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: dec20), 900_000)
+        XCTAssertEqual(ledger.savingHistory.last?.leftover, 0)
+        XCTAssertNil(ledger.savingHistory.last?.leftoverTransferID)
+        XCTAssertEqual(ledger.savingHistory.last?.leftoverChoice, .keep)
+    }
+
+    func testMultiCycleGapSettlesOlderPromptsAndOnlyAsksLatestClosedCycle() throws {
+        // Case 1: Cycle 1 had unanswered leftover, Cycle 2 closes with shortfall → Cycle 1 auto-kept, only Cycle 2 shortfall asked
+        var ledger = Ledger()
+        let oct = d("2026-10-01 00:00:00")
+        let bank = Account(name: "工资卡", kind: .bank, balance: 1_000_000, at: oct)
+        ledger.accounts = [bank]
+        ledger.cycleAnchor = .calendarMonth
+        ledger.fixedSavings = 400_000
+        ledger.savingRule = .fixed(300_000)
+        Savings.closeCycles(&ledger, now: d("2026-11-01 12:00:00"))
+        XCTAssertEqual(Savings.pendingLeftover(in: ledger)?.cycleStart, oct)
+
+        // User ignores Nov leftover prompt and overspends in Nov so Dec 1 closes with shortfall
+        ledger.entries.append(Entry(date: d("2026-11-15 12:00:00"), amount: 200_000, accountID: bank.id, title: "消费"))
+        Savings.closeCycles(&ledger, now: nextMonth)
+        ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+        try ledger.validate()
+        XCTAssertEqual(ledger.savingHistory[0].leftoverChoice, .keep)
+        XCTAssertNil(Savings.pendingLeftover(in: ledger))
+        XCTAssertEqual(Reserve.topupOffer(ledger, now: nextMonth)?.shortfallAmount, 200_000)
+
+        // User also ignores Dec shortfall prompt; Cycle 3 (Dec) closes with surplus → Cycle 2 shortfall auto-forgiven, only Cycle 3 leftover asked
+        ledger.entries.append(Entry(date: d("2026-12-05 12:00:00"), amount: 600_000, nature: .income, accountID: bank.id, title: "12月工资"))
+        Savings.closeCycles(&ledger, now: thirdMonth)
+        ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+        try ledger.validate()
+        XCTAssertNil(Reserve.topupOffer(ledger, now: thirdMonth), "旧期未答复缺口自动认亏，跨多期只问最近刚结束一期")
+        XCTAssertEqual(Savings.pendingLeftover(in: ledger)?.cycleStart, d("2026-12-01"))
     }
 }

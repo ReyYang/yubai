@@ -158,7 +158,7 @@ struct ReceiptCapturePage: View {
         self.photo = photo
         self.retake = retake
         self.close = close
-        _motion = State(initialValue: EntrySheetMotion(settled: RedrawFixture.current.map { !$0.revealsLive } ?? false, reveals: true))
+        _motion = State(initialValue: EntrySheetMotion(settled: RedrawFixture.current.map { !$0.revealsLive } ?? false))
         let account = ManualBookkeeping.defaultAccount(in: store.ledger.current)?.id
         _accountID = State(initialValue: account)
         _initialAccountID = State(initialValue: account)

@@ -98,7 +98,7 @@ public enum ReadOnlyTool: String, CaseIterable, AssistantTool {
                 "cycle_spent": .money(f.cycleSpent), "due_rest": .money(f.dueRest),
                 "headline_title": .string(f.spendable.headlineTitle), "headline_amount": .money(f.spendable.headlineAmount),
                 "raw_remaining": .money(f.spendable.rawR), "deficit": .money(f.spendable.deficit),
-                "cycle_saved": .money(f.spendable.depositsApplied),
+                "cycle_saved": .money(OverviewAnalytics.review(in: ctx.ledger, selection: .current, now: ctx.now).saved),
                 "planned_saving": .money(f.spendable.plannedSaving), "remaining_saving": .money(f.spendable.remainingSaving),
                 "formula_available": .bool(f.spendable.offersFormula),
                 "living": .money(f.living), "uncertain": .money(f.uncertainInflow), "expected_income": .money(f.expectedIncome),

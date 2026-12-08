@@ -6,7 +6,7 @@ public enum HomeTask: Identifiable, Equatable, Sendable {
     case payday(Payday.Due), bill(Occurrence), gap(Reconciliation.Gap)
     case salary(SalaryCandidate), imports(PendingImportOrganization), butler(ButlerCard)
     case renewal(HomeRenewal), overspend(Overspend.Options), cooldown(WishItem), restraint(HomeRestraint)
-    case funding(HomeFunding), savingsTopup(SavingsTopupOffer)
+    case funding(HomeFunding), savingsTopup(SavingsTopupOffer), cycleLeftover(CycleSaving)
     case suggestion(ButlerSuggestion), suggestionReview(ButlerReview)
     case balanceMismatch(Reconciliation.Mismatch), billHeadsUp(Occurrence)
 
@@ -26,17 +26,19 @@ public enum HomeTask: Identifiable, Equatable, Sendable {
         case .restraint(let v): v.id
         case .funding(let v): v.id
         case .savingsTopup(let v): v.id
+        case .cycleLeftover(let v): "cycleLeftover:" + Dates.text(v.cycleStart)
         case .suggestion(let v): v.taskID
         case .suggestionReview(let v): v.taskID
         }
     }
     public var isDismissible: Bool {
-        switch self { case .overspend, .payday, .savingsTopup: false; default: true }
+        switch self { case .overspend, .payday, .savingsTopup, .cycleLeftover: false; default: true }
     }
     public var priority: Int {
         switch self {
         case .overspend: return 0
         case .payday, .savingsTopup: return 1
+        case .cycleLeftover: return 2
         case .balanceMismatch: return 3
         case .billHeadsUp: return 4
         case .restraint: return 5
@@ -86,6 +88,7 @@ public enum HomeButler {
         let payday = Payday.due(in: ledger, now: now)
         if let payday { items.append(.payday(payday)) }
         if let offer = Reserve.topupOffer(ledger, now: now) { items.append(.savingsTopup(offer)) }
+        if let leftover = Savings.pendingLeftover(in: ledger) { items.append(.cycleLeftover(leftover)) }
         items += funding(ledger, now: now).map(HomeTask.funding)
         for bill in funds.occurrences where (bill.planID != nil || bill.rentID != nil) && Dates.day(bill.date) <= today {
             if bill.inflow && bill.planID == payday?.planID { continue }

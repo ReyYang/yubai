@@ -7,9 +7,9 @@ enum HomeFixture: Equatable {
     case budget(Budget)
     case bill(Bill, menu: Bool)
 
-    enum Home: String { case normal, tight, over, nopay, empty, search, running, often, worst, shortfall, noBills = "no-bills" }
+    enum Home: String { case normal, tight, over, nopay, empty, search, running, often, worst, shortfall, shortfallTruncated = "shortfall-truncated", leftover, leftoverCapped = "leftover-capped", noBills = "no-bills" }
     enum Budget: String { case view, edit }
-    enum Bill: String { case none, partial, expense, reimburse, income, transfer, deposit, large }
+    enum Bill: String { case none, partial, expense, reimburse, income, directDeposit = "direct-deposit", transfer, deposit, large }
 
     static let current: Self? = {
         #if DEBUG
@@ -176,6 +176,10 @@ enum HomeFixture: Equatable {
                 entry = add("工资", 1_850_000, "工资", Dates.day(now), nature: .income) {
                     $0.countsFromCycleStart = Dates.addDays(1, to: Dates.day(now))
                 }
+            case .directDeposit:
+                entry = add("年终奖金", 500_000, "工资", Self.day(22, time: "10:00"), nature: .income) {
+                    $0.intoFixedSavings = true
+                }
             case .transfer:
                 entry = add("还信用卡", 321_680, "内部移动", Self.day(23, time: "09:12"),
                             nature: .repayment, destination: credit)
@@ -272,7 +276,7 @@ enum HomeFixture: Equatable {
                 if balance > 0 { _ = add("其他", balance, "其他", date, source: Self.dailySource) }
             }
             if mode != .nopay && mode != .empty {
-                let result: Int64 = mode == .tight ? 126_840 : mode == .over ? -532_650 : mode == .worst ? 12_840_650 : 626_840
+                let result: Int64 = mode == .tight ? 126_840 : mode == .over ? -532_650 : mode == .leftoverCapped ? 30_000 : mode == .worst ? 12_840_650 : 626_840
                 let expenses = ledger.entries.filter { $0.nature == .expense && $0.date >= start }.reduce(Int64(0)) { $0 + $1.amount }
                 addSalary(expenses + result + 500_000 + 38_600)
             }
@@ -285,6 +289,33 @@ enum HomeFixture: Equatable {
                                 saved: 300_000,
                                 shortfall: 200_000)
                 ]
+            }
+            if mode == .shortfallTruncated {
+                ledger.savingHistory = [
+                    CycleSaving(cycleStart: Dates.addMonths(-1, to: start),
+                                cycleEnd: Dates.addDays(-1, to: start),
+                                income: 1_500_000,
+                                target: 300_000,
+                                saved: 0,
+                                shortfall: 400_000,
+                                reserveTruncated: 100_000)
+                ]
+            }
+            if mode == .leftover || mode == .leftoverCapped {
+                ledger.savingHistory = [
+                    CycleSaving(cycleStart: Dates.addMonths(-1, to: start),
+                                cycleEnd: Dates.addDays(-1, to: start),
+                                income: 1_850_000,
+                                target: 500_000,
+                                saved: 500_000,
+                                unspent: 120_000,
+                                leftoverChoice: nil)
+                ]
+            }
+            if mode == .over || mode == .leftoverCapped {
+                let desiredAvailable: Int64 = mode == .over ? -532_650 : 30_000
+                let currentAvailable = Finance.funds(ledger, now: now).available
+                ledger.accounts[0].anchorBalance -= (currentAvailable - desiredAvailable)
             }
             return (ledger, nil)
         }

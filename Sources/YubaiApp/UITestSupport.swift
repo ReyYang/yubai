@@ -520,12 +520,13 @@ enum UITestSupport {
         if script == "import" {
             ledger.entries = [Entry(date: now.addingTimeInterval(-60), amount: 1600, accountID: account.id, title: "原有午饭", category: "餐饮")]
         } else {
-            // Two lunches at one price make a 常用 row.
+            // Seed two lunches (30-day history) plus an explicit manual 常用 row for OftenMenuTests.
             ledger.entries = [1, 2].map { days in
                 var entry = Entry(date: Dates.addDays(-days, to: now), amount: 2500, accountID: account.id, title: "午饭", category: "餐饮")
                 entry.recordedAt = entry.date
                 return entry
             }
+            try EntryHistory.addRepeat(purpose: "午饭", amount: 2500, category: "餐饮", accountID: account.id, in: &ledger, now: now)
         }
         try repository.save(ledger, reason: "合成测试夹具")
     }

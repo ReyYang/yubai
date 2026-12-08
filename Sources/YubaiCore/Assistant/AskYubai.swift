@@ -62,7 +62,7 @@ public struct JudgePurchaseTool: AssistantTool {
                 "overspend_after_purchase": .money(max(0, amount - funds.spendable.rawR)),
                 "bills_short_after_purchase": .money(max(0, amount - funds.spendable.rawR - funds.spendable.remainingSaving)),
                 "fixed_savings": .money(funds.fixedSavingsTotal), "saving_target": .money(funds.savingTarget),
-                "cycle_saved": .money(funds.spendable.depositsApplied), "remaining_saving": .money(funds.spendable.remainingSaving), "forecast": forecast,
+                "cycle_saved": .money(OverviewAnalytics.review(in: ctx.ledger, selection: .current, now: ctx.now).saved), "remaining_saving": .money(funds.spendable.remainingSaving), "forecast": forecast,
                 "upcoming_payments": .array(funds.occurrences.filter { !$0.inflow }.map { .object([
                     "title": .string($0.title), "date": .string(Dates.text($0.date)), "amount": .money($0.amount)]) }), "warnings": .strings(funds.warnings)]),
             "habit": habit, "similar_recent": similar,

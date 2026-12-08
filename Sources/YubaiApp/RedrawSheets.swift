@@ -81,11 +81,12 @@ struct RevealSheetContainer<Content: View>: View {
                         // the keyboard's first 8 pt, so an interactive pull-down lands at rest without a step.
                         .safeAreaPadding(.bottom, rise + min(rise, DS.Space.s8))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .background(DS.Color.bg)
+                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
                         // Once the sheet owns the drag, the control under the finger lets go and the form stops scrolling.
                         .disabled(dragOwned == true)
                         .simultaneousGesture(drag, including: .all)
-                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose,
-                                                             base: DS.Color.bg, scrimTap: requestClose))
+                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, fill: DS.Color.bg))
                         .padding(.top, geo.safeAreaInsets.top + top)
                         .accessibilityElement(children: .contain)
                         .accessibilityAddTraits(.isModal)

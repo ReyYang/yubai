@@ -303,7 +303,9 @@ final class ButlerDigestTests: XCTestCase {
         let value = parsed([row(ledger, action: .object(["kind": .string("save_leftover"), "cycle_start": .string(start)]))], ledger: ledger)[0]
         ButlerIntelligence.enqueue([value], in: &ledger, now: now)
         try ButlerSuggestions.answer(value.id, .accept, in: &ledger, now: now)
-        XCTAssertEqual(ledger.fixedSavings, 12345)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 12345)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: Dates.addDays(-1, to: now)), 0)
+        XCTAssertNotNil(ledger.savingHistory[0].leftoverTransferID)
         XCTAssertThrowsError(try ButlerSuggestions.answer(value.id, .accept, in: &ledger, now: now))
     }
     func testRefundAndPersonalShareUseFinanceMathExactly() {

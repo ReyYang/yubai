@@ -39,11 +39,13 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
     func testReviewPeriodsCustomCalendarAndQuickRanges() {
         launch(["-YubaiReviewFixture", "review"])
         label("overviewSpent", contains: "6,845.60")
-        XCTAssertEqual(element("overviewSaved").label, "0.00")
+        // YHU-8: 复盘「已攒」= 本期进账 (18,500.00) − 本期实花 (6,845.60) = 11,654.40.
+        XCTAssertEqual(element("overviewSaved").label, "11,654.40")
         label("overviewPeriod", contains: "11.10")
         tap("overviewPeriod"); tap("overviewPeriod_previous")
         label("overviewPeriod", contains: "上期")
-        label("overviewSaved", contains: "4,380.00")
+        // YHU-8: 上期「已攒」= 上期进账 (18,500.00) − 上期实花 (6,328.50) = 12,171.50.
+        label("overviewSaved", contains: "12,171.50")
         tap("overviewPeriod"); tap("overviewPeriod_custom")
         tap("overviewQuick_lastThreeCycles"); label("overviewDate_start", contains: "2026.09.10")
         tap("overviewQuick_samePeriodLastYear"); label("overviewDate_start", contains: "2025.11.10")

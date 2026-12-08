@@ -92,7 +92,61 @@ final class AIPreferencesTests: XCTestCase {
         XCTAssertTrue(Wishlist.cooldownDue(ledger, now: now.addingTimeInterval(48 * 3600 - 1)).isEmpty)
         XCTAssertEqual(Wishlist.cooldownDue(ledger, now: now.addingTimeInterval(48 * 3600)).count, 1)
     }
-    func testPinHideReorderAndUnpinRepeatsPersistAndInvalidateCache() throws {
+    func testManualRepeatsCRUDAndThirtyDaySuggestionChips() throws {
+        var ledger = frequentLedger(purpose: "午饭", amount: 2_500)
+        let extraAccount = Account(name: "现金", kind: .cash, at: now)
+        ledger.accounts.append(extraAccount)
+        let foodSub = try XCTUnwrap(ledger.categories.first { $0.name == "餐饮" }?.subcategories.first)
+        let transportSub = try XCTUnwrap(ledger.categories.first { $0.name == "交通" }?.subcategories.first)
+
+        // Decision 2A: repeats stays empty until manually added; 30-day history surfaces only as suggestions.
+        XCTAssertTrue(EntryHistory.repeats(in: ledger, now: now, limit: 10).isEmpty)
+        let suggested = EntryHistory.suggestedRepeats(in: ledger, now: now)
+        XCTAssertEqual(suggested.map(\.purpose), ["午饭"])
+        XCTAssertEqual(suggested.first?.amount, 2_500)
+
+        // Adding a manual repeat with full metadata puts it at the top and filters it out of suggestions.
+        try EntryHistory.addRepeat(purpose: "午饭", amount: 2_500, category: "餐饮", subcategory: foodSub,
+                                   accountID: ledger.accounts[0].id, in: &ledger, now: now)
+        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: now).count, 1)
+        XCTAssertTrue(EntryHistory.suggestedRepeats(in: ledger, now: now).isEmpty)
+
+        // Adding a second manual item inserts at index 0; adding an exact duplicate moves it to top without duplicating.
+        try EntryHistory.addRepeat(purpose: "咖啡", amount: 1_800, category: "餐饮", subcategory: nil,
+                                   accountID: extraAccount.id, in: &ledger, now: now)
+        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: now).map(\.purpose), ["咖啡", "午饭"])
+        try EntryHistory.addRepeat(purpose: "午饭", amount: 2_500, category: "餐饮", subcategory: foodSub,
+                                   accountID: ledger.accounts[0].id, in: &ledger, now: now)
+        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: now).map(\.purpose), ["午饭", "咖啡"])
+
+        // Editing in-place preserves ID and list index.
+        let editedID = try XCTUnwrap(EntryHistory.repeats(in: ledger, now: now).last?.id)
+        try EntryHistory.updateRepeat(id: editedID, purpose: "地铁通勤", amount: 600, category: "交通",
+                                      subcategory: transportSub, accountID: extraAccount.id, in: &ledger)
+        let afterEdit = EntryHistory.repeats(in: ledger, now: now)
+        XCTAssertEqual(afterEdit.map(\.id).last, editedID)
+        XCTAssertEqual(afterEdit.last?.purpose, "地铁通勤")
+        XCTAssertEqual(afterEdit.last?.amount, 600)
+        XCTAssertEqual(afterEdit.last?.category, "交通")
+        XCTAssertEqual(afterEdit.last?.subcategory, transportSub)
+        XCTAssertEqual(afterEdit.last?.accountID, extraAccount.id)
+
+        // Invalid category / subcategory / archived account fail atomically.
+        let beforeInvalid = ledger
+        XCTAssertThrowsError(try EntryHistory.updateRepeat(id: editedID, purpose: "地铁", amount: 600, category: "不存在", subcategory: nil, accountID: extraAccount.id, in: &ledger))
+        XCTAssertThrowsError(try EntryHistory.updateRepeat(id: editedID, purpose: "地铁", amount: 600, category: "交通", subcategory: foodSub, accountID: extraAccount.id, in: &ledger))
+        XCTAssertThrowsError(try EntryHistory.updateRepeat(id: "missing-id", purpose: "地铁", amount: 600, category: "交通", subcategory: nil, accountID: extraAccount.id, in: &ledger))
+        XCTAssertEqual(ledger, beforeInvalid)
+
+        // Removing a manual repeat deletes it permanently (no hidden graveyard) and never auto-resurfaces it into repeats.
+        let lunchID = try XCTUnwrap(afterEdit.first?.id)
+        try EntryHistory.removeRepeat(id: lunchID, in: &ledger)
+        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: now).map(\.id), [editedID])
+        XCTAssertTrue(EntryHistory.hiddenRepeats(in: ledger, now: now).isEmpty)
+        XCTAssertEqual(EntryHistory.suggestedRepeats(in: ledger, now: now).map(\.purpose), ["午饭"])
+        try ledger.validate()
+    }
+    func testPinReorderAndUnpinManualRepeatsPersistAndInvalidateCache() throws {
         var ledger = FutureLedgerFixture.ledger()
         for name in ["午饭", "地铁", "咖啡"] {
             for day in ["2026-11-18", "2026-11-19"] {
@@ -100,26 +154,27 @@ final class AIPreferencesTests: XCTestCase {
                 ledger.entries.append(entry)
             }
         }
-        let repeats = EntryHistory.repeats(in: ledger, now: now, limit: 10)
-        XCTAssertEqual(repeats.count, 3)
+        let suggested = EntryHistory.suggestedRepeats(in: ledger, now: now, limit: 10)
+        XCTAssertEqual(suggested.count, 3)
+        XCTAssertTrue(EntryHistory.repeats(in: ledger, now: now, limit: 10).isEmpty)
         _ = Finance.funds(ledger, now: now)
-        try EntryHistory.setPinned(repeats[1], pinned: true, in: &ledger)
-        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: now).first?.id, repeats[1].id)
-        try EntryHistory.setHidden(repeats[0], hidden: true, in: &ledger)
-        XCTAssertFalse(EntryHistory.repeats(in: ledger, now: now).contains { $0.id == repeats[0].id })
-        try EntryHistory.reorder([repeats[2], repeats[1]], in: &ledger)
-        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: now).map(\.id), [repeats[2].id, repeats[1].id])
-        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: d("2027-01-01")).map(\.id), [repeats[2].id, repeats[1].id])
+        try EntryHistory.setPinned(suggested[1], pinned: true, in: &ledger)
+        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: now).first?.id, suggested[1].id)
+        try EntryHistory.setHidden(suggested[0], hidden: true, in: &ledger)
+        XCTAssertFalse(EntryHistory.repeats(in: ledger, now: now).contains { $0.id == suggested[0].id })
+        try EntryHistory.reorder([suggested[2], suggested[1]], in: &ledger)
+        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: now).map(\.id), [suggested[2].id, suggested[1].id])
+        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: d("2027-01-01")).map(\.id), [suggested[2].id, suggested[1].id])
         XCTAssertEqual(try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(ledger)), ledger)
-        try EntryHistory.setPinned(repeats[2], pinned: false, in: &ledger)
-        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: d("2027-01-01")).map(\.id), [repeats[1].id])
+        try EntryHistory.setPinned(suggested[2], pinned: false, in: &ledger)
+        XCTAssertEqual(EntryHistory.repeats(in: ledger, now: d("2027-01-01")).map(\.id), [suggested[1].id])
         let before = ledger
-        XCTAssertThrowsError(try EntryHistory.reorder([repeats[1], repeats[1]], in: &ledger)); XCTAssertEqual(ledger, before)
+        XCTAssertThrowsError(try EntryHistory.reorder([suggested[1], suggested[1]], in: &ledger)); XCTAssertEqual(ledger, before)
         XCTAssertTrue(EntryHistory.repeats(in: ledger, now: now, limit: 0).isEmpty)
     }
     func testHiddenRepeatSnapshotSurvivesWindowAndUnhidesAsPinned() throws {
         var ledger = frequentLedger()
-        let item = try XCTUnwrap(EntryHistory.repeats(in: ledger, now: now).first)
+        let item = try XCTUnwrap(EntryHistory.suggestedRepeats(in: ledger, now: now).first)
         try EntryHistory.setHidden(item, hidden: true, in: &ledger)
         XCTAssertNil(ledger.repeatPreferences?.first?.pinned)
         XCTAssertEqual(ledger.repeatPreferences?.first?.snapshot, item)
@@ -140,7 +195,7 @@ final class AIPreferencesTests: XCTestCase {
     }
     func testHiddenListingPrefersSnapshotThenLiveAutomaticRepeat() throws {
         var ledger = frequentLedger()
-        let item = try XCTUnwrap(EntryHistory.repeats(in: ledger, now: now).first)
+        let item = try XCTUnwrap(EntryHistory.suggestedRepeats(in: ledger, now: now).first)
         try EntryHistory.setPinned(item, pinned: true, in: &ledger)
         XCTAssertNil(ledger.repeatPreferences?.first?.snapshot)
         try EntryHistory.setHidden(item, hidden: true, in: &ledger)
@@ -152,11 +207,11 @@ final class AIPreferencesTests: XCTestCase {
         XCTAssertEqual(EntryHistory.hiddenRepeats(in: ledger, now: now).first?.entry, live)
         try EntryHistory.unhide(item.id, in: &ledger, now: now)
         XCTAssertEqual(EntryHistory.repeats(in: ledger, now: now), [live])
-        XCTAssertNil(ledger.repeatPreferences)
+        XCTAssertEqual(ledger.repeatPreferences?.first?.pinned, live)
     }
     func testLegacyHiddenRepeatDecodesAndFallsBackToUTF8NameAndAmount() throws {
         var ledger = frequentLedger(purpose: "午饭:🍜", amount: 1234)
-        let item = try XCTUnwrap(EntryHistory.repeats(in: ledger, now: now).first)
+        let item = try XCTUnwrap(EntryHistory.suggestedRepeats(in: ledger, now: now).first)
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(ledger)) as? [String: Any])
         json["repeatPreferences"] = [["id": item.id, "hidden": true]]
         ledger = try JSONDecoder().decode(Ledger.self, from: JSONSerialization.data(withJSONObject: json))
@@ -184,7 +239,7 @@ final class AIPreferencesTests: XCTestCase {
     }
     func testHiddenSnapshotsValidateTheSameContentAsPinnedRows() throws {
         var ledger = frequentLedger()
-        let item = try XCTUnwrap(EntryHistory.repeats(in: ledger, now: now).first)
+        let item = try XCTUnwrap(EntryHistory.suggestedRepeats(in: ledger, now: now).first)
         var wrongID = item; wrongID.id = "wrong"
         var empty = item; empty.purpose = ""
         var long = item; long.purpose = String(repeating: "字", count: 4001)
@@ -204,7 +259,7 @@ final class AIPreferencesTests: XCTestCase {
     }
     func testOnlyHiddenSnapshotsMayReferenceMissingAccounts() throws {
         var ledger = frequentLedger()
-        let item = try XCTUnwrap(EntryHistory.repeats(in: ledger, now: now).first)
+        let item = try XCTUnwrap(EntryHistory.suggestedRepeats(in: ledger, now: now).first)
         try EntryHistory.setHidden(item, hidden: true, in: &ledger)
         ledger.entries = []; ledger.accounts = []
         XCTAssertNoThrow(try ledger.validate())
@@ -221,7 +276,7 @@ final class AIPreferencesTests: XCTestCase {
     func testUnhideReplacesDeletedOrArchivedAccountWithActiveDefault() throws {
         for deleted in [false, true] {
             var ledger = frequentLedger()
-            let item = try XCTUnwrap(EntryHistory.repeats(in: ledger, now: now).first)
+            let item = try XCTUnwrap(EntryHistory.suggestedRepeats(in: ledger, now: now).first)
             try EntryHistory.setHidden(item, hidden: true, in: &ledger)
             ledger.entries = []
             if deleted { ledger.accounts = [] } else { ledger.accounts[0].archived = true }
@@ -238,7 +293,7 @@ final class AIPreferencesTests: XCTestCase {
     func testUnhideWithoutActiveAccountsKeepsHiddenSnapshotAtomically() throws {
         for deleted in [false, true] {
             var ledger = frequentLedger()
-            let item = try XCTUnwrap(EntryHistory.repeats(in: ledger, now: now).first)
+            let item = try XCTUnwrap(EntryHistory.suggestedRepeats(in: ledger, now: now).first)
             try EntryHistory.setHidden(item, hidden: true, in: &ledger)
             ledger.entries = []
             if deleted { ledger.accounts = [] } else { ledger.accounts[0].archived = true }

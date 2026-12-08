@@ -25,16 +25,83 @@ public struct RepeatPreference: Codable, Equatable, Sendable, Identifiable {
 }
 extension EntryHistory {
     /// An explicit frequent item is a template, not a transaction.
-    public static func addRepeat(purpose: String, amount: Int64, in ledger: inout Ledger, now: Date) throws {
+    public static func addRepeat(purpose: String, amount: Int64, category: String? = nil, subcategory: String? = nil,
+                                 accountID: UUID? = nil, in ledger: inout Ledger, now: Date) throws {
         let clean = purpose.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, clean.count <= 100, !clean.contains(where: { $0.isNewline }), (1...Money.limit).contains(amount) else { throw YubaiError.invalid("填写用途和有效金额。") }
+        guard !clean.isEmpty, clean.count <= 100, !clean.contains(where: { $0.isNewline }), (1...Money.limit).contains(amount) else {
+            throw YubaiError.invalid("填写用途和有效金额。")
+        }
         var next = ledger
         FirstUse.prepareForEntry(&next, now: now)
-        guard let account = ManualBookkeeping.defaultAccount(in: next) else { throw YubaiError.invalid("请先添加账户。") }
-        let category = Classification.pendingCategory
-        let key = "\(clean.utf8.count):\(clean):\(amount):\(category)"
-        let value = Repeat(id: key, purpose: clean, amount: amount, category: category, subcategory: nil, accountID: account.id)
-        try setPinned(value, pinned: true, in: &next); ledger = next
+        let resolvedAccount = try resolveRepeatAccount(accountID, in: next)
+        let (resolvedCategory, resolvedSub) = try resolveRepeatCategory(category, subcategory: subcategory, in: next)
+        var preferences = next.repeatPreferences ?? []
+        if let existingIndex = preferences.firstIndex(where: { row in
+            guard row.hidden != true, let pinned = row.pinned else { return false }
+            return pinned.purpose == clean && pinned.amount == amount && pinned.category == resolvedCategory
+                && pinned.subcategory == resolvedSub && pinned.accountID == resolvedAccount.id
+        }) {
+            let row = preferences.remove(at: existingIndex)
+            preferences.insert(row, at: 0)
+            try save(preferences, in: &next); ledger = next
+            return
+        }
+        let baseKey = "\(clean.utf8.count):\(clean):\(amount):\(resolvedCategory)"
+        let usedIDs = Set(preferences.map(\.id))
+        let id = usedIDs.contains(baseKey) ? UUID().uuidString : baseKey
+        let value = Repeat(id: id, purpose: clean, amount: amount, category: resolvedCategory, subcategory: resolvedSub, accountID: resolvedAccount.id)
+        preferences.insert(RepeatPreference(id: id, pinned: value), at: 0)
+        try save(preferences, in: &next); ledger = next
+    }
+    /// Edit an existing manual「常用」item in place, keeping its stable identity and list position.
+    public static func updateRepeat(id: String, purpose: String, amount: Int64, category: String, subcategory: String?,
+                                    accountID: UUID, in ledger: inout Ledger) throws {
+        let clean = purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean.count <= 100, !clean.contains(where: { $0.isNewline }), (1...Money.limit).contains(amount) else {
+            throw YubaiError.invalid("填写用途和有效金额。")
+        }
+        var preferences = ledger.repeatPreferences ?? []
+        guard let index = preferences.firstIndex(where: { $0.id == id && $0.pinned != nil && $0.hidden != true }) else {
+            throw YubaiError.invalid("记录已移除。")
+        }
+        let resolvedAccount = try resolveRepeatAccount(accountID, in: ledger)
+        let (resolvedCategory, resolvedSub) = try resolveRepeatCategory(category, subcategory: subcategory, in: ledger)
+        preferences[index] = RepeatPreference(
+            id: id,
+            pinned: Repeat(id: id, purpose: clean, amount: amount, category: resolvedCategory, subcategory: resolvedSub, accountID: resolvedAccount.id)
+        )
+        try save(preferences, in: &ledger)
+    }
+    /// Permanently remove a manual「常用」item (no hidden graveyard; callers rely on ledger undo for 4s toast).
+    public static func removeRepeat(id: String, in ledger: inout Ledger) throws {
+        let preferences = (ledger.repeatPreferences ?? []).filter { $0.id != id }
+        try save(preferences, in: &ledger)
+    }
+    private static func resolveRepeatAccount(_ accountID: UUID?, in ledger: Ledger) throws -> Account {
+        if let accountID {
+            guard let account = ledger.accounts.first(where: { $0.id == accountID && !$0.archived }) else {
+                throw YubaiError.invalid("请选择账户。")
+            }
+            return account
+        }
+        guard let account = ManualBookkeeping.defaultAccount(in: ledger) else { throw YubaiError.invalid("请先添加账户。") }
+        return account
+    }
+    private static func resolveRepeatCategory(_ category: String?, subcategory: String?, in ledger: Ledger) throws -> (String, String?) {
+        let cleanCategory = category?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if cleanCategory.isEmpty || Classification.isPending(cleanCategory) {
+            return (Classification.pendingCategory, nil)
+        }
+        guard ledger.selectableCategories.contains(where: { !$0.income && $0.name == cleanCategory }) else {
+            throw YubaiError.invalid("分类已删除。")
+        }
+        let cleanSub = subcategory?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedSub = (cleanSub?.isEmpty == false) ? cleanSub : nil
+        if let resolvedSub,
+           !SubcategoryClassifier.valid(CategoryAssignment(category: cleanCategory, subcategory: resolvedSub), in: ledger, nature: .expense) {
+            throw YubaiError.invalid("这个小项不属于该主项。")
+        }
+        return (cleanCategory, resolvedSub)
     }
     public static func setPinned(_ repeatEntry: Repeat, pinned: Bool, in ledger: inout Ledger) throws {
         var preferences = ledger.repeatPreferences ?? []
@@ -51,13 +118,14 @@ extension EntryHistory {
         var row = index.map { preferences[$0] } ?? RepeatPreference(id: repeatEntry.id)
         row.hidden = hidden ? true : nil
         if hidden { row.pinned = nil; row.snapshot = repeatEntry }
-        else if var snapshot = row.snapshot {
+        else {
+            var restored = row.snapshot ?? repeatEntry
             // Hidden snapshots retain historical accounts; visible rows need a usable account again.
-            if !ledger.accounts.contains(where: { $0.id == snapshot.accountID && !$0.archived }) {
+            if !ledger.accounts.contains(where: { $0.id == restored.accountID && !$0.archived }) {
                 guard let account = ManualBookkeeping.defaultAccount(in: ledger) else { throw YubaiError.invalid("请先添加账户。") }
-                snapshot.accountID = account.id
+                restored.accountID = account.id
             }
-            row.pinned = snapshot; row.snapshot = nil
+            row.pinned = restored; row.snapshot = nil
         }
         if let index { preferences[index] = row } else { preferences.append(row) }
         try save(preferences, in: &ledger)

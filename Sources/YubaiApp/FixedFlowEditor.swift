@@ -210,7 +210,7 @@ struct FixedFlowEditor: View {
         _expansion = State(initialValue: fixture?.planExpansion)
         _confirmingDiscard = State(initialValue: fixture == .planDiscard)
         _pickingIcon = State(initialValue: fixture == .planIcon)
-        _motion = State(initialValue: EntrySheetMotion(settled: fixture != nil && fixture?.revealsLive != true, reveals: true))
+        _motion = State(initialValue: EntrySheetMotion(settled: fixture != nil && fixture?.revealsLive != true))
     }
 
     private var now: Date { store.ledger.financialNow }

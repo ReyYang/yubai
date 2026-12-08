@@ -22,7 +22,12 @@ struct BudgetDetailView: View {
             BudgetPage(period: period, budgets: store.ledger.homeBudgets, balanceDetail: balanceDetail(for: period), editing: editing, back: { dismiss() },
                    toggleEdit: {
                        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion)) { editOverride = !editing }
-                   }, edit: { target = $0 }, move: move, openFormulaSource: openFormulaSource, openFact: openFact)
+                   },
+                   edit: { target = $0 },
+                   deleteBudget: deleteBudget,
+                   moveOffsets: moveOffsets,
+                   openFormulaSource: openFormulaSource,
+                   openFact: openFact)
                 .accessibilityHidden(target != nil)
                 .allowsHitTesting(target == nil)
             if let target {
@@ -71,15 +76,25 @@ struct BudgetDetailView: View {
         }
     }
 
-    private func move(_ source: UUID, to destination: UUID) {
-        guard source != destination else { return }
+    private func moveOffsets(_ source: IndexSet, to destination: Int) {
         _ = store.update("调整预算", entryMotion: false, showToast: false) {
-            HomeBudgets.move(source, to: destination, in: &$0)
+            HomeBudgets.move(fromOffsets: source, toOffset: destination, in: &$0)
+        }
+    }
+
+    private func deleteBudget(_ row: HomeBudget) {
+        _ = store.update("删除预算", entryMotion: false, toast: "已删「\(row.name)」预算") {
+            try HomeBudgets.set(nil, id: row.id, category: nil, in: &$0, now: store.ledger.financialNow)
         }
     }
 
     private func commit(_ amount: Int64?, target: BudgetAmountTarget) -> Bool {
-        store.update("调整预算", entryMotion: false, showToast: false) {
+        if amount == nil {
+            return store.update("删除预算", entryMotion: false, toast: "已删「\(target.title)」预算") {
+                try HomeBudgets.set(nil, id: target.id, category: target.category, in: &$0, now: store.ledger.financialNow)
+            }
+        }
+        return store.update("调整预算", entryMotion: false, showToast: false) {
             try HomeBudgets.set(amount, id: target.id, category: target.category, in: &$0, now: store.ledger.financialNow)
         }
     }
@@ -108,8 +123,26 @@ private struct BudgetAmountTarget: Hashable {
 
 enum BudgetFact { case income, spent }
 
+private enum BudgetEditorItem: Identifiable, Equatable {
+    case budget(HomeBudget, index: Int)
+    case otherHeader
+
+    var id: String {
+        switch self {
+        case .budget(let row, _): row.id.uuidString
+        case .otherHeader: "budgetOtherHeader"
+        }
+    }
+
+    var isBudget: Bool {
+        if case .budget = self { return true }
+        return false
+    }
+}
+
 private struct BudgetPage: View {
     @Environment(\.dsReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     let period: SpendableBreakdown
     let budgets: HomeBudgets
     let balanceDetail: String
@@ -117,23 +150,39 @@ private struct BudgetPage: View {
     let back: () -> Void
     let toggleEdit: () -> Void
     let edit: (BudgetAmountTarget) -> Void
-    let move: (UUID, UUID) -> Void
+    let deleteBudget: (HomeBudget) -> Void
+    let moveOffsets: (IndexSet, Int) -> Void
     let openFormulaSource: (SpendableRow) -> Void
     let openFact: (BudgetFact, SpendableBreakdown) -> Void
+
+    private var editorItems: [BudgetEditorItem] {
+        let ordered = budgets.ordered
+        guard ordered.count > HomeBudgets.homeCount else {
+            return ordered.enumerated().map { .budget($1, index: $0) }
+        }
+        let home = ordered.prefix(HomeBudgets.homeCount).enumerated().map { BudgetEditorItem.budget($1, index: $0) }
+        let other = ordered.dropFirst(HomeBudgets.homeCount).enumerated().map {
+            BudgetEditorItem.budget($1, index: $0 + HomeBudgets.homeCount)
+        }
+        return home + [.otherHeader] + other
+    }
 
     var body: some View {
         let _ = HomeRenderCounts.increment("budgetBody")
         VStack(spacing: .zero) {
             navigation
-            ScrollView {
-                // Reduce Motion: the two pages crossfade; nothing slides or resizes.
-                Group {
-                    if editing { editor }
-                    else { summary }
-                }.transition(.opacity.animation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion, property: .opacity)))
+            Group {
+                if editing {
+                    editorList
+                } else {
+                    ScrollView {
+                        summary
+                    }
+                    .contentMargins(.horizontal, DS.Space.s20)
+                    .contentMargins(.bottom, DS.Space.s20)
+                }
             }
-            .contentMargins(.horizontal, DS.Space.s20)
-            .contentMargins(.bottom, DS.Space.s20)
+            .transition(.opacity.animation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion, property: .opacity)))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("formulaPage")
         }.background(DS.Color.bg.ignoresSafeArea())
@@ -225,9 +274,18 @@ private struct BudgetPage: View {
 
     private func detail(_ row: SpendableRow) -> String? {
         switch row.kind {
-        case .balance: balanceDetail
-        case .bills: BudgetPageDate.text(period.cycleEnd) + " 前"
-        case .debt, .savings, .saving: nil
+        case .balance: return balanceDetail
+        case .bills: return BudgetPageDate.text(period.cycleEnd) + " 前"
+        case .saving:
+            var parts: [String] = []
+            if case .share(let percent) = row.setting {
+                parts.append("进账的 \(percent)%")
+            }
+            if period.paybackSaving > 0 {
+                parts.append("含补上期 " + Money.text(period.paybackSaving, currency: false))
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        case .debt, .savings: return nil
         }
     }
 
@@ -273,24 +331,77 @@ private struct BudgetPage: View {
             .accessibilityIdentifier(fact == .income ? "formulaFact_income" : "formulaFact_spent")
     }
 
-    private var editor: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s12) {
-            section("首页显示", rows: budgets.home, draggable: true)
-            section("不在首页", rows: budgets.other, draggable: false)
-            if !budgets.unbudgeted.isEmpty {
-                heading("没设预算")
-                ChipFlow {
-                    ForEach(budgets.unbudgeted, id: \.self) { category in
-                        Button { edit(.init(category: category)) } label: {
-                            HStack(spacing: HomeSpec.gap6) {
-                                DSIconView(icon: .add, size: DS.Font.tSub.size, color: DS.Color.accentInk)
-                                Text(Classification.displayCategory(category)).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
-                            }.padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.iconTile).dsPill(DS.Color.surface)
-                        }.buttonStyle(EntryTactileButtonStyle()).accessibilityIdentifier("newBudget_" + category)
-                    }
+    /// OpenDesign yhu-8-design.html (3A): single List supporting fluid drag reorder across
+    /// the top-3「首页显示 / 不在首页」boundary, leading soft「−」delete, and native swipe delete.
+    private var editorList: some View {
+        let items = editorItems
+        let totalCount = budgets.ordered.count
+        return List {
+            if !budgets.ordered.isEmpty {
+                sectionHeading("首页显示")
+                    .padding(.top, DS.Space.s8)
+                    .padding(.horizontal, DS.Space.s20)
+                    .dsPlainRow()
+                ForEach(items) { item in
+                    BudgetEditorItemRow(
+                        item: item,
+                        totalCount: totalCount,
+                        scale: displayScale,
+                        edit: edit,
+                        deleteBudget: deleteBudget,
+                        moveOffsets: moveOffsets
+                    )
+                }
+                .onMove { source, destination in
+                    handleMove(source: source, destination: destination, in: items, totalCount: totalCount)
                 }
             }
-        }.padding(.top, DS.Space.s8)
+            if !budgets.unbudgeted.isEmpty {
+                VStack(alignment: .leading, spacing: DS.Space.s8) {
+                    heading("没设预算")
+                    ChipFlow {
+                        ForEach(budgets.unbudgeted, id: \.self) { category in
+                            Button { edit(.init(category: category)) } label: {
+                                HStack(spacing: HomeSpec.gap6) {
+                                    DSIconView(icon: .add, size: DS.Font.tSub.size, color: DS.Color.accentInk)
+                                    Text(Classification.displayCategory(category)).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
+                                }.padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.iconTile).dsPill(DS.Color.surface)
+                            }.buttonStyle(EntryTactileButtonStyle()).accessibilityIdentifier("newBudget_" + category)
+                        }
+                    }
+                }
+                .padding(.top, DS.Space.s20)
+                .padding(.horizontal, DS.Space.s20)
+                .dsPlainRow()
+            }
+            Color.clear.frame(height: DS.Space.s28).dsPlainRow()
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, .zero)
+        .sensoryFeedback(DSMotion.Haptic.toggle, trigger: budgets.ordered.map(\.id))
+    }
+
+    private func handleMove(source: IndexSet, destination: Int, in items: [BudgetEditorItem], totalCount: Int) {
+        let budgetSources = IndexSet(source.compactMap { index -> Int? in
+            guard items.indices.contains(index), case .budget(_, let budgetIndex) = items[index] else { return nil }
+            return budgetIndex
+        })
+        guard !budgetSources.isEmpty else { return }
+        let clampedDestination = min(max(0, destination), items.count)
+        var budgetDestination = items.prefix(clampedDestination).filter(\.isBudget).count
+        if let firstSource = budgetSources.first,
+           let dividerIndex = items.firstIndex(of: .otherHeader) {
+            // Dragging from「不在首页」right above the divider promotes it into the 3rd「首页显示」slot.
+            if firstSource >= HomeBudgets.homeCount && clampedDestination == dividerIndex {
+                budgetDestination = max(0, HomeBudgets.homeCount - 1)
+            }
+            // Dragging from「首页显示」right below the divider demotes it into the first「不在首页」slot.
+            if firstSource < HomeBudgets.homeCount && clampedDestination == dividerIndex + 1 {
+                budgetDestination = min(totalCount, HomeBudgets.homeCount + 1)
+            }
+        }
+        moveOffsets(budgetSources, budgetDestination)
     }
 
     private func heading(_ title: String) -> some View {
@@ -298,66 +409,124 @@ private struct BudgetPage: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func section(_ title: String, rows: ArraySlice<HomeBudget>, draggable: Bool) -> some View {
-        VStack(alignment: .leading, spacing: .zero) {
-            heading(title).padding(.bottom, DS.Space.s4)
-            ForEach(rows) { row in
-                if row.id != rows.first?.id { DS.Color.separator.frame(height: DS.Stroke.hairline) }
-                if draggable {
-                    editRow(row, draggable: true)
-                        .dropDestination(for: String.self) { items, _ in
-                            guard let source = items.first.flatMap(UUID.init(uuidString:)),
-                                  budgets.home.contains(where: { $0.id == source }), source != row.id else { return false }
-                            move(source, row.id)
-                            return true
-                        }
-                        .accessibilityActions {
-                            if let index = budgets.home.firstIndex(where: { $0.id == row.id }) {
-                                if index > budgets.home.startIndex {
-                                    Button("上移") { move(row.id, budgets.home[index - 1].id) }
-                                }
-                                if index + 1 < budgets.home.endIndex {
-                                    Button("下移") { move(row.id, budgets.home[index + 1].id) }
-                                }
-                            }
-                        }
-                } else { editRow(row, draggable: false) }
+    private func sectionHeading(_ title: String) -> some View {
+        HStack(spacing: DS.Space.s8) {
+            heading(title)
+            DS.Color.separator.frame(height: DS.Stroke.hairline)
+        }
+        .padding(.vertical, DS.Space.s4)
+    }
+}
+
+/// Unary List row so SwiftUI keeps the List fast path while supporting `.moveDisabled` on the section divider.
+private struct BudgetEditorItemRow: View {
+    let item: BudgetEditorItem
+    let totalCount: Int
+    let scale: CGFloat
+    let edit: (BudgetAmountTarget) -> Void
+    let deleteBudget: (HomeBudget) -> Void
+    let moveOffsets: (IndexSet, Int) -> Void
+
+    var body: some View {
+        VStack(spacing: .zero) {
+            switch item {
+            case .otherHeader:
+                HStack(spacing: DS.Space.s8) {
+                    Text("不在首页").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink3)
+                        .accessibilityAddTraits(.isHeader)
+                    DS.Color.separator.frame(height: DS.Stroke.hairline)
+                }
+                .padding(.top, DS.Space.s16)
+                .padding(.bottom, DS.Space.s4)
+                .padding(.horizontal, DS.Space.s20)
+            case .budget(let row, let index):
+                let isHome = index < HomeBudgets.homeCount
+                let isLastInGroup = index == HomeBudgets.homeCount - 1 || index == totalCount - 1
+                HStack(spacing: DS.Space.s8) {
+                    Button { deleteBudget(row) } label: {
+                        DSIconView(icon: .minus, size: HomeSpec.budgetDeleteIcon, color: DS.Color.warnStrong)
+                            .frame(width: HomeSpec.budgetDeleteDot, height: HomeSpec.budgetDeleteDot)
+                            .background(DS.Color.warnSoft, in: Circle())
+                            .frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(EntryTactileButtonStyle())
+                    .accessibilityLabel("删除" + row.name + "预算")
+                    .accessibilityIdentifier("deleteBudget_" + row.name)
+
+                    VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
+                        Text(row.name).dsText(isHome ? HomeSpec.doneText : DS.Font.tLabelStrong)
+                            .foregroundStyle(DS.Color.ink).lineLimit(1)
+                        Text("已花 " + Money.text(row.spent, currency: false)).dsText(DS.Font.tCaption)
+                            .monospacedDigit().foregroundStyle(DS.Color.ink3)
+                    }.dsFillWidth()
+
+                    Button { edit(.init(row)) } label: {
+                        Text(Money.text(row.baseAmount, currency: false))
+                            .dsText(isHome ? DS.Font.nSpine : HomeSpec.billName).fontWeight(.semibold).monospacedDigit()
+                            .foregroundStyle(DS.Color.ink).fixedSize()
+                            .padding(.horizontal, DS.Space.s12)
+                            .frame(minWidth: HomeSpec.amountPillWidth, minHeight: HomeSpec.amountPill, alignment: .trailing)
+                            .dsPill(DS.Color.surface)
+                            .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                    }
+                    .buttonStyle(EntryTactileButtonStyle())
+                    .accessibilityLabel(row.name + " 预算")
+                    .accessibilityValue(Money.text(row.baseAmount, currency: false))
+                    .accessibilityIdentifier("editBudget_" + row.name)
+
+                    DSIconView(icon: .drag, size: HomeSpec.budgetDragIcon, color: DS.Color.chevron)
+                        .frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
+                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("拖动" + row.name)
+                        .accessibilityIdentifier("dragBudget_" + row.name)
+                }
+                .padding(.leading, DS.Space.s12)
+                .padding(.trailing, DS.Space.s12)
+                .frame(minHeight: HomeSpec.budgetRow)
+                .overlay(alignment: .bottom) {
+                    if !isLastInGroup {
+                        DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.horizontal, DS.Space.s20)
+                    }
+                }
+                .contentShape(Rectangle())
             }
         }
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(DS.Color.bg)
+        .moveDisabled(!item.isBudget)
+        .deleteDisabled(!item.isBudget)
+        .modifier(BudgetRowSwipe(item: item, totalCount: totalCount, scale: scale, deleteBudget: deleteBudget, moveOffsets: moveOffsets))
     }
+}
 
-    private func editRow(_ row: HomeBudget, draggable: Bool) -> some View {
-        HStack(spacing: DS.Space.s12) {
-            VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
-                Text(row.name).dsText(draggable ? HomeSpec.doneText : DS.Font.tLabelStrong)
-                    .foregroundStyle(DS.Color.ink2).lineLimit(1)
-                Text("已花 " + Money.text(row.spent, currency: false)).dsText(DS.Font.tCaption)
-                    .monospacedDigit().foregroundStyle(DS.Color.ink3)
-            }.dsFillWidth()
-            Button { edit(.init(row)) } label: {
-                Text(Money.text(row.baseAmount, currency: false))
-                    .dsText(draggable ? DS.Font.nSpine : HomeSpec.billName).fontWeight(.semibold).monospacedDigit()
-                    .foregroundStyle(DS.Color.ink).fixedSize()
-                    .padding(.horizontal, DS.Space.s12)
-                    .frame(minWidth: HomeSpec.amountPillWidth, minHeight: HomeSpec.amountPill, alignment: .trailing)
-                    .dsPill(DS.Color.surface)
-                    .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin).contentShape(Rectangle())
-            }.buttonStyle(EntryTactileButtonStyle()).accessibilityLabel(row.name + " 预算")
-                .accessibilityValue(Money.text(row.baseAmount, currency: false))
-                .accessibilityIdentifier("editBudget_" + row.name)
-            if draggable {
-                VStack(spacing: HomeSpec.gap6) {
-                    Capsule(style: .continuous).fill(DS.Color.chevron)
-                    Capsule(style: .continuous).fill(DS.Color.chevron)
-                }.frame(width: HomeSpec.chevron, height: DS.Space.s8)
-                    .frame(width: DS.Size.tapMin, height: DS.Size.tapMin).contentShape(Rectangle())
-                    .draggable(row.id.uuidString)
-                    .accessibilityElement(children: .ignore).accessibilityLabel("拖动" + row.name).accessibilityIdentifier("dragBudget_" + row.name)
-            }
-        }.frame(minHeight: draggable ? HomeSpec.budgetRow : DS.Size.rowBill)
-            .contentShape(Rectangle())
+private struct BudgetRowSwipe: ViewModifier {
+    let item: BudgetEditorItem
+    let totalCount: Int
+    let scale: CGFloat
+    let deleteBudget: (HomeBudget) -> Void
+    let moveOffsets: (IndexSet, Int) -> Void
+
+    func body(content: Content) -> some View {
+        if case .budget(let row, let index) = item {
+            content
+                .nativeSwipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) { deleteBudget(row) } label: {
+                        Label { Text("删除") } icon: { DS.Icon.delete.templateImage(size: HomeSpec.swipeIcon, scale: scale) }
+                    }.tint(DS.Color.warnStrong)
+                }
+                .accessibilityActions {
+                    if index > 0 { Button("上移") { moveOffsets(IndexSet(integer: index), index - 1) } }
+                    if index + 1 < totalCount { Button("下移") { moveOffsets(IndexSet(integer: index), index + 2) } }
+                    if index >= HomeBudgets.homeCount { Button("移到首页显示") { moveOffsets(IndexSet(integer: index), 0) } }
+                    Button("删除预算") { deleteBudget(row) }
+                }
+        } else {
+            content
+        }
     }
-
 }
 
 enum BudgetPageDate {
@@ -373,6 +542,7 @@ enum BudgetPageDate {
     let ledger = fixture.makeLedger().ledger
     BudgetPage(period: Finance.spendableBreakdown(ledger, now: fixture.now), budgets: HomeBudgets(in: ledger, now: fixture.now),
                balanceDetail: "招行储蓄卡 · 今天对过", editing: false,
-               back: {}, toggleEdit: {}, edit: { _ in }, move: { _, _ in }, openFormulaSource: { _ in }, openFact: { _, _ in })
+               back: {}, toggleEdit: {}, edit: { _ in }, deleteBudget: { _ in }, moveOffsets: { _, _ in },
+               openFormulaSource: { _ in }, openFact: { _, _ in })
 }
 #endif

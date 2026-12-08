@@ -90,11 +90,11 @@ final class PaydayCycleBoundaryTests: XCTestCase {
             l.accounts[0].anchorBalance = 961_200
             XCTAssertEqual(Finance.funds(l, now: now).available, 261_200)
             let pending = try XCTUnwrap(Savings.pendingLeftover(in: l))
-            try Savings.resolveLeftover(cycleStart: pending.cycleStart, choice: choice, in: &l)
+            try Savings.resolveLeftover(cycleStart: pending.cycleStart, choice: choice, in: &l, now: now)
             XCTAssertEqual(Finance.funds(l, now: now).available, choice == .save ? 240_000 : 261_200)
             XCTAssertEqual(l.savingHistory[0].leftover, choice == .save ? 21_200 : 0)
             XCTAssertNil(Savings.pendingLeftover(in: l))
-            XCTAssertThrowsError(try Savings.resolveLeftover(cycleStart: pending.cycleStart, choice: choice, in: &l))
+            XCTAssertThrowsError(try Savings.resolveLeftover(cycleStart: pending.cycleStart, choice: choice, in: &l, now: now))
             XCTAssertEqual(try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(l)), l)
         }
     }
