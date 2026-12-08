@@ -80,8 +80,8 @@ struct ReserveView: View {
             + " · 还能花 " + Money.text(preview.availableAfter, currency: false)
     }
 
-    private func commit(_ amount: Int64?, _ direction: SavingsTransfer.Direction) -> Bool {
-        guard let amount, amount > 0 else { return false }
+    private func commit(_ amount: Int64, _ direction: SavingsTransfer.Direction) -> Bool {
+        guard amount > 0 else { return false }
         let toast = (direction == .take ? "已拿来花 " : "已存进去 ") + Money.text(amount, currency: false)
         return store.update(direction == .take ? "拿来花" : "存进去", entryMotion: false, toast: toast) {
             try Reserve.transfer(direction, amount: amount, allocation: .extra,

@@ -281,15 +281,42 @@ final class SavingsModelTests: YubaiUITestCase {
         attach("yhu8-entry-all-preexpanded")
     }
 
-    func testBudgetInlineDeleteUndoAndFrequentManualCRUD() {
+    func testBudgetSwipeDeleteUndoAndFrequentManualCRUD() {
         launch(["-YubaiBudgetFixture", "edit"])
-        XCTAssertTrue(element("deleteBudget_吃饭").waitForExistence(timeout: 8))
+        let foodBudget = element("editBudget_吃饭")
+        XCTAssertTrue(foodBudget.waitForExistence(timeout: 8))
+        XCTAssertFalse(element("deleteBudget_吃饭").exists, "YHU-8 3B removes leading inline delete button")
         attach("yhu8-budget-edit")
-        tap("deleteBudget_吃饭")
-        XCTAssertTrue(waitForDisappearance(element("editBudget_吃饭")))
+
+        // Verify tapping the amount pill opens keypad without a top-right Delete button (3B).
+        foodBudget.tap()
+        let keypadAmount = element("budgetKeypadAmount")
+        XCTAssertTrue(keypadAmount.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["deleteBudgetKeypad"].exists, "YHU-8 3B removes keypad delete button")
+        attach("yhu8-budget-keypad")
+        tap("cancelBudgetKeypad")
+        XCTAssertTrue(waitForDisappearance(keypadAmount))
+
+        // Sole delete entry: native trailing swipe delete + 4s undo toast.
+        XCTAssertTrue(waitForStableFrame(foodBudget))
+        let rowFrame = foodBudget.frame
+        let window = app.windows.firstMatch
+        let start = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: rowFrame.maxX - window.frame.minX,
+                                 dy: rowFrame.midY - window.frame.minY))
+        let end = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: max(40, rowFrame.maxX - 150) - window.frame.minX,
+                                 dy: rowFrame.midY - window.frame.minY))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.05)
+        let deleteButton = app.buttons["删除"]
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 5))
+        attach("yhu8-budget-swipe-delete")
+        deleteButton.tap()
+        XCTAssertTrue(waitForDisappearance(foodBudget))
         XCTAssertTrue(element("undoLastChange").waitForExistence(timeout: 5))
+        attach("yhu8-budget-deleted-undo")
         tap("undoLastChange")
-        XCTAssertTrue(element("editBudget_吃饭").waitForExistence(timeout: 5))
+        XCTAssertTrue(foodBudget.waitForExistence(timeout: 5))
 
         // Navigate back and open Frequent management via long-press on + 记一笔.
         tap("BackButton")

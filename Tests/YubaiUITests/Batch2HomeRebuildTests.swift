@@ -78,14 +78,12 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         shopping.tap()
         let keypadAmount = wait("budgetKeypadAmount")
         let cancel = wait("cancelBudgetKeypad", type: .button)
-        let delete = wait("deleteBudgetKeypad", type: .button)
-        for button in [cancel, delete] {
-            XCTAssertTrue(waitForStableFrame(button))
-            XCTAssertTrue(button.isHittable)
-            // 3x Retina pixel-aligned CGRect (maxY - minY) can evaluate 44.0pt as 43.99999999999994.
-            XCTAssertGreaterThanOrEqual(button.frame.width, 44 - 0.01)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44 - 0.01)
-        }
+        XCTAssertTrue(waitForStableFrame(cancel))
+        XCTAssertTrue(cancel.isHittable)
+        // 3x Retina pixel-aligned CGRect (maxY - minY) can evaluate 44.0pt as 43.99999999999994.
+        XCTAssertGreaterThanOrEqual(cancel.frame.width, 44 - 0.01)
+        XCTAssertGreaterThanOrEqual(cancel.frame.height, 44 - 0.01)
+        XCTAssertFalse(app.buttons["deleteBudgetKeypad"].exists, "YHU-8 3B removes delete from budget keypad")
         cancel.tap()
         XCTAssertTrue(waitForDisappearance(keypadAmount))
         shopping.tap()
