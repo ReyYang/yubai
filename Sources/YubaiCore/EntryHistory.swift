@@ -143,13 +143,22 @@ extension EntryHistory {
         }
     }
     public static func repeats(in ledger: Ledger, now: Date, limit: Int = 3) -> [Repeat] {
+        guard limit > 0 else { return [] }
         let preferences = ledger.repeatPreferences ?? []
-        let hidden = Set(preferences.filter { $0.hidden == true }.map(\.id))
-        let automatic = automaticRepeats(in: ledger, now: now)
-        let lookup = Dictionary(uniqueKeysWithValues: automatic.map { ($0.id, $0) })
-        let maintained = preferences.filter { !hidden.contains($0.id) }.compactMap { lookup[$0.id] ?? $0.pinned }
-        let seen = Set(maintained.map(\.id)).union(hidden)
-        return Array((maintained + automatic.filter { !seen.contains($0.id) }).prefix(max(0, limit)))
+        let manual = preferences.filter { $0.hidden != true }.compactMap(\.pinned)
+        return Array(manual.prefix(limit))
+    }
+    /// 30-day hand-recorded frequent expense suggestions for the「新建常用」one-tap chips,
+    /// excluding items already present in the user's manual「常用」list.
+    public static func suggestedRepeats(in ledger: Ledger, now: Date, limit: Int = 6) -> [Repeat] {
+        guard limit > 0 else { return [] }
+        let manual = repeats(in: ledger, now: now, limit: 1000)
+        let manualIDs = Set(manual.map(\.id))
+        let manualKeys = Set(manual.map { "\($0.purpose.utf8.count):\($0.purpose):\($0.amount):\($0.category)" })
+        return Array(automaticRepeats(in: ledger, now: now).filter { candidate in
+            let key = "\(candidate.purpose.utf8.count):\(candidate.purpose):\(candidate.amount):\(candidate.category)"
+            return !manualIDs.contains(candidate.id) && !manualKeys.contains(key)
+        }.prefix(limit))
     }
     private static func automaticRepeats(in ledger: Ledger, now: Date) -> [Repeat] {
         let from = Dates.addDays(-30, to: now)

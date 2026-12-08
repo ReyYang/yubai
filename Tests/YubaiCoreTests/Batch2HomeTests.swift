@@ -145,6 +145,33 @@ final class Batch2HomeTests: XCTestCase {
         try ledger.validate()
     }
 
+    func testBudgetReorderCrossesHomeBoundaryForPartsAndLegacyWatches() throws {
+        var (ledger, _) = sample()
+        let now = date("2026-11-23")
+        let names = Array(ledger.orderedCategories(income: false).prefix(4).map(\.name))
+        for category in names { try HomeBudgets.set(10_000, category: category, in: &ledger, now: now) }
+        let initial = HomeBudgets(in: ledger, now: now).ordered.map(\.id)
+        XCTAssertEqual(initial.count, 4)
+
+        // Promote the 4th ("不在首页") item to index 0 ("首页显示") via onMove semantics.
+        HomeBudgets.move(fromOffsets: IndexSet(integer: 3), toOffset: 0, in: &ledger)
+        XCTAssertEqual(HomeBudgets(in: ledger, now: now).ordered.map(\.id), [initial[3], initial[0], initial[1], initial[2]])
+        XCTAssertEqual(HomeBudgets(in: ledger, now: now).other.map(\.id), [initial[2]])
+
+        // Demote index 0 down below index 3 via move(_:to:).
+        HomeBudgets.move(initial[3], to: initial[2], in: &ledger)
+        XCTAssertEqual(HomeBudgets(in: ledger, now: now).ordered.map(\.id), [initial[0], initial[1], initial[2], initial[3]])
+
+        // Legacy profile.restrain path keeps non-amount watches intact while reordering active amount watches.
+        var (legacy, _) = sample()
+        let countOnly = ProfileArea(title: "只限次数", match: .init(categories: [names[0]]), softLimit: .init(perPeriodCount: 3))
+        let watches = names.map { ProfileArea(title: $0, match: .init(categories: [$0]), softLimit: .init(perMonthAmount: 10_000)) }
+        legacy.profile.restrain = [watches[0], countOnly, watches[1], watches[2], watches[3]]
+        HomeBudgets.move(fromOffsets: IndexSet(integer: 3), toOffset: 1, in: &legacy)
+        XCTAssertEqual(HomeBudgets(in: legacy, now: now).ordered.map(\.id), [watches[0].id, watches[3].id, watches[1].id, watches[2].id])
+        XCTAssertEqual(legacy.profile.restrain[1].id, countOnly.id)
+    }
+
     func testLegacyBudgetAmountsAppearAndCanBeEdited() throws {
         var (ledger, _) = sample()
         let now = date("2026-11-23")

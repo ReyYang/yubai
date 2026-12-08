@@ -24,7 +24,7 @@ final class EntryHintsTests: XCTestCase {
         XCTAssertEqual(rows.count, 1); XCTAssertEqual(rows[0].purpose, "Coffee"); XCTAssertEqual(rows[0].count, 2); XCTAssertEqual(rows[0].entry.amount, 1500)
         XCTAssertTrue(EntryHistory.recalls(matching: "zzz", nature: .expense, in: l, now: now).isEmpty)
     }
-    func testRepeatsExcludeImportsBillsDeletedAndOldEntries() {
+    func testSuggestedRepeatsExcludeImportsBillsDeletedAndOldEntriesWhileManualListStaysEmpty() {
         var l = LedgerFixture.ledger(); l.entries = []
         for title in ["Lunch", "Imported", "Bill", "Old"] {
             for i in 0..<3 {
@@ -36,10 +36,11 @@ final class EntryHintsTests: XCTestCase {
                 l.entries.append(e)
             }
         }
-        let rows = EntryHistory.repeats(in: l, now: now)
+        XCTAssertTrue(EntryHistory.repeats(in: l, now: now).isEmpty)
+        let rows = EntryHistory.suggestedRepeats(in: l, now: now)
         XCTAssertEqual(rows.count, 1); XCTAssertEqual(rows[0].purpose, "Lunch"); XCTAssertEqual(rows[0].amount, 1000)
-        XCTAssertEqual(rows, EntryHistory.repeats(in: l, now: now))
-        XCTAssertTrue(EntryHistory.repeats(in: l, now: now, limit: 0).isEmpty)
+        XCTAssertEqual(rows, EntryHistory.suggestedRepeats(in: l, now: now))
+        XCTAssertTrue(EntryHistory.suggestedRepeats(in: l, now: now, limit: 0).isEmpty)
     }
     func testBudgetProposalTopThreeFlexibleCategoriesAndRounding() {
         var l = LedgerFixture.ledger(); l.cycleAnchor = .calendarMonth; l.entries = []

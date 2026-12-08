@@ -39,17 +39,38 @@ public struct HomeBudgets: Equatable, Sendable {
     public static func move(_ id: UUID, to destination: UUID, in ledger: inout Ledger) {
         guard id != destination else { return }
         if ledger.spendingParts.isEmpty {
-            let ids = ledger.profile.restrain.filter { $0.softLimit?.periodAmount != nil }.prefix(homeCount).map(\.id)
+            let ids = ledger.profile.restrain.filter { $0.softLimit?.periodAmount != nil }.map(\.id)
             guard ids.contains(id), ids.contains(destination),
                   let from = ledger.profile.restrain.firstIndex(where: { $0.id == id }),
                   let to = ledger.profile.restrain.firstIndex(where: { $0.id == destination }) else { return }
             let row = ledger.profile.restrain.remove(at: from)
             ledger.profile.restrain.insert(row, at: to)
         } else {
-            let ids = ledger.spendingParts.prefix(homeCount).map(\.id)
-            guard let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: destination) else { return }
+            guard let from = ledger.spendingParts.firstIndex(where: { $0.id == id }),
+                  let to = ledger.spendingParts.firstIndex(where: { $0.id == destination }) else { return }
             let row = ledger.spendingParts.remove(at: from)
             ledger.spendingParts.insert(row, at: to)
+        }
+    }
+
+    /// Reorder budgets across the full「首页显示 / 不在首页」list using SwiftUI `onMove` index semantics.
+    public static func move(fromOffsets source: IndexSet, toOffset destination: Int, in ledger: inout Ledger) {
+        func reorder<T>(_ items: inout [T], from offsets: IndexSet, to target: Int) {
+            let sorted = offsets.filter { $0 >= 0 && $0 < items.count }.sorted()
+            guard !sorted.isEmpty else { return }
+            let clamped = min(max(0, target), items.count)
+            let moving = sorted.map { items[$0] }
+            let removedBefore = sorted.filter { $0 < clamped }.count
+            for index in sorted.reversed() { items.remove(at: index) }
+            items.insert(contentsOf: moving, at: clamped - removedBefore)
+        }
+        if ledger.spendingParts.isEmpty {
+            let slots = ledger.profile.restrain.indices.filter { ledger.profile.restrain[$0].softLimit?.periodAmount != nil }
+            var active = slots.map { ledger.profile.restrain[$0] }
+            reorder(&active, from: source, to: destination)
+            for (slot, value) in zip(slots, active) { ledger.profile.restrain[slot] = value }
+        } else {
+            reorder(&ledger.spendingParts, from: source, to: destination)
         }
     }
 
