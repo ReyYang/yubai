@@ -180,6 +180,51 @@ import UIKit
     }
 }
 
+enum CloudKeyHealth: Equatable {
+    case unverified
+    case connected
+    case unauthorized
+    case insufficientBalance
+    case network
+    case failed
+
+    var pillTitle: String {
+        switch self {
+        case .unverified: return "未验证"
+        case .connected: return "已连接"
+        case .unauthorized: return "密钥无效"
+        case .insufficientBalance: return "余额不足"
+        case .network: return "连不上"
+        case .failed: return "连接失败"
+        }
+    }
+
+    var isWarning: Bool {
+        switch self {
+        case .unauthorized, .insufficientBalance, .network, .failed: return true
+        case .unverified, .connected: return false
+        }
+    }
+
+    var rowWarning: String? {
+        switch self {
+        case .unauthorized: return "密钥无效"
+        case .insufficientBalance: return "余额不足"
+        default: return nil
+        }
+    }
+
+    init(check: DeepSeekKeyCheckResult) {
+        switch check {
+        case .connected: self = .connected
+        case .unauthorized: self = .unauthorized
+        case .insufficientBalance: self = .insufficientBalance
+        case .network: self = .network
+        case .serverError, .invalidResponse: self = .failed
+        }
+    }
+}
+
 @MainActor @Observable final class CloudAIStatus {
     private static let unavailableKey = "DeepSeek.unavailableModel"
     var model = DeepSeekConfiguration.modelName()
@@ -187,6 +232,7 @@ import UIKit
     private(set) var hasKeychainKey = false
     private(set) var configuration: DeepSeekConfiguration?
     private(set) var unavailableModel: String? = UserDefaults.standard.string(forKey: CloudAIStatus.unavailableKey)
+    private(set) var keyHealth: CloudKeyHealth = .unverified
     @ObservationIgnored private var configurationRevision = 0
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     init() { refresh() }
@@ -209,7 +255,10 @@ import UIKit
             self.configuration = value.configuration
             self.hasKeychainKey = value.hasKeychainKey
             self.configured = value.configuration != nil
-            if keyChanged { self.clear() }
+            if keyChanged {
+                self.keyHealth = .unverified
+                self.clear()
+            }
         }
         #if DEBUG && targetEnvironment(simulator)
         if UITestSupport.script != nil { return }
@@ -217,7 +266,18 @@ import UIKit
         if unavailableModel != model { clear() }
     }
     func waitForRefresh() async { await statusTask?.value }
-    func clearUnavailable() { clear() }
+    func clearUnavailable() {
+        clear()
+        if keyHealth.isWarning { keyHealth = .unverified }
+    }
+    func recordKeyCheck(_ result: DeepSeekKeyCheckResult) {
+        keyHealth = CloudKeyHealth(check: result)
+        if case .connected = result { clear() }
+    }
+    func setKeyHealth(_ health: CloudKeyHealth) {
+        keyHealth = health
+        if health == .connected { clear() }
+    }
     func saveModel(_ name: String) throws {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, clean.count <= 200, !clean.contains(where: { $0.isNewline }) else { throw YubaiError.invalid("请输入有效的模型名字。") }
@@ -225,13 +285,23 @@ import UIKit
         model = DeepSeekConfiguration.modelName(); configuration?.model = model; clear()
     }
     func succeeded(model: String) {
+        keyHealth = .connected
         guard model == DeepSeekConfiguration.modelName() else { return }
         clear()
     }
     func failed(_ error: Error, model: String) {
-        guard model == DeepSeekConfiguration.modelName(), let failure = error as? DeepSeekError,
-              case .modelUnavailable = failure else { return }
-        unavailableModel = model; UserDefaults.standard.set(model, forKey: Self.unavailableKey)
+        if let failure = error as? DeepSeekError {
+            switch failure {
+            case .unauthorized: keyHealth = .unauthorized
+            case .insufficientBalance: keyHealth = .insufficientBalance
+            case .network: keyHealth = .network
+            case .modelUnavailable:
+                if model == DeepSeekConfiguration.modelName() {
+                    unavailableModel = model; UserDefaults.standard.set(model, forKey: Self.unavailableKey)
+                }
+            case .http, .invalidResponse: break
+            }
+        }
     }
     private func clear() { unavailableModel = nil; UserDefaults.standard.removeObject(forKey: Self.unavailableKey) }
 }

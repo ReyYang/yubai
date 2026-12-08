@@ -139,7 +139,12 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         XCTAssertTrue(element("assistantTone_温和").isSelected)
         tap("openCloudKey")
         XCTAssertTrue(element("apiKeySheet").waitForExistence(timeout: 5))
-        XCTAssertTrue(element("apiKeySave").isEnabled)
+        XCTAssertTrue(element("apiKeyCard").exists)
+        XCTAssertTrue(element("apiKeyTest").exists)
+        XCTAssertTrue(element("apiKeyDelete").exists)
+        tap("apiKeyReplace")
+        XCTAssertTrue(element("apiKeyField").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("apiKeySave").isEnabled)
     }
 
     func testAddAccountFromAssetsAndArchiveFromEdit() {

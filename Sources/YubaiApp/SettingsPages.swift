@@ -377,7 +377,8 @@ struct AISettingsView: View {
                     }
                     DSSettingsCard {
                         Button { store.navigation.settingsSheet = .apiKey(enabling: false) } label: {
-                            DSSettingsRow(icon: nil, name: "密钥", accessory: .link(keyHint), separator: false)
+                            DSSettingsRow(icon: nil, name: "密钥", valueTint: keyRowWarning == nil ? DS.Color.ink3 : DS.Color.warnInk,
+                                          accessory: .link(keyRowWarning ?? keyHint), separator: false)
                         }.dsPressStyle().accessibilityIdentifier("openCloudKey")
                         HStack(spacing: DS.Space.s8) {
                             Text("说话方式").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink)
@@ -405,6 +406,11 @@ struct AISettingsView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+    }
+
+    private var keyRowWarning: String? {
+        guard store.settingsFixture == nil, IntelligenceRuntime.cloud.hasKeychainKey else { return nil }
+        return IntelligenceRuntime.cloud.keyHealth.rowWarning
     }
 
     private var keyHint: String {

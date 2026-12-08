@@ -592,14 +592,32 @@ struct APIKeySheet: View {
     let enabling: Bool
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
+    @Environment(\.dsReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var key = ""
+    @State private var replacing = false
     @State private var saving = false
+    @State private var testing = false
+    @State private var verifyError: DeepSeekKeyCheckResult?
     @State private var loaded = false
     @State private var confirmingDelete = false
     @State private var closeRequested = false
+    @State private var successHaptic = 0
+    @State private var warningHaptic = 0
+    @State private var verifyTask: Task<Void, Never>?
 
-    /// A key is already in the keychain: 删除密钥 takes the place of 去 DeepSeek 申请.
+    /// A key is already saved in the keychain (1A: show current-key card first).
     private var hasKey: Bool { store.settingsFixture.map(\.hasSavedKey) ?? IntelligenceRuntime.cloud.hasKeychainKey }
+
+    private var savedKeyValue: String? {
+        if let fixture = store.settingsFixture { return fixture.hasSavedKey ? fixture.apiKey : nil }
+        return IntelligenceRuntime.cloud.hasKeychainKey ? IntelligenceRuntime.cloud.configuration?.apiKey : nil
+    }
+
+    private var effectiveHealth: CloudKeyHealth {
+        if store.settingsFixture != nil { return .connected }
+        return IntelligenceRuntime.cloud.keyHealth
+    }
 
     private var valid: Bool {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -609,51 +627,283 @@ struct APIKeySheet: View {
     var body: some View {
         SettingsSheetFrame(title: "DeepSeek 密钥", identifier: "apiKeySheet") { close in
             VStack(spacing: .zero) {
-                ZStack(alignment: .leading) {
-                    Text(masked).dsText(SettingsSpec.key).foregroundStyle(key.isEmpty ? DS.Color.ink3 : DS.Color.ink).lineLimit(1)
-                        .accessibilityHidden(true)
-                    DSInlineTextField(title: "DeepSeek 密钥", text: $key, autoFocus: false, secure: true, embedded: true)
-                        .colorMultiply(.clear)
-                        .accessibilityIdentifier("apiKeyField")
-                }
-                .padding(.horizontal, SettingsSpec.cardInset).frame(minHeight: SettingsSpec.row)
-                .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).strokeBorder(DS.Color.accent, lineWidth: DS.Stroke.focus) }
-                GeometryReader { geometry in
-                    let paste = max(0, geometry.size.width - DS.Space.s12) * SettingsSpec.pasteShare
-                    HStack(spacing: DS.Space.s12) {
-                        DSButton("粘贴", kind: .secondary) { pasteKey() }.frame(width: paste).accessibilityIdentifier("apiKeyPaste")
-                        DSButton("保存", enabled: valid && !saving) { save(close) }.accessibilityIdentifier("apiKeySave")
-                    }
-                }.frame(height: DS.Size.buttonH).padding(.top, SettingsSpec.keyButtonsTop)
-                if hasKey {
-                    Button { confirmingDelete = true } label: {
-                        Text("删除密钥").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.warnInk)
-                            .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin).contentShape(Rectangle())
-                    }.dsPressStyle().accessibilityIdentifier("apiKeyDelete").padding(.top, DS.Space.s8)
+                if hasKey && !replacing {
+                    savedKeySection
                 } else {
-                    Button {
-                        if let url = URL(string: "https://platform.deepseek.com/api_keys") { openURL(url) }
-                    } label: {
-                        HStack(spacing: DS.Space.s4) {
-                            Text("去 DeepSeek 申请").dsText(DS.Font.tLabelStrong)
-                            DSIconView(icon: .arrowOut, size: SettingsSpec.linkIcon, color: DS.Color.accentInk)
-                        }.foregroundStyle(DS.Color.accentInk).frame(maxWidth: .infinity, minHeight: DS.Size.tapMin).contentShape(Rectangle())
-                    }.dsPressStyle().accessibilityIdentifier("apiKeyApply").padding(.top, DS.Space.s8)
+                    inputSection(close: close)
                 }
             }
             .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4).padding(.bottom, OverviewSpec.periodBottom)
             .onChange(of: closeRequested) { _, requested in if requested { close() } }
+            .onChange(of: key) { _, _ in if verifyError != nil { verifyError = nil } }
         }
         .overlay {
             if confirmingDelete {
                 SettingsConfirm(consequence: "删除后云端 AI 关闭。", action: "删除", cancel: { confirmingDelete = false }, confirm: deleteKey)
             }
         }
+        .sensoryFeedback(DSMotion.Haptic.save, trigger: successHaptic)
+        .sensoryFeedback(DSMotion.Haptic.overspend, trigger: warningHaptic)
+        .sensoryFeedback(DSMotion.Haptic.toggle, trigger: replacing)
         .onAppear {
             guard !loaded else { return }
-            loaded = true; key = store.settingsFixture?.apiKey ?? ""
+            loaded = true
+            if let fixture = store.settingsFixture, !fixture.hasSavedKey {
+                key = fixture.apiKey ?? ""
+            }
             confirmingDelete = store.settingsFixture == .aiKeyDelete
+        }
+        .onDisappear { verifyTask?.cancel(); verifyTask = nil }
+    }
+
+    // MARK: 1A + 2A 已有密钥态
+
+    private var savedKeySection: some View {
+        VStack(spacing: .zero) {
+            VStack(spacing: .zero) {
+                Group {
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: DS.Space.s8) {
+                            Text(savedMasked).dsText(SettingsSpec.key).foregroundStyle(DS.Color.ink).lineLimit(1)
+                            statusPill
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        HStack(spacing: DS.Space.s8) {
+                            Text(savedMasked).dsText(SettingsSpec.key).foregroundStyle(DS.Color.ink).lineLimit(1)
+                            Spacer(minLength: DS.Space.s8)
+                            statusPill
+                        }
+                    }
+                }
+                .padding(.horizontal, SettingsSpec.cardInset).padding(.vertical, SettingsSpec.keyCardPaddingV)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(savedKeyAccessibilityLabel)
+                .accessibilityIdentifier("apiKeyCard")
+
+                Button { testSavedKey() } label: {
+                    HStack(spacing: DS.Space.s8) {
+                        Text("测试连接").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink)
+                        Spacer(minLength: DS.Space.s8)
+                        if testing {
+                            APIKeyBreathingDots(color: DS.Color.accentInk)
+                                .accessibilityLabel("连接测试中")
+                        } else {
+                            DSIconView(icon: .refresh, size: SettingsSpec.keyActionIcon, color: DS.Color.ink3)
+                        }
+                    }
+                    .padding(.horizontal, SettingsSpec.cardInset)
+                    .frame(minHeight: SettingsSpec.keyActionRow)
+                    .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
+                    .contentShape(Rectangle())
+                }
+                .dsPressStyle().disabled(testing)
+                .accessibilityIdentifier("apiKeyTest")
+            }
+            .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+
+            DSButton("更换密钥", kind: .secondary, enabled: !testing) {
+                withAnimation(DSMotion.animation(.accordion, reduceMotion: reduceMotion)) {
+                    key = ""; verifyError = nil; replacing = true
+                }
+            }
+            .padding(.top, SettingsSpec.keyButtonsTop)
+            .accessibilityIdentifier("apiKeyReplace")
+
+            Button { confirmingDelete = true } label: {
+                Text("删除密钥").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.warnStrong)
+                    .frame(maxWidth: .infinity, minHeight: SettingsSpec.keyDangerCard)
+                    .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+                    .contentShape(Rectangle())
+            }
+            .dsPressStyle().disabled(testing)
+            .padding(.top, DS.Space.s12)
+            .accessibilityIdentifier("apiKeyDelete")
+        }
+    }
+
+    private var statusPill: some View {
+        let health = effectiveHealth
+        let foreground: Color = health == .connected ? DS.Color.accentInk : (health.isWarning ? DS.Color.warnInk : DS.Color.ink3)
+        let background: Color = health == .connected ? DS.Color.accentSoft : (health.isWarning ? DS.Color.warnSoft : DS.Color.surface)
+        return HStack(spacing: DS.Space.s4) {
+            if health == .connected {
+                DSIconView(icon: .done, size: SettingsSpec.keyStatusIcon, color: foreground)
+            } else if health.isWarning {
+                DSIconView(icon: .warning, size: SettingsSpec.keyStatusIcon, color: foreground)
+            }
+            Text(health.pillTitle).dsText(DS.Font.tCaption).foregroundStyle(foreground)
+        }
+        .padding(.horizontal, SettingsSpec.keyStatusPillInset)
+        .frame(height: SettingsSpec.keyStatusPillHeight)
+        .dsPill(background)
+        .fixedSize()
+        .accessibilityIdentifier("apiKeyStatus")
+    }
+
+    // MARK: 未填态 / 更换态（3A 保存前验证）
+
+    private func inputSection(close: @escaping () -> Void) -> some View {
+        VStack(spacing: .zero) {
+            if replacing {
+                HStack(spacing: DS.Space.s8) {
+                    Text("当前密钥").dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
+                    Spacer(minLength: DS.Space.s8)
+                    Text(savedShort).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                }
+                .padding(.horizontal, DS.Space.s4).padding(.bottom, SettingsSpec.keyHeaderGap)
+            }
+
+            HStack(spacing: DS.Space.s8) {
+                DSInlineTextField(title: "sk-", text: $key, autoFocus: false, secure: false, embedded: true, font: SettingsSpec.key) {
+                    save(close)
+                }
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
+                .disabled(saving)
+                .accessibilityIdentifier("apiKeyField")
+
+                if !key.isEmpty && !saving {
+                    Button { key = ""; verifyError = nil } label: {
+                        DSIconView(icon: .clear, size: SettingsSpec.keyActionIcon, color: DS.Color.ink3)
+                            .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                    }
+                    .dsPressStyle().accessibilityLabel("清空").accessibilityIdentifier("apiKeyClear")
+                }
+            }
+            .padding(.leading, SettingsSpec.cardInset)
+            .padding(.trailing, key.isEmpty || saving ? SettingsSpec.cardInset : SettingsSpec.keyInputTrailing)
+            .frame(minHeight: SettingsSpec.row)
+            .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+                    .strokeBorder(verifyError != nil ? DS.Color.warn : DS.Color.accent, lineWidth: DS.Stroke.focus)
+            }
+
+            if let verifyError {
+                HStack(spacing: DS.Space.s8) {
+                    HStack(spacing: DS.Space.s8) {
+                        DSIconView(icon: .warning, size: SettingsSpec.keyFeedbackIcon, color: DS.Color.warnInk)
+                        Text(feedbackText(for: verifyError)).dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.warnInk)
+                    }.dsFillWidth()
+                    if verifyError == .network {
+                        Button { forceSave(close) } label: {
+                            Text("仍然保存").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.warnStrong)
+                                .frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                        }.dsPressStyle().fixedSize().accessibilityIdentifier("apiKeyForceSave")
+                    }
+                }
+                .padding(.horizontal, DS.Space.s12).padding(.vertical, SettingsSpec.keyFeedbackVertical)
+                .background(DS.Color.warnSoft, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+                .padding(.top, DS.Space.s12)
+                .accessibilityIdentifier("apiKeyFeedback")
+            }
+
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: DS.Space.s8) {
+                    DSButton("粘贴", kind: .secondary, enabled: !saving) { pasteKey() }.accessibilityIdentifier("apiKeyPaste")
+                    saveButton(close: close)
+                }.padding(.top, SettingsSpec.keyButtonsTop)
+            } else {
+                GeometryReader { geometry in
+                    let paste = max(0, geometry.size.width - DS.Space.s12) * SettingsSpec.pasteShare
+                    HStack(spacing: DS.Space.s12) {
+                        DSButton("粘贴", kind: .secondary, enabled: !saving) { pasteKey() }.frame(width: paste).accessibilityIdentifier("apiKeyPaste")
+                        saveButton(close: close)
+                    }
+                }.frame(height: DS.Size.buttonH).padding(.top, SettingsSpec.keyButtonsTop)
+            }
+
+            if replacing {
+                Button {
+                    withAnimation(DSMotion.animation(.accordion, reduceMotion: reduceMotion)) {
+                        key = ""; verifyError = nil; replacing = false
+                    }
+                } label: {
+                    Text("取消").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.ink3)
+                        .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                }.dsPressStyle().disabled(saving).accessibilityIdentifier("apiKeyCancelReplace").padding(.top, DS.Space.s8)
+            } else {
+                Button {
+                    if let url = URL(string: "https://platform.deepseek.com/api_keys") { openURL(url) }
+                } label: {
+                    HStack(spacing: DS.Space.s4) {
+                        Text("去 DeepSeek 申请").dsText(DS.Font.tLabelStrong)
+                        DSIconView(icon: .arrowOut, size: SettingsSpec.linkIcon, color: DS.Color.accentInk)
+                    }.foregroundStyle(DS.Color.accentInk).frame(maxWidth: .infinity, minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                }.dsPressStyle().disabled(saving).accessibilityIdentifier("apiKeyApply").padding(.top, DS.Space.s8)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func saveButton(close: @escaping () -> Void) -> some View {
+        if saving {
+            APIKeyBreathingDots(color: DS.Color.onAccent)
+                .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
+                .dsPill(DS.Color.accent)
+                .accessibilityLabel("验证连接中")
+                .accessibilityIdentifier("apiKeySave")
+        } else {
+            DSButton("保存", enabled: valid) { save(close) }.accessibilityIdentifier("apiKeySave")
+        }
+    }
+
+    // MARK: Formatting & Actions
+
+    private var savedMasked: String {
+        guard let clean = savedKeyValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              clean.count > SettingsSpec.keyPrefix + SettingsSpec.keySuffix else { return "sk-" }
+        return String(clean.prefix(SettingsSpec.keyPrefix))
+            + String(repeating: "•", count: SettingsSpec.keyMaskBullets)
+            + String(clean.suffix(SettingsSpec.keySuffix))
+    }
+
+    private var savedShort: String {
+        guard let clean = savedKeyValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              clean.count > SettingsSpec.keyPrefix + SettingsSpec.keySuffix else { return "未填" }
+        return String(clean.prefix(SettingsSpec.keyPrefix)) + "…" + String(clean.suffix(SettingsSpec.keySuffix))
+    }
+
+    private var savedKeyAccessibilityLabel: String {
+        let suffix = savedKeyValue.map { String($0.suffix(SettingsSpec.keySuffix)).map(String.init).joined(separator: " ") } ?? ""
+        return "已保存 DeepSeek 密钥，尾号 \(suffix)，\(effectiveHealth.pillTitle)"
+    }
+
+    private func feedbackText(for result: DeepSeekKeyCheckResult) -> String {
+        switch result {
+        case .unauthorized: return "密钥无效"
+        case .insufficientBalance: return "账号余额不足"
+        case .network: return "连不上 DeepSeek"
+        case .serverError, .invalidResponse: return "验证失败"
+        case .connected: return ""
+        }
+    }
+
+    private func testSavedKey() {
+        guard !testing else { return }
+        if store.settingsFixture != nil {
+            successHaptic += 1
+            store.navigation.toast = "连接正常"
+            return
+        }
+        guard let config = IntelligenceRuntime.cloud.configuration else { return }
+        testing = true
+        verifyTask?.cancel()
+        verifyTask = Task {
+            defer { testing = false }
+            let result = await DeepSeekClient(configuration: config).verifyKey()
+            guard !Task.isCancelled else { return }
+            IntelligenceRuntime.cloud.recordKeyCheck(result)
+            if case .connected = result {
+                store.ask.clearFailure()
+                successHaptic += 1
+                store.navigation.toast = "连接正常"
+            } else {
+                warningHaptic += 1
+                store.navigation.toast = feedbackText(for: result)
+            }
         }
     }
 
@@ -666,43 +916,83 @@ struct APIKeySheet: View {
                 IntelligenceRuntime.cloud.clearUnavailable()
                 IntelligenceRuntime.cloud.refresh(); await IntelligenceRuntime.cloud.waitForRefresh()
             }
-            key = ""
+            key = ""; replacing = false; verifyError = nil
             store.ask.clearFailure()
             store.update("云端 AI", entryMotion: false, showToast: false) { $0.preferences.cloudAIEnabled = false }
             closeRequested = true
         }
     }
 
-    /// `sk-` and the last four; the rest are bullets. The key itself is never shown or logged.
-    private var masked: String {
-        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard clean.count > SettingsSpec.keyPrefix + SettingsSpec.keySuffix else { return clean.isEmpty ? "sk-" : String(repeating: "•", count: clean.count) }
-        return String(clean.prefix(SettingsSpec.keyPrefix)) + String(repeating: "•", count: SettingsSpec.keyBullets) + String(clean.suffix(SettingsSpec.keySuffix))
-    }
-
     private func pasteKey() {
         #if os(iOS)
-        if let text = UIPasteboard.general.string { key = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let text = UIPasteboard.general.string {
+            key = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            verifyError = nil
+        }
         #endif
     }
 
     private func save(_ close: @escaping () -> Void) {
         guard valid, !saving else { return }
         let value = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if store.settingsFixture != nil {
+            commitSave(value, health: .connected, toast: "已连上 DeepSeek", close: close)
+            return
+        }
+        saving = true; verifyError = nil
+        verifyTask?.cancel()
+        verifyTask = Task {
+            let result = await DeepSeekClient(configuration: DeepSeekConfiguration(apiKey: value)).verifyKey()
+            guard !Task.isCancelled else { saving = false; return }
+            if case .connected = result {
+                await persistAndFinish(value, health: .connected, toast: "已连上 DeepSeek", close: close)
+            } else {
+                saving = false
+                withAnimation(DSMotion.animation(.accordion, reduceMotion: reduceMotion)) { verifyError = result }
+                warningHaptic += 1
+            }
+        }
+    }
+
+    private func forceSave(_ close: @escaping () -> Void) {
+        guard valid, !saving else { return }
+        let value = key.trimmingCharacters(in: .whitespacesAndNewlines)
         saving = true
         Task {
-            defer { saving = false }
-            if store.settingsFixture == nil {
-                do { try await Task.detached(priority: .userInitiated) { try APIKeyStore.shared.save(value) }.value }
-                catch { store.navigation.error = error.localizedDescription; return }
-                IntelligenceRuntime.cloud.clearUnavailable()
-                IntelligenceRuntime.cloud.refresh(); await IntelligenceRuntime.cloud.waitForRefresh()
-            }
-            key = ""
-            store.ask.clearFailure()
-            if enabling { store.update("云端 AI", entryMotion: false, showToast: false) { $0.preferences.cloudAIEnabled = true } }
-            close()
+            await persistAndFinish(value, health: .unverified, toast: "已离线保存", close: close)
         }
+    }
+
+    private func commitSave(_ value: String, health: CloudKeyHealth, toast: String, close: @escaping () -> Void) {
+        key = ""; replacing = false; verifyError = nil
+        store.ask.clearFailure()
+        if enabling || !store.ledger.preferences.cloudAIEnabled {
+            store.update("云端 AI", entryMotion: false, showToast: false) { $0.preferences.cloudAIEnabled = true }
+        }
+        successHaptic += 1
+        store.navigation.toast = toast
+        close()
+    }
+
+    private func persistAndFinish(_ value: String, health: CloudKeyHealth, toast: String, close: @escaping () -> Void) async {
+        defer { saving = false }
+        do { try await Task.detached(priority: .userInitiated) { try APIKeyStore.shared.save(value) }.value }
+        catch { store.navigation.error = error.localizedDescription; return }
+        IntelligenceRuntime.cloud.clearUnavailable()
+        IntelligenceRuntime.cloud.refresh(); await IntelligenceRuntime.cloud.waitForRefresh()
+        IntelligenceRuntime.cloud.setKeyHealth(health)
+        commitSave(value, health: health, toast: toast, close: close)
+    }
+}
+
+private struct APIKeyBreathingDots: View {
+    let color: Color
+    var body: some View {
+        HStack(spacing: SettingsSpec.keyDotGap) {
+            Circle().fill(color).frame(width: SettingsSpec.keyDotSize, height: SettingsSpec.keyDotSize)
+            Circle().fill(color).frame(width: SettingsSpec.keyDotSize, height: SettingsSpec.keyDotSize)
+            Circle().fill(color).frame(width: SettingsSpec.keyDotSize, height: SettingsSpec.keyDotSize)
+        }.dsBreathe()
     }
 }
 

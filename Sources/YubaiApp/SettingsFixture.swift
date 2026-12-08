@@ -44,8 +44,8 @@ enum SettingsFixture: Equatable {
     var now: Date { Dates.parse("2026-11-23 12:00:00")! }
     /// A fake key: no request is ever sent from a fixture.
     var apiKey: String? { "sk-test-0000-fixture-3f2a" }
-    /// The keychain already holds a key (the 删除密钥 boards).
-    var hasSavedKey: Bool { self == .aiKeySaved || self == .aiKeyDelete }
+    /// The keychain already holds a key (the 1A current-key card and 删除密钥 boards).
+    var hasSavedKey: Bool { self == .ai || self == .aiKeySaved || self == .aiKeyDelete }
     var storageBytes: Int64 { 126_000_000 }
     var calendarMonth: Date? { self == .recurring ? Dates.parse("2026-12-01") : nil }
     var openCategory: String? { self == .categories ? "购物" : nil }

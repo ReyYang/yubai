@@ -16,6 +16,8 @@ import YubaiDesignSystem
     private(set) var runningLabel = ""
     /// The last request failed; the header shows 「AI 未连接」 until one succeeds.
     private(set) var failed = false
+    /// Short factual cause shown at the bottom of a local fallback card (4B).
+    private(set) var failureReason: String? = nil
     var draft = ""
     @ObservationIgnored private var session = AskYubaiSession()
     @ObservationIgnored private var day = Dates.day(Dates.now)
@@ -29,12 +31,12 @@ import YubaiDesignSystem
     }
 
     func reset() {
-        cancel(); messages = []; session = AskYubaiSession(); day = Dates.day(Dates.now); failed = false; draft = ""
+        cancel(); messages = []; session = AskYubaiSession(); day = Dates.day(Dates.now); failed = false; failureReason = nil; draft = ""
     }
 
     func cancel() { task?.cancel(); task = nil; busy = false }
 
-    func clearFailure() { failed = false }
+    func clearFailure() { failed = false; failureReason = nil }
 
     /// Fixture boards only.
     func seed(_ messages: [AskMessage], failed: Bool = false, busy: Bool = false, label: String = "") {
@@ -44,6 +46,34 @@ import YubaiDesignSystem
     func available(_ store: AppStore, feature: AIFeature = .answers) -> Bool {
         store.aiAvailability(for: feature) == .available && connectivity.connected && !failed
             && IntelligenceRuntime.cloud.unavailableModel == nil
+    }
+
+    static func reasonText(for error: Error) -> String {
+        if let dsError = error as? DeepSeekError {
+            switch dsError {
+            case .unauthorized: return "密钥无效"
+            case .insufficientBalance: return "账号余额不足"
+            case .network: return "网络不通"
+            case .modelUnavailable: return "模型暂不可用"
+            case .http, .invalidResponse: return "连不上 DeepSeek"
+            }
+        }
+        return "连不上 DeepSeek"
+    }
+
+    func offlineReason(_ store: AppStore, feature: AIFeature = .answers) -> String? {
+        if !connectivity.connected { return "网络不通" }
+        if let failureReason { return failureReason }
+        switch store.aiAvailability(for: feature) {
+        case .unavailable(.cloudOff): return "未启用云端 AI"
+        case .unavailable(.missingKey): return "还没设 AI 密钥"
+        case .unavailable: return nil
+        case .available:
+            if IntelligenceRuntime.cloud.unavailableModel != nil { return "模型暂不可用" }
+            if IntelligenceRuntime.cloud.keyHealth == .unauthorized { return "密钥无效" }
+            if IntelligenceRuntime.cloud.keyHealth == .insufficientBalance { return "账号余额不足" }
+            return nil
+        }
     }
 
     func send(_ raw: String, store: AppStore) {
@@ -56,14 +86,14 @@ import YubaiDesignSystem
         messages.append(AskMessage(kind: .user(text)))
         store.ask.recordQuestion(text)
         let days = HomeDisplay.daysLeft(Finance.spendableBreakdown(ledger, now: now))
-        func answerLocally() {
+        func answerLocally(reason: String?) {
             let answer = AskLocal.answer(text, in: ledger, daysLeft: days, now: now)
-            if case .purchase = answer { messages.append(AskMessage(kind: .local(answer, needsAI: true))) }
-            else { messages.append(AskMessage(kind: .local(answer, needsAI: false))) }
+            if case .purchase = answer { messages.append(AskMessage(kind: .local(answer, needsAI: true, reason: reason))) }
+            else { messages.append(AskMessage(kind: .local(answer, needsAI: false, reason: reason))) }
         }
-        failed = false
+        failed = false; failureReason = nil
         guard available(store, feature: feature), let transport = store.assistantTransport(for: ledger, feature: feature) else {
-            answerLocally(); return
+            answerLocally(reason: offlineReason(store, feature: feature)); return
         }
         let question = text
         busy = true; runningLabel = AskLocal.runningLabel(question, in: ledger, now: now)
@@ -95,7 +125,9 @@ import YubaiDesignSystem
                 if !Task.isCancelled { draft = text; self.session = AskYubaiSession() }
             } catch {
                 failed = true
-                answerLocally()
+                let reason = Self.reasonText(for: error)
+                failureReason = reason
+                answerLocally(reason: reason)
             }
         }
     }
