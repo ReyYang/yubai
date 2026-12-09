@@ -4,6 +4,8 @@ import YubaiDesignSystem
 
 struct BillBrandIcon: View {
     let title: String
+    /// The plan's own pick; nil follows the name.
+    var slug: String? = nil
     var category = Classification.pendingCategory
     var inflow = false
     var size: CGFloat = YubaiSize.headerIconMax
@@ -14,13 +16,14 @@ struct BillBrandIcon: View {
     }
     var body: some View {
         Group {
-            if let icon = BrandIcons.match(title) {
-                Image("Brand-" + icon.slug).resizable().renderingMode(.original).scaledToFit().padding(YubaiSpace.space4)
+            // The same brand / everyday tile as 固定收支's rows; with none, the category's icon.
+            if DSBrandCatalog.resolve(name: title, slug: slug) != nil {
+                DSBrandTile(name: title, slug: slug, size: size)
             } else {
                 DSIconView(icon: icon, size: YubaiFont.row.size, color: scheme == .dark ? YubaiColor.label : YubaiColor.iconInk)
+                    .frame(width: size, height: size).background(YubaiColor.raised, in: RoundedRectangle(cornerRadius: YubaiRadius.control, style: .continuous))
             }
-        }.frame(width: size, height: size).background(YubaiColor.raised, in: RoundedRectangle(cornerRadius: YubaiRadius.control, style: .continuous))
-            .accessibilityHidden(true)
+        }.accessibilityHidden(true)
     }
 }
 
@@ -63,7 +66,7 @@ struct BillCalendarRow: View {
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: YubaiSpace.space8)) : AnyLayout(HStackLayout(spacing: YubaiSpace.space12))
         return layout {
             HStack(spacing: YubaiSpace.space12) {
-                BillBrandIcon(title: row.title, category: plan?.category ?? "居住", inflow: row.inflow)
+                BillBrandIcon(title: row.title, slug: plan?.iconSlug, category: plan?.category ?? "居住", inflow: row.inflow)
                 VStack(alignment: .leading, spacing: YubaiSpace.space2) {
                     HStack {
                         Text(row.title).yubaiFont(YubaiFont.rowTitle).lineLimit(1)

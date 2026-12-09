@@ -287,23 +287,40 @@ struct RevealDiscardSheet: View {
     private func dismissKeep() { motion.close(reduced: reduced, onClose: keep) }
 }
 
-/// 图标 (canvas C1-Plan-Icon), over 加固定收支 / 改固定收支's name tile: 自动 (the plan follows its name: a matching
-/// brand, else its category's icon) or a brand from the catalog. 完成 hands back the choice, nil for 自动.
+/// 图标 (canvas C1-Plan-Icon, YHU-14 S1–S10), over 加固定收支 / 改固定收支's name tile: 自动 (the plan follows its
+/// name: a matching brand or everyday cost, else its category's icon) or any icon in the catalog. The whole catalog
+/// is one long list in sections, with chips that jump to a section; a search shows one flat list of hits.
+/// 完成 hands back the choice, nil for 自动.
 struct PlanIconSheet: View {
     let categoryIcon: DS.Icon
     let done: (String?) -> Void
     let close: () -> Void
     @Environment(\.dsReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var motion = EntrySheetMotion(settled: RedrawFixture.current == .planIcon)
     @State private var query = ""
     @State private var choice: String?
-    /// The icon the plan had when the sheet opened: kept, so a pick that lands on 完成 adds no row mid-close.
-    @State private var stored: String?
+    @State private var position = ScrollPosition(idType: String.self)
+    /// The browse list, built once: the icon the plan had when the sheet opened leads 常用 (right after 自动) and
+    /// leaves its own section, so a pick never moves a tile mid-close.
+    private let sections: [DSBrandCatalog.Section]
 
     init(categoryIcon: DS.Icon, selected: String?, done: @escaping (String?) -> Void, close: @escaping () -> Void) {
         self.categoryIcon = categoryIcon; self.done = done; self.close = close
-        _choice = State(initialValue: selected); _stored = State(initialValue: selected)
+        _choice = State(initialValue: selected)
+        sections = Self.sections(leading: selected.flatMap { DSBrandCatalog.brand($0) != nil ? $0 : nil })
     }
+
+    private static func sections(leading stored: String?) -> [DSBrandCatalog.Section] {
+        guard let stored else { return DSBrandCatalog.sections }
+        return DSBrandCatalog.sections.enumerated().map { index, section in
+            let rest = section.slugs.filter { $0 != stored }
+            return DSBrandCatalog.Section(id: section.id, title: section.title, slugs: index == 0 ? [stored] + rest : rest)
+        }
+    }
+
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var columns: Int { typeSize.isAccessibilitySize ? RedrawSpec.planIconColumnsLarge : DSLayout.categoryRow }
 
     var body: some View {
         GeometryReader { geo in
@@ -317,18 +334,18 @@ struct PlanIconSheet: View {
                             .onEnded { motion.release($0, reduced: reduced, onClose: close) })
                     content
                 }
+                .frame(height: max(.zero, geo.size.height - RedrawSpec.planIconSheetTop), alignment: .top)
                 .background {
                     UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
                         .fill(DS.Color.bg).ignoresSafeArea(.container, edges: .bottom)
                 }
-                .frame(maxHeight: geo.size.height, alignment: .bottom)
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
                 .accessibilityAction(.escape, dismiss)
                 .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close))
             }
         }
-        // Above the keyboard while searching, so the grid and 完成 stay in reach.
+        // Above the keyboard while searching: the sheet gives up height, so the list and 完成 stay in reach.
         .accessibilityIdentifier("planIconSheet")
     }
 
@@ -340,43 +357,88 @@ struct PlanIconSheet: View {
             }
             .padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.tapMin)
             .background(DS.Color.surface, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-            // One search field stays mounted (and focused) whatever the room. The unfiltered grid holds the
-            // results' height, so a search never moves 完成; with less room (keyboard, large type) the results
-            // area alone shrinks, to one row at least, and scrolls.
-            ViewThatFits(in: .vertical) {
-                grid(slugs(for: ""), live: false)
-                Color.clear.frame(height: RedrawSpec.planIconTile)
-            }
-                .hidden()
-                .layoutPriority(-1)
-                .overlay(alignment: .top) {
-                    // Room past the edge rows for the selection ring, which the scroll view would clip.
-                    ScrollView { grid(slugs(for: query), live: true).padding(.vertical, DS.Space.s8) }
-                        .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
-                        .padding(.vertical, -DS.Space.s8)
-                }
-                .padding(.top, SettingsSpec.previewTop)
+            .padding(.horizontal, DS.Space.s20)
+            // While a search is typed the chips have nothing to jump to, so they step aside.
+            if !searching { chips.padding(.top, DS.Space.s12) }
+            list.padding(.top, DS.Space.s8)
             // The pick lands at once; the close spring only takes the sheet away.
             DSButton("完成") { done(choice); motion.close(reduced: reduced, onClose: close) }
-                .accessibilityIdentifier("planIconDone").padding(.top, DS.Space.s28)
+                .accessibilityIdentifier("planIconDone")
+                .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s12)
         }
-        .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4)
+        .padding(.top, DS.Space.s4)
     }
 
-    /// Five equal columns edge to edge, each tile centred in its own (canvas C1-Plan-Icon).
-    private func grid(_ slugs: [String], live: Bool) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: .zero), count: DSLayout.categoryRow), spacing: SettingsSpec.cardInset) {
-            tile(nil)
+    /// The section the list's top edge is in: its chip reads as selected.
+    private var current: String { position.viewID(type: String.self) ?? sections.first?.id ?? "" }
+
+    private var chips: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: DS.Space.s8) {
+                    ForEach(sections) { section in
+                        let on = current == section.id
+                        Button { jump(to: section.id) } label: {
+                            Text(section.title).dsText(DS.Font.tPill).fontWeight(on ? .semibold : .regular)
+                                .foregroundStyle(on ? DS.Color.ink : DS.Color.ink3)
+                                .padding(.horizontal, DS.Space.s12).frame(minHeight: DS.Size.pillH)
+                                .background {
+                                    if on { Capsule(style: .continuous).fill(DS.Color.selected).dsShadow(DS.Shadow.near) }
+                                    else { Capsule(style: .continuous).fill(DS.Color.surface) }
+                                }
+                                .frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                        }
+                        .dsPressStyle()
+                        .id(section.id)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("planIconSection_" + section.id)
+                    }
+                }
+                .padding(.horizontal, DS.Space.s20)
+            }
+            .scrollIndicators(.hidden)
+            // Scrolling the list walks the chip row along, so the lit chip never leaves the screen.
+            .onChange(of: current) { _, id in
+                withAnimation(DSMotion.animation(.control, reduceMotion: reduced)) { proxy.scrollTo(id, anchor: .center) }
+            }
+        }
+    }
+
+    private var list: some View {
+        ScrollView {
+            if searching {
+                // One flat list of hits, 自动 first so the way back is always in reach; nothing found leaves 自动 alone.
+                grid([nil] + DSBrandCatalog.search(query).map(Optional.some)).padding(.horizontal, DS.Space.s20)
+            } else {
+                LazyVStack(alignment: .leading, spacing: DS.Space.s20) {
+                    ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                        VStack(alignment: .leading, spacing: DS.Space.s8) {
+                            Text(section.title).dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink3)
+                                .accessibilityAddTraits(.isHeader)
+                            grid((index == 0 ? [nil] : []) + section.slugs.map(Optional.some))
+                        }
+                        .id(section.id)
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, DS.Space.s20)
+            }
+        }
+        // Room past the edge rows for the selection ring, which the scroll view would clip.
+        .contentMargins(.vertical, DS.Space.s8, for: .scrollContent)
+        .scrollPosition($position, anchor: .top)
+        .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
+    }
+
+    private func jump(to id: String) {
+        withAnimation(DSMotion.animation(.scroll, reduceMotion: reduced)) { position.scrollTo(id: id, anchor: .top) }
+    }
+
+    /// Equal columns edge to edge, each tile centred in its own (canvas C1-Plan-Icon).
+    private func grid(_ slugs: [String?]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: .zero), count: columns), spacing: SettingsSpec.cardInset) {
             ForEach(slugs, id: \.self) { slug in tile(slug) }
         }
-        .accessibilityHidden(!live)
-    }
-
-    /// A stored icon outside the featured brands still shows, first, before any search.
-    private func slugs(for query: String) -> [String] {
-        let found = DSBrandCatalog.search(query)
-        guard query.isEmpty, let stored, !found.contains(stored), DSBrandCatalog.brand(stored) != nil else { return found }
-        return [stored] + found
     }
 
     private func tile(_ slug: String?) -> some View {
@@ -401,7 +463,7 @@ struct PlanIconSheet: View {
             }
         }
         .dsPressStyle()
-        .accessibilityLabel(slug.flatMap { s in BrandIcons.catalog.first { $0.slug == s }?.name } ?? "自动")
+        .accessibilityLabel(slug.flatMap { BrandIcons.icon($0)?.shortName } ?? "自动")
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("planIcon_" + (slug ?? "auto"))
     }

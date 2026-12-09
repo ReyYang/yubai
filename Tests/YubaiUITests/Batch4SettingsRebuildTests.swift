@@ -64,6 +64,10 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         tap("fixedFlowIcon")
         XCTAssertTrue(element("planIconSheet").waitForExistence(timeout: 5))
         XCTAssertEqual(element("planIcon_auto").label, "自动")
+        // Spotify sits past 常用: the search finds it.
+        let search = app.textFields["planIconSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap(); search.typeText("Spotify")
         tap("planIcon_spotify")
         tap("planIconDone")
         XCTAssertTrue(waitForDisappearance(element("planIconSheet")))
