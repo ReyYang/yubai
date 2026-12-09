@@ -43,7 +43,6 @@ struct CategoryPicker: View {
                     choose(addition.assignment, addition)
                 }
             }.environment(store).appErrors().yubaiSheetBackground()
-                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
     }
     private var grid: some View {
@@ -208,6 +207,7 @@ struct CategoryPickerField: View {
 private struct CategoryFieldSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     let income: Bool
     let selection: CategoryAssignment
     let suggested: String?
@@ -223,6 +223,7 @@ private struct CategoryFieldSheet: View {
         self.directionChanged = directionChanged; self.choose = choose
         _direction = State(initialValue: income)
     }
+    private func closeSheet() { if let drawerDismiss { drawerDismiss() } else { dismiss() } }
     var body: some View {
         NavigationStack {
             Page(topPadding: YubaiSpace.space8) {
@@ -232,9 +233,9 @@ private struct CategoryFieldSheet: View {
                 CategoryPicker(income: direction, selected: direction == income ? selection : nil,
                                suggested: direction == income ? suggested : nil, identifier: identifier) { choice, addition in
                     if let addition, !store.update("添加分类", { try addition.apply(to: &$0) }) { return false }
-                    directionChanged(direction); choose(choice); dismiss(); return true
+                    directionChanged(direction); choose(choice); closeSheet(); return true
                 }
-            }.manualSheetHeader("分类", showsAction: false, cancel: { dismiss() })
+            }.manualSheetHeader("分类", showsAction: false, cancel: { closeSheet() })
         }
     }
 }
@@ -242,6 +243,7 @@ private struct CategoryFieldSheet: View {
 struct CategoryAdditionSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     let income: Bool
     @State var parent: String?
     var applyingCount = 0
@@ -254,6 +256,11 @@ struct CategoryAdditionSheet: View {
         self.income = income; _parent = State(initialValue: parent); initialParent = parent
         self.applyingCount = applyingCount; self.add = add
         inlineCancel = cancel
+    }
+    private func closeSheet() {
+        if let inlineCancel { inlineCancel() }
+        else if let drawerDismiss { drawerDismiss() }
+        else { dismiss() }
     }
     private var addition: CategoryAddition { .init(name: name, parent: parent, income: income) }
     private var validationError: String? {
@@ -285,9 +292,9 @@ struct CategoryAdditionSheet: View {
                 }
             }
         }.manualSheetHeader("加一个", actionTitle: "加上", enabled: valid, actionIdentifier: "categoryAdditionSave", cancel: {
-            if let inlineCancel { inlineCancel() } else { dismiss() }
+            closeSheet()
         }, action: {
-            if add(addition) { if let inlineCancel { inlineCancel() } else { dismiss() } }
+            if add(addition) { closeSheet() }
         })
     }
 }

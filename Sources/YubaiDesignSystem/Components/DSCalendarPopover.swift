@@ -39,19 +39,8 @@ public struct DSCalendarPopover: View {
             .padding(.horizontal, DS.Space.s4)
             .frame(minHeight: EntrySpec.calendarHeader)
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: .zero), count: DSLayout.weekdays), spacing: .zero) {
-                ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) {
-                    Text($0).dsText(DS.Font.tTag).fontWeight(.regular)
-                        .foregroundStyle(DS.Color.ink3).frame(minHeight: DS.Space.s20)
-                }
-                ForEach((1 - calendar.component(.weekday, from: month))..<0, id: \.self) { _ in
-                    Color.clear.frame(height: EntrySpec.calendarDay).accessibilityHidden(true)
-                }
-                ForEach(calendar.range(of: .day, in: .month, for: month) ?? (1..<1), id: \.self) { day in
-                    dayCell(day, date: Dates.addDays(day - 1, to: month))
-                }
-            }
-            .padding(.top, DS.Space.s4)
+            calendarGrid
+                .padding(.top, DS.Space.s4)
 
             DS.Color.separator.frame(height: DS.Stroke.hairline)
                 .padding(.top, DS.Space.s8)
@@ -73,6 +62,37 @@ public struct DSCalendarPopover: View {
         .dsShadow(DS.Shadow.float)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("日历")
+    }
+
+    private var calendarGrid: some View {
+        let leading = calendar.component(.weekday, from: month) - 1
+        let days = Array(calendar.range(of: .day, in: .month, for: month) ?? (1..<1))
+        let cells: [Int?] = Array(repeating: nil, count: leading) + days.map(Optional.some)
+        let trailing = (DSLayout.weekdays - (cells.count % DSLayout.weekdays)) % DSLayout.weekdays
+        let padded = cells + Array(repeating: nil, count: trailing)
+        let weeks = stride(from: 0, to: padded.count, by: DSLayout.weekdays).map { start in
+            Array(padded[start..<(start + DSLayout.weekdays)])
+        }
+        return Grid(horizontalSpacing: .zero, verticalSpacing: .zero) {
+            GridRow {
+                ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { label in
+                    Text(label).dsText(DS.Font.tTag).fontWeight(.regular)
+                        .foregroundStyle(DS.Color.ink3)
+                        .frame(maxWidth: .infinity, minHeight: DS.Space.s20)
+                }
+            }
+            ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
+                GridRow {
+                    ForEach(Array(week.enumerated()), id: \.offset) { _, day in
+                        if let day {
+                            dayCell(day, date: Dates.addDays(day - 1, to: month))
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity, minHeight: EntrySpec.calendarDay).accessibilityHidden(true)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func arrow(_ icon: DS.Icon, offset: Int, label: String) -> some View {

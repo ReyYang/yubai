@@ -63,9 +63,16 @@ final class CategoryIconTests: XCTestCase {
     }
 
     func testEveryPickHasAVoiceOverName() {
-        XCTAssertEqual(DS.Icon.categoryChoices.count, 24)
-        XCTAssertEqual(Set(DS.Icon.categoryChoices).count, 24)
-        for icon in DS.Icon.categoryChoices { XCTAssertNotEqual(icon.choiceName, "图标", icon.rawValue) }
+        XCTAssertEqual(DS.Icon.expenseChoices.count, 48)
+        XCTAssertEqual(Set(DS.Icon.expenseChoices).count, 48)
+        XCTAssertEqual(DS.Icon.categoryChoices, DS.Icon.expenseChoices)
+        XCTAssertEqual(DS.Icon.incomeChoices.count, 18)
+        XCTAssertEqual(Set(DS.Icon.incomeChoices).count, 18)
+        XCTAssertEqual(DS.Icon.categoryChoices(income: false), DS.Icon.expenseChoices)
+        XCTAssertEqual(DS.Icon.categoryChoices(income: true), DS.Icon.incomeChoices)
+        for icon in DS.Icon.expenseChoices + DS.Icon.incomeChoices {
+            XCTAssertNotEqual(icon.choiceName, "图标", icon.rawValue)
+        }
         XCTAssertEqual([DS.Icon.catPet, .catKids, .catSport, .catCar, .catClothes, .catTag].map(\.choiceName),
                        ["脚印", "大人和孩子", "跑步", "汽车", "上衣", "标签"])
     }
@@ -77,5 +84,11 @@ final class CategoryIconTests: XCTestCase {
         let account = Account(name: "卡", at: Dates.now)
         let entry = Entry(date: Dates.now, amount: 100, accountID: account.id, title: "挂号", category: "医疗健康")
         XCTAssertEqual(HomeDisplay.icon(entry, category: categories.first { $0.name == "医疗健康" }, name: "医疗健康"), .catHealth)
+        var customIncome = YubaiCore.Category("年终奖", income: true)
+        customIncome.icon = DS.Icon.incBonus.rawValue
+        let bonus = Entry(date: Dates.now, amount: 500_000, nature: .income, accountID: account.id, title: "年终奖", category: "年终奖")
+        XCTAssertEqual(HomeDisplay.icon(bonus, category: customIncome, name: "年终奖"), .incBonus)
+        let salary = Entry(date: Dates.now, amount: 500_000, nature: .income, accountID: account.id, title: "工资", category: "工资奖金")
+        XCTAssertEqual(HomeDisplay.icon(salary, category: categories.first { $0.name == "工资奖金" && $0.income }, name: "工资奖金"), .acctWallet)
     }
 }

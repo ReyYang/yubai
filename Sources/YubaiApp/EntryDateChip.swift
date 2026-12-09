@@ -58,6 +58,7 @@ struct EntryDateChip: View {
 
 private struct EntryDateSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     @Binding var date: Date
     let time: Bool
     let allowsFuture: Bool
@@ -71,6 +72,9 @@ private struct EntryDateSheet: View {
         self.allowsFuture = allowsFuture
         self.latestDate = latestDate
     }
+    private func closeSheet() {
+        if let drawerDismiss { drawerDismiss() } else { dismiss() }
+    }
     var body: some View {
         ScrollView {
             Group {
@@ -82,9 +86,7 @@ private struct EntryDateSheet: View {
                 }
             }.padding(.horizontal, YubaiSpace.insetCard).padding(.top, YubaiSpace.insetCard).padding(.bottom, YubaiSpace.gapSection)
         }.transaction { $0.animation = nil }
-            .manualSheetHeader(time ? "时间" : "日期", actionTitle: "好", actionIdentifier: "entryDateDone", cancel: { dismiss() }, action: { date = draft; dismiss() })
-            // 68 header + 16 + 44 month + 8 + 7 × 44 rows + 6 × 4 + 24 = 492 ≤ 520:
-            // a six-week month's last row is never cut at the default text size.
-            .yubaiSheetBackground().presentationDetents(time ? [.medium, .large] : [.height(YubaiSize.sheet520), .large])
+            .manualSheetHeader(time ? "时间" : "日期", actionTitle: "好", actionIdentifier: "entryDateDone", cancel: { closeSheet() }, action: { date = draft; closeSheet() })
+            .yubaiSheetBackground()
     }
 }

@@ -313,6 +313,82 @@ final class AIPreferencesTests: XCTestCase {
         }
         return ledger
     }
+    func testMultiTypeRepeatsExpenseIncomeAndTransferWithOneTapRecording() throws {
+        var ledger = FutureLedgerFixture.ledger()
+        let bank = ledger.accounts[0]
+        let cash = Account(name: "微信零钱", kind: .cash, balance: 50_000, at: d("2026-01-01"))
+        let credit = Account(name: "招行信用卡", kind: .credit, balance: -20_000, at: d("2026-01-01"))
+        let invest = Account(name: "基金账户", kind: .investment, balance: 100_000, at: d("2026-01-01"))
+        ledger.accounts.append(contentsOf: [cash, credit, invest])
+
+        // Legacy repeat JSON without `nature` decodes as `.expense`.
+        let legacyJSON = #"{"id":"legacy-1","purpose":"午饭","amount":2500,"category":"餐饮","accountID":"\#(bank.id.uuidString)"}"#
+        let decodedLegacy = try JSONDecoder().decode(EntryHistory.Repeat.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(decodedLegacy.nature, .expense)
+        XCTAssertNil(decodedLegacy.otherAccountID)
+        XCTAssertNil(decodedLegacy.savingsSide)
+
+        // Add income repeat; reject expense category on income repeat.
+        XCTAssertThrowsError(try EntryHistory.addRepeat(purpose: "稿费", amount: 50_000, nature: .income, category: "餐饮", subcategory: nil, accountID: bank.id, in: &ledger, now: now))
+        try EntryHistory.addRepeat(purpose: "稿费", amount: 50_000, nature: .income, category: "兼职劳务", subcategory: nil, accountID: bank.id, in: &ledger, now: now)
+
+        // Add transfer repeats (plain transfer, credit repayment, and bank -> investment with savingsSide).
+        XCTAssertThrowsError(try EntryHistory.addRepeat(purpose: "自转", amount: 10_000, nature: .transfer, category: "转账", subcategory: nil, accountID: bank.id, otherAccountID: bank.id, in: &ledger, now: now))
+        XCTAssertThrowsError(try EntryHistory.addRepeat(purpose: "零元转", amount: 0, nature: .transfer, category: "转账", subcategory: nil, accountID: bank.id, otherAccountID: cash.id, in: &ledger, now: now))
+        try EntryHistory.addRepeat(purpose: "转微信", amount: 10_000, nature: .transfer, category: "转账", subcategory: nil, accountID: bank.id, otherAccountID: cash.id, in: &ledger, now: now)
+        try EntryHistory.addRepeat(purpose: "还招行", amount: 20_000, nature: .transfer, category: "转账", subcategory: nil, accountID: bank.id, otherAccountID: credit.id, in: &ledger, now: now)
+        try EntryHistory.addRepeat(purpose: "定投基金", amount: 30_000, nature: .transfer, category: "转账", subcategory: nil, accountID: bank.id, otherAccountID: invest.id, savingsSide: .savings, in: &ledger, now: now)
+
+        try ledger.validate()
+        let roundTrip = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(ledger))
+        XCTAssertEqual(roundTrip, ledger)
+
+        let repeats = EntryHistory.repeats(in: ledger, now: now, limit: 10)
+        XCTAssertEqual(repeats.count, 4)
+
+        // 1-tap recording for income, plain transfer, credit repayment, and investment buy from savings.
+        let incomeItem = try XCTUnwrap(repeats.first { $0.purpose == "稿费" })
+        let incomeChange = try EntryHistory.repeatChange(incomeItem, in: ledger, now: now)
+        guard case .addEntry(let incomeEntry) = incomeChange.items.first else { return XCTFail("expected income addEntry") }
+        XCTAssertEqual(incomeEntry.nature, .income)
+        XCTAssertEqual(incomeEntry.category, "兼职劳务")
+        XCTAssertEqual(incomeEntry.amount, 50_000)
+
+        let repayItem = try XCTUnwrap(repeats.first { $0.purpose == "还招行" })
+        let repayChange = try EntryHistory.repeatChange(repayItem, in: ledger, now: now)
+        guard case .addEntry(let repayEntry) = repayChange.items.first else { return XCTFail("expected repayment addEntry") }
+        XCTAssertEqual(repayEntry.nature, .repayment)
+        XCTAssertEqual(repayEntry.accountID, bank.id)
+        XCTAssertEqual(repayEntry.otherAccountID, credit.id)
+
+        let investItem = try XCTUnwrap(repeats.first { $0.purpose == "定投基金" })
+        let investChange = try EntryHistory.repeatChange(investItem, in: ledger, now: now)
+        guard case .addEntry(let investEntry) = investChange.items.first else { return XCTFail("expected investBuy addEntry") }
+        XCTAssertEqual(investEntry.nature, .investBuy)
+        XCTAssertEqual(investEntry.savingsSide, .savings)
+
+        // Edit transfer repeat in-place to income repeat and verify persistence.
+        let transferItem = try XCTUnwrap(repeats.first { $0.purpose == "转微信" })
+        try EntryHistory.updateRepeat(id: transferItem.id, purpose: "返现", amount: 800, nature: .income,
+                                      category: "其他收入", subcategory: nil, accountID: cash.id, in: &ledger)
+        let edited = try XCTUnwrap(EntryHistory.repeats(in: ledger, now: now, limit: 10).first { $0.id == transferItem.id })
+        XCTAssertEqual(edited.nature, .income)
+        XCTAssertNil(edited.otherAccountID)
+        XCTAssertEqual(edited.category, "其他收入")
+
+        // Repeated 30-day income & transfer entries surface in suggestedRepeats.
+        for day in ["2026-11-18", "2026-11-19"] {
+            var inc = Entry(date: d(day), amount: 88_000, nature: .income, accountID: bank.id, title: "咨询费", category: "兼职劳务")
+            inc.recordedAt = inc.date
+            var xfer = Entry(date: d(day), amount: 5_000, nature: .transfer, accountID: bank.id, title: "零花钱")
+            xfer.otherAccountID = cash.id; xfer.recordedAt = xfer.date
+            ledger.entries.append(contentsOf: [inc, xfer])
+        }
+        let suggested = EntryHistory.suggestedRepeats(in: ledger, now: now, limit: 10)
+        XCTAssertTrue(suggested.contains { $0.purpose == "咨询费" && $0.nature == .income })
+        XCTAssertTrue(suggested.contains { $0.purpose == "零花钱" && $0.nature == .transfer && $0.otherAccountID == cash.id })
+    }
+
     func testAssistantDescriptionUsesInterfaceWordsAndMoneyValuesAreUnchanged() throws {
         let description = ReadOnlyTool.getFunds.description
         for word in ["这个月要攒", "存着", "现金余额", "信用卡欠款", "还要付"] { XCTAssertTrue(description.contains(word), word) }

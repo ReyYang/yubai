@@ -525,4 +525,46 @@ extension FixedFlowEditingTests {
                        "spotify", "an icon the person did not touch is not written back")
         XCTAssertEqual(try plan(update(ledger) { $0.title = "新房租" }).iconSlug, "spotify", "the field-list update keeps the icon")
     }
+
+    func testBackdatedRescheduleKeepsCurrentOccurrencePendingWithoutSilentAutoPay() throws {
+        let dec9 = Dates.parse("2026-12-09 10:00:00")!
+        var ledger = fixture()
+        ledger.plans[0].title = "房租"
+        ledger.plans[0].dueDate = day("2026-12-12")
+        ledger.plans[0].monthlyDay = 12
+        ledger.plans[0].autoPay = true
+        ledger.plans[0].autoPaySince = day("2026-12-01")
+
+        let opening = try XCTUnwrap(FixedFlows.edit(planID: ledger.plans[0].id, in: ledger, now: dec9))
+        var edited = opening
+        edited.monthlyDay = 8
+        edited.date = day("2026-12-08")
+        let pendingHint = FixedFlows.backdatedPendingDate(planID: ledger.plans[0].id, edited: edited, opening: opening, in: ledger, now: dec9)
+        XCTAssertEqual(pendingHint, day("2026-12-08"))
+
+        var futureEdited = opening
+        futureEdited.monthlyDay = 15
+        futureEdited.date = day("2026-12-15")
+        XCTAssertNil(FixedFlows.backdatedPendingDate(planID: ledger.plans[0].id, edited: futureEdited, opening: opening, in: ledger, now: dec9))
+
+        let change = try FixedFlows.update(planID: ledger.plans[0].id, edited: edited, opening: opening, in: ledger, now: dec9)
+        try change.apply(to: &ledger)
+
+        // Decision 3A: autoPaySince advances to today so autoSettle does not silently backfill Dec 8.
+        XCTAssertEqual(ledger.plans[0].autoPaySince, Dates.day(dec9))
+        XCTAssertNil(FixedFlows.autoSettle(in: ledger, now: dec9))
+
+        // Dec 8 is visible as `.due` in both pendingFixedOccurrences and dayOccurrences(on: Dec 8).
+        let pending = SettingsSummary.pendingFixedOccurrences(in: ledger, now: dec9)
+        XCTAssertEqual(pending.map(\.date), [day("2026-12-08")])
+        XCTAssertEqual(pending.first?.state, .due)
+        let onDay = SettingsSummary.dayOccurrences(on: day("2026-12-08"), in: ledger, now: dec9)
+        XCTAssertEqual(onDay.map(\.planID), [ledger.plans[0].id])
+        XCTAssertEqual(onDay.first?.state, .due)
+
+        // Skipping removes Dec 8 from pending and dayOccurrences cleanly.
+        try FixedFlows.skip(planID: ledger.plans[0].id, occurrence: day("2026-12-08"), in: ledger, now: dec9).apply(to: &ledger)
+        XCTAssertTrue(SettingsSummary.pendingFixedOccurrences(in: ledger, now: dec9).isEmpty)
+        XCTAssertTrue(SettingsSummary.dayOccurrences(on: day("2026-12-08"), in: ledger, now: dec9).isEmpty)
+    }
 }

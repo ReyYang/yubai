@@ -43,7 +43,10 @@ enum HomeDisplay {
     static func icon(_ entry: Entry, category: YubaiCore.Category?, name: String) -> DS.Icon {
         if entry.intoFixedSavings { return .saveFirst }
         if entry.nature.paired { return .transfer }
-        if entry.nature == .income { return .acctWallet }
+        if entry.nature == .income {
+            if let category, category.icon != nil { return category.entryIcon }
+            return .acctWallet
+        }
         if let category { return category.entryIcon }
         if entry.planID != nil { return .subscription }
         return DS.Icon(category: name, symbol: "", income: false)
@@ -83,6 +86,7 @@ struct HomeView: View {
                  deleteBill: { store.deleteBill($0) },
                  menuAction: { store.perform($1, on: $0) },
                  recordSalary: { store.requestCaptureSheet(.prefilledEntry(.init(category: nil, amount: nil, purpose: "工资", nature: .income))) },
+                 openRecurring: { store.navigation.tabRouteRequest = .recurring },
                  topupOffer: topupOffer,
                  resolveTopup: { offer, choice in
                      let label = choice == .makeUpNextCycle ? "下期补齐" : "本期认亏"
@@ -109,6 +113,7 @@ struct HomeView: View {
                  budgetsValue: { store.ledger.homeBudgets },
                  dailySpendingValue: { store.ledger.homeDailySpending },
                  awaitingRecoveryIDs: { store.ledger.billsAwaitingRecovery },
+                 pendingFixedValue: { store.ledger.pendingFixedOccurrences },
                  billGroups: { store.ledger.homeBillList(filter: $0, fixture: $1) },
                  entriesLookup: { store.ledger.entriesByID },
                  categoriesLookup: { store.ledger.categoriesByKey },
@@ -135,6 +140,7 @@ private struct HomePage: View {
     let deleteBill: (Entry) -> Void
     let menuAction: (Entry, BillMenuAction) -> Void
     let recordSalary: () -> Void
+    var openRecurring: () -> Void = {}
     var topupOffer: SavingsTopupOffer? = nil
     var resolveTopup: ((SavingsTopupOffer, SavingsTopupChoice) -> Void)? = nil
     var leftoverCycle: CycleSaving? = nil
@@ -143,6 +149,7 @@ private struct HomePage: View {
     var budgetsValue: (() -> HomeBudgets)? = nil
     var dailySpendingValue: (() -> DailySpending)? = nil
     var awaitingRecoveryIDs: (() -> Set<UUID>)? = nil
+    var pendingFixedValue: (() -> [FixedFlowOccurrence])? = nil
     var billGroups: ((HomeBillFilter?, HomeFixture?) -> HomeBillList)? = nil
     var entriesLookup: (() -> [UUID: Entry])? = nil
     var categoriesLookup: (() -> [LedgerState.CategoryLookupKey: YubaiCore.Category])? = nil
@@ -284,6 +291,15 @@ private struct HomePage: View {
             } else if !over && tight {
                 let date = Dates.addDays(projected, to: now)
                 HomeStatus(text: "照这个速度，\(BudgetPageDate.text(date)) 花完")
+            }
+            if fixture == nil {
+                let anchorID = salaryDue ? Finance.anchorPlan(in: ledger, now: now)?.id : nil
+                let pending = (pendingFixedValue?() ?? SettingsSummary.pendingFixedOccurrences(in: ledger, now: now))
+                    .filter { anchorID == nil || $0.planID != anchorID }
+                if !pending.isEmpty {
+                    let label = pending.count == 1 ? "\(pending[0].title) 待确认" : "\(pending.count) 笔固定收支待确认"
+                    HomeStatus(text: label, action: "去确认", onAction: openRecurring, identifier: "homePendingFixedFlows")
+                }
             }
             DSHomeBudgetColumns(budgets: budgets, onBudget: openBudget)
         }

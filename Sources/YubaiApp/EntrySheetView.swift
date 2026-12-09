@@ -71,15 +71,8 @@ struct EntrySheetOverlay: View {
                         .accessibilityHidden(model.categoryPanel || model.drawer?.isPopover == true)
                 }
                 if model.categoryPanel && !model.categoryOnly {
-                    DS.Color.scrim
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.dismissCategoryPanel() }
-                        .gesture(closeDrag { model.dismissCategoryPanel() })
-                        .accessibilityHidden(true)
-                        .ignoresSafeArea()
-                        .transition(AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
-                    EntryCategoryPanelView(model: model, safeBottom: bottom, maxHeight: maxHeight)
-                        .transition((reduced ? AnyTransition.opacity : .move(edge: .bottom)).passingTouchesWhenLeaving.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                    EntryCategoryPanelDrawer(model: model, safeBottom: bottom, maxHeight: maxHeight,
+                                             close: { model.dismissCategoryPanel() })
                 }
                 if model.managingCategories {
                     EntryCategoryManagerView(model: model, close: { model.managingCategories = false })
@@ -267,6 +260,57 @@ struct EntrySheetOverlay: View {
     private func save() {
         guard !motion.closing, model.save() else { return }
         motion.close(reduced: reduced, sealed: true, onClose: onClose)
+    }
+}
+
+/// Wraps 全部分类 (`EntryCategoryPanelView`) with the same `EntrySheetMotion` 1:1 drawer physics as 记一笔 (YHU-11 #7 / 5A).
+private struct EntryCategoryPanelDrawer: View {
+    let model: EntrySheetViewModel
+    let safeBottom: CGFloat
+    let maxHeight: CGFloat
+    let close: () -> Void
+    @Environment(\.dsReduceMotion) private var reduced
+    @State private var motion = EntrySheetMotion(settled: false)
+    @State private var panelScroll = EntryFormScroll()
+    @State private var dragOwned: Bool?
+    @GestureState private var dragging = false
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismissDrawer)
+                .ignoresSafeArea()
+            EntryCategoryPanelView(model: model, safeBottom: safeBottom, maxHeight: maxHeight, onScrollChange: { panelScroll = $0 })
+                .disabled(dragOwned == true)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
+                        .updating($dragging) { _, state, _ in state = true }
+                        .onChanged { value in
+                            if dragOwned == nil {
+                                let vertical = abs(value.translation.height) > abs(value.translation.width)
+                                let down = value.translation.height > 0
+                                let scrollKeeps = panelScroll.scrolls && (!down || !panelScroll.atTop)
+                                dragOwned = vertical && !scrollKeeps
+                            }
+                            if dragOwned == true { motion.drag(value) }
+                        }
+                        .onEnded { value in
+                            guard dragOwned == true else { return }
+                            motion.release(value, reduced: reduced, onClose: close)
+                        },
+                    including: .all
+                )
+                .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close, fill: DS.Color.bg))
+        }
+        .onChange(of: dragging) { _, active in
+            guard !active else { return }
+            dragOwned = nil
+            motion.settleIfDragging(reduced: reduced)
+        }
+        .accessibilityAction(.escape, dismissDrawer)
+    }
+
+    private func dismissDrawer() {
+        motion.close(reduced: reduced, onClose: close)
     }
 }
 
@@ -1506,6 +1550,7 @@ struct EntryCategoryPanelView: View {
     var confirm: (() -> Void)? = nil
     /// VoiceOver: the panel's title, when the panel is the whole sheet (M42).
     var titleFocus: AccessibilityFocusState<Bool>.Binding? = nil
+    var onScrollChange: (EntryFormScroll) -> Void = { _ in }
     @Environment(\.dsReduceMotion) private var reduced
     /// The circles are scrolled to the top: a pull down there closes the panel rather than scrolling.
     @State private var scroll = EntryFormScroll()
@@ -1535,18 +1580,9 @@ struct EntryCategoryPanelView: View {
             .frame(height: EntrySpec.panelHeader)
             .padding(.horizontal, DS.Space.s20)
             .contentShape(Rectangle())
-            // Pulling the panel's top down closes the panel only; the sheet under it stays.
-            .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum).onEnded { value in
-                if confirm == nil, value.translation.height > abs(value.translation.width) { model.dismissCategoryPanel() }
-            })
             ViewThatFits(in: .vertical) {
                 categoryRows(rows)
                     .padding(.bottom, safeBottom + DS.Space.s8)
-                    .simultaneousGesture(DragGesture(minimumDistance: EntrySpec.dragMinimum).onEnded { value in
-                        if confirm == nil, value.translation.height > abs(value.translation.width) {
-                            model.dismissCategoryPanel()
-                        }
-                    })
                 ScrollView {
                     categoryRows(rows)
                         .padding(.bottom, safeBottom + DS.Space.s8)
@@ -1554,17 +1590,15 @@ struct EntryCategoryPanelView: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.hidden)
                 .modifier(EntryFormScrollTop(formScroll: $scroll))
-                .simultaneousGesture(DragGesture(minimumDistance: EntrySpec.dragMinimum).onEnded { value in
-                    if confirm == nil, scroll.atTop, value.translation.height > abs(value.translation.width) {
-                        model.dismissCategoryPanel()
-                    }
-                })
+                .onAppear { scroll.scrolls = true }
+                .onDisappear { scroll = EntryFormScroll() }
             }
         }
         .frame(maxHeight: min(maxHeight, EntrySpec.categoryPanelHeight), alignment: .top)
         .background(DS.Color.bg)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
         .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.expandedCategory)
+        .onChange(of: scroll) { _, value in onScrollChange(value) }
         .onAppear {
             #if os(iOS)
             if !model.managingCategories {

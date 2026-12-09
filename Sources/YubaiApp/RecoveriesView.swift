@@ -46,8 +46,8 @@ struct RecoveriesView: View {
         .toolbar(.hidden, for: .navigationBar)
         #endif
         .dsSheet(isPresented: Binding(get: { openID != nil }, set: { if !$0 { openID = nil } })) {
-            if let item = pending.items.first(where: { $0.id == openID }) {
-                RecoveryCard(item: item, close: { openID = nil })
+            if let openID, let item = pending.items.first(where: { $0.id == openID }) {
+                RecoveryCard(itemID: openID, fallback: item, close: { self.openID = nil })
             }
         }
     }
@@ -122,12 +122,17 @@ struct RecoveryText {
 
 /// Canvas Q-Recover 半屏卡：借出可只收一部分，选收回账户；报销整笔记下；AA 每人一行「收到了」。
 private struct RecoveryCard: View {
-    let item: PendingRecoveries.Item
+    let itemID: UUID
+    let fallback: PendingRecoveries.Item
     let close: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var reduced
     @State private var amountText = ""
     @State private var accountID: UUID?
+
+    private var item: PendingRecoveries.Item {
+        store.ledger.pendingRecoveries.items.first(where: { $0.id == itemID }) ?? fallback
+    }
 
     var body: some View {
         let text = RecoveryText(item)

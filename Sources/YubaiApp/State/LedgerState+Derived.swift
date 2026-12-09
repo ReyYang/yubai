@@ -199,6 +199,11 @@ extension LedgerState {
         derived(pendingRecoveriesSlot) { PendingRecoveries(in: $0, now: $1) }
     }
 
+    /// Pending (due, unrecorded) repeating fixed-flow occurrences for 固定收支 and 首页 4B amber strip.
+    var pendingFixedOccurrences: [FixedFlowOccurrence] {
+        derived(pendingFixedSlot) { SettingsSummary.pendingFixedOccurrences(in: $0, now: $1) }
+    }
+
     func overviewReview(selection: OverviewPeriodSelection) -> OverviewReviewSnapshot {
         let at = financialNow
         let zone = TimeZone.current

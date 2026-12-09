@@ -8,7 +8,7 @@ import UIKit
 /// Every settings, account and first-open sheet. One stable root host presents them.
 enum SettingsSheet: Hashable, Identifiable {
     case cycle, saving, appearance, export, apiKey(enabling: Bool), weeklyTime
-    case addCategory(income: Bool), addSubcategory(category: String, income: Bool)
+    case addCategory(income: Bool), editCategory(name: String, income: Bool), addSubcategory(category: String, income: Bool)
     case renameSubcategory(category: String, sub: String, income: Bool)
     case captureCard(String), captureMerchant(String), captureAddCard
     case accountAdd(AccountType?, onboarding: Bool)
@@ -75,11 +75,8 @@ struct SettingsSheetHost: View {
         case .export: ExportSheet()
         case .apiKey(let enabling): APIKeySheet(enabling: enabling)
         case .weeklyTime: WeeklyTimeSheet()
-        case .addCategory(let income): TextEntrySheet(title: income ? "添加收入分类" : "添加支出分类", placeholder: "名称", initial: "", identifier: "categoryName") { name, ledger in
-            var added = YubaiCore.Category(name, income: income)
-            added.icon = DS.Icon.newCategoryIcon(name: name.trimmingCharacters(in: .whitespacesAndNewlines), income: income, in: ledger)
-            try CategoryModel.add(added, in: &ledger)
-        }
+        case .addCategory(let income): CategoryEditorSheet(existingName: nil, income: income)
+        case let .editCategory(name, income): CategoryEditorSheet(existingName: name, income: income)
         case let .addSubcategory(category, income): TextEntrySheet(title: "添加小类", placeholder: category, initial: "", identifier: "subcategoryName") { name, ledger in
             try CategoryModel.addSubcategory(name, to: category, income: income, in: &ledger)
         }
@@ -583,6 +580,89 @@ struct TextEntrySheet: View {
             return
         }
         if store.update(title, entryMotion: false, showToast: false, { try save(clean, &$0) }) { close() }
+    }
+}
+
+/// Add or edit a category (name + 48 expense / 18 income icons) from Settings (YHU-11 #9 / 6A).
+struct CategoryEditorSheet: View {
+    let existingName: String?
+    let income: Bool
+    @Environment(AppStore.self) private var store
+    @State private var text = ""
+    @State private var pickedIcon: DS.Icon?
+    @State private var loaded = false
+
+    private var existing: YubaiCore.Category? {
+        guard let existingName else { return nil }
+        return store.ledger.current.categories.first { $0.name == existingName && $0.income == income }
+    }
+
+    private var title: String {
+        if existingName != nil { return "编辑分类" }
+        return income ? "添加收入分类" : "添加支出分类"
+    }
+
+    private var displayedIcon: DS.Icon {
+        if let pickedIcon { return pickedIcon }
+        if let existing { return existing.entryIcon }
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clean.isEmpty {
+            return DS.Icon(ledgerCategory: YubaiCore.Category(clean, income: income))
+        }
+        return income ? .incSalary : .catTag
+    }
+
+    private var canSave: Bool {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return false }
+        if let existingName {
+            let iconChanged = pickedIcon != nil && pickedIcon != existing?.entryIcon
+            return clean != existingName || iconChanged
+        }
+        return true
+    }
+
+    var body: some View {
+        SettingsSheetFrame(title: title, identifier: "categoryNameSheet") { close in
+            VStack(spacing: DS.Space.s16) {
+                displayedIcon.view(size: EntrySpec.editIcon, color: DS.Color.accentInk)
+                    .frame(width: EntrySpec.editCircle, height: EntrySpec.editCircle)
+                    .background(DS.Color.accentSoft, in: Circle())
+                    .accessibilityHidden(true)
+                DSInlineTextField(title: "名称", text: $text, autoFocus: false, onSubmit: { commit(close) })
+                    .accessibilityIdentifier("categoryName")
+                CategoryIconGrid(income: income, selected: displayedIcon) { icon in
+                    pickedIcon = icon
+                }
+                .padding(.vertical, DS.Space.s12)
+                .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+                DSButton("完成", enabled: canSave) { commit(close) }
+                    .accessibilityIdentifier("categoryNameDone")
+            }
+            .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4).padding(.bottom, DS.Space.s20)
+        }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            if let existingName { text = existingName }
+        }
+    }
+
+    private func commit(_ close: @escaping () -> Void) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        let income = income, existingName = existingName, picked = pickedIcon
+        let ok = store.update(title, entryMotion: false, showToast: false) { ledger in
+            if let old = existingName {
+                if clean != old { try CategoryModel.rename(old, to: clean, income: income, in: &ledger) }
+                if let picked { try CategoryModel.setIcon(picked.rawValue, category: clean, income: income, in: &ledger) }
+            } else {
+                var added = YubaiCore.Category(clean, income: income)
+                added.icon = picked?.rawValue
+                try CategoryModel.add(added, in: &ledger)
+            }
+        }
+        if ok { close() }
     }
 }
 

@@ -66,14 +66,14 @@ struct StorageView: View {
             }
             .navigationTitle("存储空间").yubaiNavigation()
             .task(id: store.ledger.current.updatedAt) { await refreshUsage() }
-            .sheet(isPresented: $clearing) {
+            .dsDrawerSheet(isPresented: $clearing, style: .fitted) {
                 ConfirmationSheet(title: "清除恢复历史？") {
                     Button("清除 \(usage?.recoveryCount ?? 0) 份恢复历史") {
                         Task { if await store.clearStorageHistory() { clearing = false; await refreshUsage() } }
                     }.buttonStyle(DestructiveButtonStyle())
                 }.environment(store)
             }
-            .sheet(item: $sheet, onDismiss: { Task { await refreshUsage() } }) { destination in
+            .dsDrawerSheet(item: $sheet, style: .tall, onDismiss: { Task { await refreshUsage() } }) { destination in
                 // Both destinations share the stationary page light.
                 Group {
                     switch destination {
@@ -156,6 +156,7 @@ private enum StorageSheetDestination: String, Identifiable {
 private struct StoragePhotosSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var months = 6
     @State private var now = Dates.now
@@ -184,7 +185,7 @@ private struct StoragePhotosSheet: View {
                 .disabled(true).accessibilityLabel("账单原件不删，导入记录里仍可撤销")
                 .padding(.top, YubaiSpace.gapGroup)
             Button("删掉") {
-                Task { if await store.deleteOldScreenshots(months: months, now: now) { dismiss() } }
+                Task { if await store.deleteOldScreenshots(months: months, now: now) { if let drawerDismiss { drawerDismiss() } else { dismiss() } } }
             }.buttonStyle(DestructiveButtonStyle()).disabled(selected.isEmpty || store.ledger.storageBusy || store.sync.syncBusy || store.sync.checkingCloudAvailability || store.organizer.organizingPendingImports || store.organizer.organizingBatchID != nil).padding(.top, YubaiSpace.gapSection)
                 .accessibilityIdentifier("deleteStoragePhotos")
 
@@ -195,6 +196,7 @@ private struct StoragePhotosSheet: View {
 private struct StorageEraseSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     @State private var confirmation = ""
     @State private var backingUp = false
     @State private var currentRecoveryCount: Int?
@@ -227,7 +229,7 @@ private struct StorageEraseSheet: View {
             Card(style: .list) {
                 CardTextFieldRow(title: "输入「抹掉」确认", text: $confirmation, identifier: "storageEraseConfirmation", autofocus: true)
             }.padding(.top, YubaiSpace.gapSection)
-            Button { Task { if await store.eraseAllDeviceData() { dismiss() } } } label: {
+            Button { Task { if await store.eraseAllDeviceData() { if let drawerDismiss { drawerDismiss() } else { dismiss() } } } } label: {
                 Text("抹掉这台手机上的全部数据").yubaiFont(YubaiFont.row).foregroundStyle(YubaiColor.amberInk)
                     .frame(maxWidth: .infinity, minHeight: YubaiSize.headerHeight)
                     .background(YubaiColor.card, in: Capsule()).contentShape(Capsule()).opacity(confirmation == "抹掉" ? 1 : 0.55)
@@ -240,9 +242,9 @@ private struct StorageEraseSheet: View {
             let repository = store.sync.localRepository
             do { currentRecoveryCount = try await Task.detached(priority: .utility) { try repository.storageUsage().recoveryCount }.value }
             catch { currentRecoveryCount = nil; store.navigation.error = error.localizedDescription }
-        }.sheet(isPresented: $backingUp) {
+        }.dsDrawerSheet(isPresented: $backingUp, style: .tall) {
             NavigationStack { BackupView() }.environment(store).environment(\.yubaiSheetSurface, true).appErrors()
-                .presentationDragIndicator(.visible).yubaiSheetBackground()
+                .yubaiSheetBackground()
         }
     }
     @ViewBuilder private var backupStatus: some View {
@@ -274,26 +276,17 @@ private struct StorageSummaryCard: View {
     }
 }
 
-private struct StorageSheetHeight: PreferenceKey {
-    static var defaultValue: CGFloat = .zero
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
 private struct StorageSheet<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
-    @State private var contentHeight: CGFloat = YubaiSize.sheetMinimumHeight
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: YubaiSpace.none) {
                 content
             }.padding(.horizontal, YubaiSpace.insetPage).padding(.top, YubaiSpace.gapGroup).padding(.bottom, YubaiSpace.gapSection)
-                .background { GeometryReader { geometry in Color.clear.preference(key: StorageSheetHeight.self, value: geometry.size.height) } }
         }.scrollDismissesKeyboard(.interactively).foregroundStyle(YubaiColor.label).paperBackground()
             .manualSheetHeader(title, cancelTitle: "关闭", showsAction: false)
-            .onPreferenceChange(StorageSheetHeight.self) { contentHeight = $0 + YubaiSpace.gapSection + YubaiSize.headerHeight + YubaiSpace.sheetHeaderTop }
-            .presentationDetents([.height(contentHeight), .large]).presentationDragIndicator(.visible)
-            .yubaiSheetBackground().presentationCornerRadius(YubaiSize.sheetCorner)
+            .yubaiSheetBackground()
     }
 }
 

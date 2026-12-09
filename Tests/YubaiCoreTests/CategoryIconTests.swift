@@ -28,4 +28,23 @@ final class CategoryIconTests: XCTestCase {
         try CategoryModel.setIcon("  ", category: "通讯", income: false, in: &ledger)
         XCTAssertNil(ledger.categories[0].icon)
     }
+
+    func testNewExpenseAndIncomeCategoriesPersistIconsAndAllowReuse() throws {
+        var ledger = Ledger()
+        var coffee = Category("咖啡"); coffee.icon = "cat-coffee"
+        var tea = Category("奶茶"); tea.icon = "cat-coffee"
+        var sideGig = Category("副业", income: true); sideGig.icon = "cat-sidegig"
+        try CategoryModel.add(coffee, in: &ledger)
+        try CategoryModel.add(tea, in: &ledger)
+        try CategoryModel.add(sideGig, in: &ledger)
+        try ledger.validate()
+
+        XCTAssertEqual(ledger.categories.first { $0.name == "咖啡" && !$0.income }?.icon, "cat-coffee")
+        XCTAssertEqual(ledger.categories.first { $0.name == "奶茶" && !$0.income }?.icon, "cat-coffee")
+        XCTAssertEqual(ledger.categories.first { $0.name == "副业" && $0.income }?.icon, "cat-sidegig")
+
+        try CategoryModel.setIcon("cat-dividend", category: "副业", income: true, in: &ledger)
+        XCTAssertEqual(ledger.categories.first { $0.name == "副业" && $0.income }?.icon, "cat-dividend")
+        try ledger.validate()
+    }
 }

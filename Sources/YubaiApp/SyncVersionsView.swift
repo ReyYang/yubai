@@ -4,6 +4,7 @@ import YubaiDesignSystem
 
 struct SyncVersionsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
@@ -17,7 +18,7 @@ struct SyncVersionsView: View {
                 }
                 if choice.switching { Button("取消切换", role: .cancel) { store.cancelSyncLocationChoice() }.disabled(store.sync.syncBusy) }
                 if store.sync.syncBusy { ProgressView("正在保存…") }
-            } else { EmptyState(.clock, "没有待选择的版本", action: "返回", onAction: { dismiss() }) }
+            } else { EmptyState(.clock, "没有待选择的版本", action: "返回", onAction: { if let drawerDismiss { drawerDismiss() } else { dismiss() } }) }
         }.accessibilityIdentifier("syncVersionsPage").navigationTitle("选择账本版本").yubaiNavigation().manualSheetHeader("选择账本版本", cancelTitle: "关闭", showsAction: false)
     }
     private func versionCard(_ version: LedgerVersion, other: LedgerVersion?, choice: SyncChoice) -> some View {

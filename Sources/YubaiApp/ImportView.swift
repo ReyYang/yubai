@@ -156,9 +156,13 @@ struct ImportView: View {
         }
         // However the receipt went (its own close, a shortcut, the ledger switching), the queue goes on.
         .onChange(of: store.navigation.importReceipt?.id) { old, new in if old != nil, new == nil { prepareQueue() } }
-        .sheet(isPresented: $showCategories) { NavigationStack { categoryCorrespondence }.environment(store).yubaiSheetBackground() }
-        .sheet(isPresented: $showScreenshot) { NavigationStack { screenshotOriginal }.environment(store).yubaiSheetBackground() }
-        .sheet(item: $editingScreenshotRow) { row in
+        .dsDrawerSheet(isPresented: $showCategories, style: .tall) {
+            NavigationStack {
+                ImportCategoryCorrespondenceView(preview: preview, categoryMappings: $categoryMappings, confirmedNewCategories: $confirmedNewCategories)
+            }.environment(store).yubaiSheetBackground()
+        }
+        .dsDrawerSheet(isPresented: $showScreenshot, style: .tall) { NavigationStack { screenshotOriginal }.environment(store).yubaiSheetBackground() }
+        .dsDrawerSheet(item: $editingScreenshotRow, style: .tall) { row in
             if let entry = row.entry {
                 NavigationStack {
                     ImportScreenshotEntryEditor(entry: entry) { edited in
@@ -459,30 +463,6 @@ struct ImportView: View {
                 .accessibilityAddTraits(categoryMappings[name] == fallback ? .isSelected : []).accessibilityIdentifier("fallbackImportCategory_" + name)
         }
     }
-    private var categoryCorrespondence: some View {
-        Page {
-            if let preview {
-                ForEach(sourceCategoryNames(preview), id: \.self) { name in
-                    let nature = preview.rows.first { $0.sourceCategory == name }?.entry?.nature
-                    let income = nature.map { $0 != .refund && $0.inflow } ?? false
-                    let raw = categoryMappings[name] ?? name
-                    let choice = CategoryMapping.match(raw, in: store.ledger.current, income: income) ?? CategoryAssignment(path: raw)
-                    Card(style: .list) {
-                        VStack(alignment: .leading, spacing: YubaiSpace.space8) {
-                            Text(name).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.caption).lineLimit(1).fixedSize()
-                            CategoryPickerField(income: income, selection: choice, identifier: "importCategory_" + name) { selected in
-                                confirmedNewCategories.remove(name); categoryMappings[name] = selected.path
-                            }
-                        }
-                    }
-                }
-            }
-        }.navigationTitle("导入的分类对应").yubaiNavigation().manualSheetHeader("导入的分类对应", cancelTitle: "关闭", showsAction: false)
-    }
-    private func sourceCategoryNames(_ preview: ImportPreview) -> [String] {
-        var seen = Set<String>()
-        return preview.rows.map(\.sourceCategory).filter { !$0.isEmpty && seen.insert($0).inserted }
-    }
     private func groupedRows(_ p: ImportPreview) -> [ImportDayGroup] {
         let rows = p.rows.filter { filter == "全部" || (filter == "要你选" && needsDecision($0)) || (filter == "不导入" && !$0.included) }
         let grouped = Dictionary(grouping: rows) { $0.entry.map { Dates.day($0.date) } ?? Date.distantPast }
@@ -726,8 +706,40 @@ struct ImportView: View {
     }
 }
 
+private struct ImportCategoryCorrespondenceView: View {
+    @Environment(AppStore.self) private var store
+    let preview: ImportPreview?
+    @Binding var categoryMappings: [String: String]
+    @Binding var confirmedNewCategories: Set<String>
+    private func sourceCategoryNames(_ preview: ImportPreview) -> [String] {
+        var seen = Set<String>()
+        return preview.rows.map(\.sourceCategory).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+    var body: some View {
+        Page {
+            if let preview {
+                ForEach(sourceCategoryNames(preview), id: \.self) { name in
+                    let nature = preview.rows.first { $0.sourceCategory == name }?.entry?.nature
+                    let income = nature.map { $0 != .refund && $0.inflow } ?? false
+                    let raw = categoryMappings[name] ?? name
+                    let choice = CategoryMapping.match(raw, in: store.ledger.current, income: income) ?? CategoryAssignment(path: raw)
+                    Card(style: .list) {
+                        VStack(alignment: .leading, spacing: YubaiSpace.space8) {
+                            Text(name).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.caption).lineLimit(1).fixedSize()
+                            CategoryPickerField(income: income, selection: choice, identifier: "importCategory_" + name) { selected in
+                                confirmedNewCategories.remove(name); categoryMappings[name] = selected.path
+                            }
+                        }
+                    }
+                }
+            }
+        }.navigationTitle("导入的分类对应").yubaiNavigation().manualSheetHeader("导入的分类对应", cancelTitle: "关闭", showsAction: false)
+    }
+}
+
 private struct ImportScreenshotEntryEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     @State var entry: Entry
     let save: (Entry) -> Void
     var body: some View {
@@ -746,6 +758,9 @@ private struct ImportScreenshotEntryEditor: View {
         }.onChange(of: entry.nature) { _, _ in
             entry.category = Classification.pendingCategory; entry.subcategory = nil; entry.subcategoryUserEdited = false
         } .editorForm().manualSheetHeader("核对这一笔", actionTitle: "核对好了", enabled: !entry.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                                           actionIdentifier: "saveScreenshotEntry", action: { entry.userEdited = true; save(entry); dismiss() })
+                                           actionIdentifier: "saveScreenshotEntry", action: {
+            entry.userEdited = true; save(entry)
+            if let drawerDismiss { drawerDismiss() } else { dismiss() }
+        })
     }
 }

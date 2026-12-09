@@ -7,6 +7,7 @@ import YubaiDesignSystem
 struct FrequentEntriesView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     @Environment(\.yubaiSheetSurface) private var inSheet
     @Environment(\.displayScale) private var displayScale
     @State private var items: [EntryHistory.Repeat] = []
@@ -15,6 +16,10 @@ struct FrequentEntriesView: View {
 
     private var expenseCategories: [YubaiCore.Category] {
         store.ledger.current.selectableCategories.filter { !$0.income }
+    }
+
+    private var incomeCategories: [YubaiCore.Category] {
+        store.ledger.current.selectableCategories.filter(\.income)
     }
 
     private var usableAccounts: [Account] {
@@ -39,7 +44,8 @@ struct FrequentEntriesView: View {
                 FrequentEntryEditorOverlay(
                     initial: draft,
                     suggestions: draft.editingID == nil ? suggestions : [],
-                    categories: expenseCategories,
+                    expenseCategories: expenseCategories,
+                    incomeCategories: incomeCategories,
                     accounts: usableAccounts,
                     close: { editorDraft = nil },
                     save: { saveDraft($0) },
@@ -65,7 +71,7 @@ struct FrequentEntriesView: View {
             Text("常用").dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink)
                 .accessibilityAddTraits(.isHeader)
             HStack {
-                Button { dismiss() } label: {
+                Button { if let drawerDismiss, inSheet { drawerDismiss() } else { dismiss() } } label: {
                     DSIconView(icon: inSheet ? .close : .back, size: HomeSpec.navIcon, color: DS.Color.ink)
                         .frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
                         .contentShape(Rectangle())
@@ -103,19 +109,21 @@ struct FrequentEntriesView: View {
 
     private var listBody: some View {
         let accountsByID = Dictionary(uniqueKeysWithValues: store.ledger.accounts.map { ($0.id, $0) })
-        let categoriesByName = Dictionary(
+        let expenseByName = Dictionary(
             store.ledger.current.categories.filter { !$0.income }.map { ($0.name, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let incomeByName = Dictionary(
+            store.ledger.current.categories.filter(\.income).map { ($0.name, $0) },
             uniquingKeysWith: { first, _ in first }
         )
         return List {
             Color.clear.frame(height: DS.Space.s12).dsPlainRow()
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                let icon = categoriesByName[item.category]?.entryIcon
-                    ?? DS.Icon(category: item.category, symbol: "", income: false)
-                let accountName = accountsByID[item.accountID]?.name
-                let detail = [Classification.displayCategory(item.category), item.subcategory, accountName]
-                    .compactMap { $0 }
-                    .joined(separator: " · ")
+                let icon = rowIcon(for: item, expenseByName: expenseByName, incomeByName: incomeByName)
+                let detail = rowDetail(for: item, accountsByID: accountsByID)
+                let amountString = (item.nature == .income ? "+" : "") + Money.text(item.amount, currency: false)
+                let amountColor: Color = item.nature == .income ? DS.Color.accentInk : (item.nature == .transfer ? DS.Color.ink2 : DS.Color.ink)
                 Button { openEdit(item) } label: {
                     HStack(spacing: DS.Space.s12) {
                         DSIconView(icon: icon, size: DS.Size.icon, color: DS.Color.iconQuiet)
@@ -123,8 +131,8 @@ struct FrequentEntriesView: View {
                             Text(item.purpose).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1)
                             Text(detail).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3).lineLimit(1)
                         }.dsFillWidth()
-                        Text(Money.text(item.amount, currency: false))
-                            .dsText(DS.Font.nSpine).foregroundStyle(DS.Color.ink)
+                        Text(amountString)
+                            .dsText(DS.Font.nSpine).foregroundStyle(amountColor)
                             .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                         DSIconView(icon: .drag, size: HomeSpec.frequentDragIcon, color: DS.Color.chevron)
                             .accessibilityHidden(true)
@@ -140,7 +148,7 @@ struct FrequentEntriesView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(EntryTactileButtonStyle())
-                .accessibilityLabel(item.purpose + "，" + detail + "，" + Money.text(item.amount, currency: false))
+                .accessibilityLabel(item.purpose + "，" + detail + "，" + amountString)
                 .accessibilityHint("点击编辑，左滑删除，按住拖动排序")
                 .accessibilityIdentifier("frequentEntry_\(index)")
                 .dsCardRow(first: index == 0, last: index == items.count - 1, inset: DS.Space.s20)
@@ -164,43 +172,93 @@ struct FrequentEntriesView: View {
         .sensoryFeedback(DSMotion.Haptic.toggle, trigger: items.map(\.id))
     }
 
+    private func rowIcon(for item: EntryHistory.Repeat,
+                         expenseByName: [String: YubaiCore.Category],
+                         incomeByName: [String: YubaiCore.Category]) -> DS.Icon {
+        switch item.nature {
+        case .transfer: return .transfer
+        case .income:
+            return incomeByName[item.category]?.entryIcon
+                ?? DS.Icon(category: item.category, symbol: "", income: true)
+        default:
+            return expenseByName[item.category]?.entryIcon
+                ?? DS.Icon(category: item.category, symbol: "", income: false)
+        }
+    }
+
+    private func rowDetail(for item: EntryHistory.Repeat, accountsByID: [UUID: Account]) -> String {
+        if item.nature == .transfer {
+            let from = accountsByID[item.accountID]
+            let to = item.otherAccountID.flatMap { accountsByID[$0] }
+            let route = [from?.name, to?.name].compactMap { $0 }.joined(separator: " → ")
+            if let from, let to, EntryHistory.repeatSupportsSavingsSide(from: from, to: to), item.savingsSide == .savings {
+                let sideText = from.holdsCash ? "从存着" : "回存着"
+                return route.isEmpty ? sideText : route + " · " + sideText
+            }
+            return route.isEmpty ? "转账" : route
+        }
+        let accountName = accountsByID[item.accountID]?.name
+        return [Classification.displayCategory(item.category), item.subcategory, accountName]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
     private func openNew() {
         let defaultCategory = expenseCategories.first?.name ?? Classification.pendingCategory
         let defaultAccountID = ManualBookkeeping.defaultAccount(in: store.ledger.current)?.id ?? usableAccounts.first?.id
-        editorDraft = FrequentDraft(editingID: nil, purpose: "", amountText: "",
-                                    category: defaultCategory, subcategory: nil, accountID: defaultAccountID)
+        let secondAccountID = usableAccounts.first { $0.id != defaultAccountID }?.id
+        editorDraft = FrequentDraft(editingID: nil, nature: .expense, purpose: "", amountText: "",
+                                    category: defaultCategory, subcategory: nil,
+                                    accountID: defaultAccountID, otherAccountID: secondAccountID, savingsSide: .spendable)
     }
 
     private func openEdit(_ item: EntryHistory.Repeat) {
+        let nature: Nature = [.expense, .income, .transfer].contains(item.nature) ? item.nature : .expense
         let validAccount = usableAccounts.contains { $0.id == item.accountID }
             ? item.accountID
-            : (ManualBookkeeping.defaultAccount(in: store.ledger.current)?.id ?? usableAccounts.first?.id)
-        let validCategory = expenseCategories.contains { $0.name == item.category }
+            : (ManualBookkeeping.defaultAccount(in: store.ledger.current, nature: nature)?.id ?? usableAccounts.first?.id)
+        let validOther: UUID? = if nature == .transfer {
+            item.otherAccountID.flatMap { id in usableAccounts.contains { $0.id == id && id != validAccount } ? id : nil }
+                ?? usableAccounts.first { $0.id != validAccount }?.id
+        } else {
+            usableAccounts.first { $0.id != validAccount }?.id
+        }
+        let pool = nature == .income ? incomeCategories : expenseCategories
+        let validCategory = pool.contains { $0.name == item.category }
             ? item.category
-            : (expenseCategories.first?.name ?? Classification.pendingCategory)
-        let validSub = expenseCategories.first(where: { $0.name == validCategory })?
+            : (pool.first?.name ?? Classification.pendingCategory)
+        let validSub = pool.first(where: { $0.name == validCategory })?
             .subcategories.contains(item.subcategory ?? "") == true ? item.subcategory : nil
-        editorDraft = FrequentDraft(editingID: item.id, purpose: item.purpose,
+        editorDraft = FrequentDraft(editingID: item.id, nature: nature, purpose: item.purpose,
                                     amountText: Money.input(item.amount),
-                                    category: validCategory, subcategory: validSub, accountID: validAccount)
+                                    category: validCategory, subcategory: validSub,
+                                    accountID: validAccount, otherAccountID: validOther,
+                                    savingsSide: item.savingsSide ?? .spendable)
     }
 
     private func saveDraft(_ draft: FrequentDraft) -> Bool {
         let clean = draft.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let cents = try? Money.parse(draft.amountText), cents > 0 else { return false }
         let now = store.ledger.financialNow
+        let isTransfer = draft.nature == .transfer
+        let otherID = isTransfer ? draft.otherAccountID : nil
+        let side: SavingsSide? = isTransfer ? draft.savingsSide : nil
         if let editingID = draft.editingID {
             guard let accountID = draft.accountID else { return false }
             return store.update("编辑常用", entryMotion: false, toast: "已保存常用") {
-                try EntryHistory.updateRepeat(id: editingID, purpose: clean, amount: cents,
-                                              category: draft.category, subcategory: draft.subcategory,
-                                              accountID: accountID, in: &$0)
+                try EntryHistory.updateRepeat(id: editingID, purpose: clean, amount: cents, nature: draft.nature,
+                                              category: isTransfer ? "内部移动" : draft.category,
+                                              subcategory: isTransfer ? nil : draft.subcategory,
+                                              accountID: accountID, otherAccountID: otherID, savingsSide: side,
+                                              in: &$0)
             }
         }
         return store.update("添加常用", entryMotion: false, toast: "已添加常用「\(clean)」") {
-            try EntryHistory.addRepeat(purpose: clean, amount: cents,
-                                       category: draft.category, subcategory: draft.subcategory,
-                                       accountID: draft.accountID, in: &$0, now: now)
+            try EntryHistory.addRepeat(purpose: clean, amount: cents, nature: draft.nature,
+                                       category: isTransfer ? "内部移动" : draft.category,
+                                       subcategory: isTransfer ? nil : draft.subcategory,
+                                       accountID: draft.accountID, otherAccountID: otherID, savingsSide: side,
+                                       in: &$0, now: now)
         }
     }
 
@@ -238,17 +296,21 @@ struct FrequentEntriesView: View {
 private struct FrequentDraft: Equatable {
     let token = UUID()
     let editingID: String?
+    var nature: Nature
     var purpose: String
     var amountText: String
     var category: String
     var subcategory: String?
     var accountID: UUID?
+    var otherAccountID: UUID?
+    var savingsSide: SavingsSide
 }
 
-/// Self-drawn drawer for creating or editing a manual「常用」template.
+/// Self-drawn drawer for creating or editing a manual「常用」template across expense, income, and transfer.
 private struct FrequentEntryEditorOverlay: View {
     let suggestions: [EntryHistory.Repeat]
-    let categories: [YubaiCore.Category]
+    let expenseCategories: [YubaiCore.Category]
+    let incomeCategories: [YubaiCore.Category]
     let accounts: [Account]
     let close: () -> Void
     let save: (FrequentDraft) -> Bool
@@ -259,12 +321,14 @@ private struct FrequentEntryEditorOverlay: View {
     @State private var draft: FrequentDraft
 
     init(initial: FrequentDraft, suggestions: [EntryHistory.Repeat],
-         categories: [YubaiCore.Category], accounts: [Account],
+         expenseCategories: [YubaiCore.Category], incomeCategories: [YubaiCore.Category],
+         accounts: [Account],
          close: @escaping () -> Void,
          save: @escaping (FrequentDraft) -> Bool,
          delete: @escaping (String, String) -> Void) {
         self.suggestions = suggestions
-        self.categories = categories
+        self.expenseCategories = expenseCategories
+        self.incomeCategories = incomeCategories
         self.accounts = accounts
         self.close = close
         self.save = save
@@ -273,13 +337,26 @@ private struct FrequentEntryEditorOverlay: View {
     }
 
     private var isEditing: Bool { draft.editingID != nil }
-    private var selectedCategoryObject: YubaiCore.Category? {
-        categories.first { $0.name == draft.category }
+    private var activeCategories: [YubaiCore.Category] {
+        draft.nature == .income ? incomeCategories : expenseCategories
     }
+    private var selectedCategoryObject: YubaiCore.Category? {
+        activeCategories.first { $0.name == draft.category }
+    }
+    private var sourceAccount: Account? { accounts.first { $0.id == draft.accountID } }
+    private var destinationAccount: Account? { accounts.first { $0.id == draft.otherAccountID } }
+    private var showsSavingsSide: Bool {
+        guard draft.nature == .transfer, let src = sourceAccount, let dst = destinationAccount else { return false }
+        return EntryHistory.repeatSupportsSavingsSide(from: src, to: dst)
+    }
+    private var isInvestBuy: Bool { sourceAccount?.holdsCash == true && destinationAccount?.kind == .investment }
     private var canSave: Bool {
         let clean = draft.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, clean.count <= 100, !clean.contains(where: { $0.isNewline }),
               let cents = try? Money.parse(draft.amountText), (1...Money.limit).contains(cents) else { return false }
+        if draft.nature == .transfer {
+            return draft.accountID != nil && draft.otherAccountID != nil && draft.accountID != draft.otherAccountID
+        }
         return !isEditing || draft.accountID != nil
     }
 
@@ -322,15 +399,24 @@ private struct FrequentEntryEditorOverlay: View {
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: DS.Space.s16) {
+                            natureSegment
                             if !isEditing && !suggestions.isEmpty {
                                 suggestionsSection
                             }
                             purposeAndAmountCard
-                            if !categories.isEmpty {
+                            if draft.nature != .transfer && !activeCategories.isEmpty {
                                 categorySection
                             }
                             if !accounts.isEmpty {
-                                accountCard
+                                if draft.nature == .transfer {
+                                    transferAccountsSection
+                                } else {
+                                    accountCard(title: draft.nature == .income ? "收款账户" : "账户",
+                                                selectedID: draft.accountID, excludedID: nil,
+                                                identifierPrefix: "frequentAccount_") { id in
+                                        draft.accountID = id
+                                    }
+                                }
                             }
                             if let editingID = draft.editingID {
                                 Button {
@@ -368,6 +454,32 @@ private struct FrequentEntryEditorOverlay: View {
         }
     }
 
+    private var natureSegment: some View {
+        DSSegmented(choices: [(Nature.expense, "支出"), (.income, "收入"), (.transfer, "转账")],
+                    selection: Binding(get: { draft.nature }, set: { next in switchNature(next) }),
+                    width: nil,
+                    identifier: { "frequentNature_" + $0.rawValue })
+    }
+
+    private func switchNature(_ next: Nature) {
+        guard next != draft.nature else { return }
+        withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
+            draft.nature = next
+            if next == .transfer {
+                if draft.accountID == nil { draft.accountID = accounts.first?.id }
+                if draft.otherAccountID == nil || draft.otherAccountID == draft.accountID {
+                    draft.otherAccountID = accounts.first { $0.id != draft.accountID }?.id
+                }
+            } else {
+                let pool = next == .income ? incomeCategories : expenseCategories
+                if !pool.contains(where: { $0.name == draft.category }) {
+                    draft.category = pool.first?.name ?? Classification.pendingCategory
+                    draft.subcategory = nil
+                }
+            }
+        }
+    }
+
     private var suggestionsSection: some View {
         VStack(alignment: .leading, spacing: DS.Space.s8) {
             Text("近 30 天常记").dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
@@ -376,8 +488,9 @@ private struct FrequentEntryEditorOverlay: View {
                     Button { applySuggestion(item) } label: {
                         HStack(spacing: DS.Space.s4) {
                             Text(item.purpose).dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink2).lineLimit(1)
-                            Text(Money.text(item.amount, currency: false))
-                                .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                            Text((item.nature == .income ? "+" : "") + Money.text(item.amount, currency: false))
+                                .dsText(DS.Font.tSub).monospacedDigit()
+                                .foregroundStyle(item.nature == .income ? DS.Color.accentInk : DS.Color.ink3)
                         }
                         .padding(.horizontal, DS.Space.s12)
                         .frame(minHeight: DS.Size.chipH)
@@ -421,7 +534,7 @@ private struct FrequentEntryEditorOverlay: View {
             Text("分类").dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: DS.Space.s8) {
-                    ForEach(categories) { category in
+                    ForEach(activeCategories) { category in
                         let selected = draft.category == category.name
                         Button {
                             draft.category = category.name
@@ -467,13 +580,38 @@ private struct FrequentEntryEditorOverlay: View {
         }
     }
 
-    private var accountCard: some View {
+    private var transferAccountsSection: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s16) {
+            accountCard(title: "从", selectedID: draft.accountID, excludedID: nil, identifierPrefix: "frequentFrom_") { id in
+                draft.accountID = id
+                if draft.otherAccountID == id {
+                    draft.otherAccountID = accounts.first { $0.id != id }?.id
+                }
+            }
+            accountCard(title: "到", selectedID: draft.otherAccountID, excludedID: draft.accountID, identifierPrefix: "frequentTo_") { id in
+                draft.otherAccountID = id
+            }
+            if showsSavingsSide {
+                VStack(alignment: .leading, spacing: DS.Space.s8) {
+                    Text(isInvestBuy ? "资金来源" : "回到哪里").dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
+                    DSSegmented(choices: [(SavingsSide.spendable, isInvestBuy ? "从还能花" : "回还能花"),
+                                          (.savings, isInvestBuy ? "从存着" : "回存着")],
+                                selection: $draft.savingsSide,
+                                width: nil,
+                                identifier: { "frequentSide_" + $0.rawValue })
+                }
+            }
+        }
+    }
+
+    private func accountCard(title: String, selectedID: UUID?, excludedID: UUID?,
+                             identifierPrefix: String, onSelect: @escaping (UUID) -> Void) -> some View {
         VStack(alignment: .leading, spacing: DS.Space.s8) {
-            Text("账户").dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
+            Text(title).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
             ChipFlow {
-                ForEach(accounts) { account in
-                    let selected = draft.accountID == account.id
-                    Button { draft.accountID = account.id } label: {
+                ForEach(accounts.filter { $0.id != excludedID }) { account in
+                    let selected = selectedID == account.id
+                    Button { onSelect(account.id) } label: {
                         Text(account.name).dsText(DS.Font.tCaption)
                             .fontWeight(selected ? .semibold : .regular)
                             .foregroundStyle(selected ? DS.Color.accentInk : DS.Color.ink2)
@@ -485,22 +623,34 @@ private struct FrequentEntryEditorOverlay: View {
                     }
                     .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
                     .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("frequentAccount_" + account.name)
+                    .accessibilityIdentifier(identifierPrefix + account.name)
                 }
             }
         }
     }
 
     private func applySuggestion(_ item: EntryHistory.Repeat) {
-        draft.purpose = item.purpose
-        draft.amountText = Money.input(item.amount)
-        if categories.contains(where: { $0.name == item.category }) {
-            draft.category = item.category
-            let validSubs = categories.first(where: { $0.name == item.category })?.subcategories ?? []
-            draft.subcategory = item.subcategory.flatMap { validSubs.contains($0) ? $0 : nil }
-        }
-        if accounts.contains(where: { $0.id == item.accountID }) {
-            draft.accountID = item.accountID
+        withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
+            draft.nature = [.expense, .income, .transfer].contains(item.nature) ? item.nature : .expense
+            draft.purpose = item.purpose
+            draft.amountText = Money.input(item.amount)
+            let pool = draft.nature == .income ? incomeCategories : expenseCategories
+            if draft.nature != .transfer, pool.contains(where: { $0.name == item.category }) {
+                draft.category = item.category
+                let validSubs = pool.first(where: { $0.name == item.category })?.subcategories ?? []
+                draft.subcategory = item.subcategory.flatMap { validSubs.contains($0) ? $0 : nil }
+            }
+            if accounts.contains(where: { $0.id == item.accountID }) {
+                draft.accountID = item.accountID
+            }
+            if draft.nature == .transfer {
+                if let other = item.otherAccountID, accounts.contains(where: { $0.id == other && other != draft.accountID }) {
+                    draft.otherAccountID = other
+                } else if draft.otherAccountID == nil || draft.otherAccountID == draft.accountID {
+                    draft.otherAccountID = accounts.first { $0.id != draft.accountID }?.id
+                }
+                draft.savingsSide = item.savingsSide ?? .spendable
+            }
         }
     }
 

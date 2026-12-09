@@ -224,4 +224,40 @@ final class SettingsCoreTests: XCTestCase {
         ], in: &failing, now: now))
         XCTAssertTrue(failing.accounts.isEmpty)
     }
+
+    func testPendingAndDayOccurrencesCoverBothNonAutoPayFixedIncomeAndExpense() throws {
+        var ledger = Ledger()
+        let now = d("2026-12-09 12:00")
+        let bank = Account(name: "招行储蓄", balance: 1_000_000, at: d("2026-01-01"))
+        ledger.accounts = [bank]
+
+        var rent = Plan(title: "房租", amount: 300_000, dueDate: d("2026-12-05"), frequency: .monthly, category: "居住")
+        rent.accountID = bank.id; rent.autoPay = false
+        var sideIncome = Plan(title: "房租收入", amount: 150_000, dueDate: d("2026-12-05"), frequency: .monthly, inflow: true, category: "其他收入", nature: .income)
+        sideIncome.accountID = bank.id; sideIncome.autoPay = false
+        var futureSub = Plan(title: "视频会员", amount: 2_500, dueDate: d("2026-12-20"), frequency: .monthly, category: "娱乐")
+        futureSub.accountID = bank.id; futureSub.autoPay = false
+        ledger.plans = [rent, sideIncome, futureSub]
+
+        let pending = SettingsSummary.pendingFixedOccurrences(in: ledger, now: now)
+        XCTAssertEqual(Set(pending.map(\.title)), ["房租", "房租收入"])
+        XCTAssertTrue(pending.allSatisfy { $0.state == .due })
+
+        let dec5 = SettingsSummary.dayOccurrences(on: d("2026-12-05"), in: ledger, now: now)
+        XCTAssertEqual(dec5.count, 2)
+        XCTAssertTrue(dec5.contains { $0.title == "房租" && !$0.inflow && $0.state == .due })
+        XCTAssertTrue(dec5.contains { $0.title == "房租收入" && $0.inflow && $0.state == .due })
+
+        let dec20 = SettingsSummary.dayOccurrences(on: d("2026-12-20"), in: ledger, now: now)
+        XCTAssertEqual(dec20.map(\.title), ["视频会员"])
+        XCTAssertEqual(dec20.first?.state, .upcoming)
+
+        let monthAll = SettingsSummary.monthOccurrences(in: now, ledger: ledger, now: now)
+        XCTAssertEqual(monthAll.count, 3)
+
+        // Settling non-autoPay fixed income records an income entry and removes it from pending.
+        try FixedFlows.settle(planID: sideIncome.id, occurrence: d("2026-12-05"), in: ledger, now: now).apply(to: &ledger)
+        XCTAssertEqual(ledger.entries.last?.nature, .income)
+        XCTAssertEqual(SettingsSummary.pendingFixedOccurrences(in: ledger, now: now).map(\.title), ["房租"])
+    }
 }

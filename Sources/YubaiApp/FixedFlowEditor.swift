@@ -157,6 +157,12 @@ extension FixedFlowForm {
     /// What the anchor lock depends on, short of the name (judged once typing in it ends): the amount only by
     /// whether it reads (`saving` needs one), never by its digits.
     var anchorInputs: [AnyHashable] { [inflow, frequency, monthlyDay, firstDate, accountID, category, autoPay, cents != nil, installments] }
+
+    /// YHU-11 3A: when editing moves a plan's schedule earlier than today in this month, returns that backdated date.
+    func backdatedPendingDate(planID: UUID?, initial: FixedFlowForm, in ledger: Ledger, now: Date) -> Date? {
+        guard let planID, let current = FixedFlows.edit(planID: planID, in: ledger, now: now) else { return nil }
+        return FixedFlows.backdatedPendingDate(planID: planID, edited: edit(on: current), opening: initial.edit(on: current), in: ledger, now: now)
+    }
 }
 
 /// The part of the form opened in place under its row.
@@ -348,9 +354,22 @@ struct FixedFlowEditor: View {
             }
             card { nameAndAmount }
             card { schedule }
+            if let pendingDate = backdatedPendingDate {
+                Text("\(Dates.calendar.component(.month, from: pendingDate)) 月 \(Dates.calendar.component(.day, from: pendingDate)) 号将列入待确认")
+                    .dsText(DS.Font.tCaption)
+                    .monospacedDigit()
+                    .foregroundStyle(DS.Color.warnInk)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, DS.Space.s4)
+                    .accessibilityIdentifier("fixedFlowBackdateNotice")
+            }
             card { more }
         }
         .padding(.horizontal, DS.Space.s16)
+    }
+
+    private var backdatedPendingDate: Date? {
+        form.backdatedPendingDate(planID: planID, initial: initial, in: store.ledger.current, now: now)
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

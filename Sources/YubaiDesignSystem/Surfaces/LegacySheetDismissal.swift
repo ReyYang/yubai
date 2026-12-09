@@ -5,6 +5,7 @@ import UIKit
 
 public struct LegacySheetDismissal: ViewModifier {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     #if os(iOS)
     @State private var dismissal = LegacySheetDismissalContext()
     #endif
@@ -13,7 +14,7 @@ public struct LegacySheetDismissal: ViewModifier {
     public func body(content: Content) -> some View {
         content
             #if os(iOS)
-            .background { LegacySheetScrimTap(context: dismissal, dismiss: { dismiss() }).allowsHitTesting(false) }
+            .background { LegacySheetScrimTap(context: dismissal, dismiss: { if let drawerDismiss { drawerDismiss() } else { dismiss() } }).allowsHitTesting(false) }
             #endif
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("nativeSheetSurface")
@@ -25,7 +26,7 @@ public struct LegacySheetDismissal: ViewModifier {
                 #if os(iOS)
                 if dismissal.escape() { return }
                 #endif
-                dismiss()
+                if let drawerDismiss { drawerDismiss() } else { dismiss() }
             }
     }
 }

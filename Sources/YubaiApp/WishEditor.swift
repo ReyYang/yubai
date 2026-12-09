@@ -5,6 +5,7 @@ import YubaiDesignSystem
 struct WishEditor: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     @State private var title = ""
     @State private var amount: Int64 = 0
     @State private var keypad = EntryKeypad()
@@ -22,7 +23,7 @@ struct WishEditor: View {
             }
         }.manualSheetHeader("心愿", actionTitle: "保存", enabled: amount > 0 && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                             actionIdentifier: "saveWish", action: save)
-            .sheet(isPresented: $editingAmount) {
+            .dsDrawerSheet(isPresented: $editingAmount, style: .fitted) {
                 AmountEntrySheet(title: "金额", keypad: $keypad, primaryTitle: "好", canSave: (keypad.amount ?? 0) > 0, save: {
                     guard let value = keypad.resolve(), value > 0 else { return }
                     amount = value; editingAmount = false
@@ -35,6 +36,8 @@ struct WishEditor: View {
             wish.createdAt = Dates.now
             wish.coolUntil = Wishlist.cooldownUntil(amount: amount, fromPrinciples: ledger.profile.principles, now: wish.createdAt)
             ledger.wishlist.append(wish)
-        }) { dismiss() }
+        }) {
+            if let drawerDismiss { drawerDismiss() } else { dismiss() }
+        }
     }
 }

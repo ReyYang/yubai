@@ -234,16 +234,12 @@ struct RootView: View {
         #if DEBUG && targetEnvironment(simulator) && os(iOS)
         .background { if UITestSupport.script != nil { UITestDiagnostics() } }
         #endif
-        .sheet(item: $navigation.sheet, onDismiss: { if store.entry.entrySheet == nil { store.finishEntrySaveMotion(); store.entry.homeEntrySession = false } }) { sheet in
+        .dsDrawerSheet(item: $navigation.sheet, style: .tall, onDismiss: {
+            if store.entry.entrySheet == nil { store.finishEntrySaveMotion(); store.entry.homeEntrySession = false }
+        }) { sheet in
             NavigationStack { sheetView(sheet).surfaceNavigation() }.environment(store).tint(YubaiColor.brandInk)
                 .environment(\.yubaiSheetSurface, true).environment(\.yubaiZoomNamespace, motionNamespace)
-                .yubaiZoomDestination(store.navigation.sheetSource ?? sheet.motionSource)
-                .appErrors().presentationDragIndicator(.visible).yubaiSheetBackground()
-                .overlay {
-                    // A settings sheet asked for from inside a system sheet shows above it.
-                    if let sheet = store.navigation.settingsSheet { SettingsSheetHost(sheet: sheet).id(sheet).environment(store) }
-                }
-                .overlay { LedgerPrivacyCover() }
+                .appErrors().yubaiSheetBackground()
         }
         .yubaiFont(YubaiFont.body).buttonStyle(TextLinkStyle()).toggleStyle(RowToggleStyle()).foregroundStyle(YubaiColor.label).background { PaperCanvas() }
         .environment(\.yubaiZoomNamespace, motionNamespace)
@@ -320,6 +316,7 @@ struct RootView: View {
         .modifier(RootSyncBannerHost())
         .modifier(BillActionOverlays())
         .modifier(RootBillCardHost())
+        .dsDrawerHost(clearOn: store.ledger.locked)
         .modifier(RootEntrySheetHost())
         .modifier(RevealSheetHosts())
         .modifier(RootOverviewSheetsHost())
@@ -690,7 +687,7 @@ private struct RootOverviewSheetsHost: ViewModifier {
                     AccountValuationSheetOverlay(target: target, account: account, book: store.ledger.balance(account),
                                                   initial: store.overview.accountValuationInitial, close: { store.overview.accountValuationTarget = nil })
                         .id(target)
-                } else if store.navigation.sheet == nil, let sheet = store.navigation.settingsSheet {
+                } else if let sheet = store.navigation.settingsSheet {
                     SettingsSheetHost(sheet: sheet).id(sheet)
                 }
             }
