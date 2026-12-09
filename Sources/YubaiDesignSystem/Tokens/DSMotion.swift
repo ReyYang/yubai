@@ -12,11 +12,11 @@ public enum DSMotion {
     public static let snappy = Spring(mass: 1, stiffness: 300, damping: 22)
     public static let snappyToken = SpringToken(mass: 1, stiffness: 300, damping: 22)
     public static let snappyAnimation: Animation = .spring(snappy)
-    /// 面板、位移、列表入场（零回弹）。
+    /// 面板、位移、列表入场、展开收起（零回弹）。
     public static let smooth = Spring(mass: 1, stiffness: 200, damping: 28)
     public static let smoothToken = SpringToken(mass: 1, stiffness: 200, damping: 28)
     public static let smoothAnimation: Animation = .spring(smooth)
-    /// 常规状态过渡：颜色、展开收起、数字换位、柱子长出。
+    /// 常规状态过渡：颜色、数字换位、柱子长出。
     public static let standard = Spring(mass: 1, stiffness: 130, damping: 14)
     public static let standardToken = SpringToken(mass: 1, stiffness: 130, damping: 14)
     public static let standardAnimation: Animation = .spring(standard)
@@ -35,7 +35,7 @@ public enum DSMotion {
     }
 
     public enum Role: CaseIterable {
-        /// 抽屉、分类、展开区域的展开收起。
+        /// 抽屉、分类、展开区域的展开收起（零回弹，避免行高和分隔线被弹乱）。
         case accordion
         /// 抽屉箭头转向。
         case chevronRotate
@@ -74,7 +74,7 @@ public enum DSMotion {
 
         public var animation: Animation? {
             switch self {
-            case .accordion: standardAnimation
+            case .accordion: smoothAnimation
             case .chevronRotate: snappyAnimation
             case .rowEnter: smoothAnimation
             case .barGrow: standardAnimation

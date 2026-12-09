@@ -1030,13 +1030,13 @@
         "mass": 1,
         "stiffness": 200,
         "damping": 28,
-        "usage": "面板、位移、列表入场（零回弹）。"
+        "usage": "面板、位移、列表入场、展开收起（零回弹）。"
       },
       "standard": {
         "mass": 1,
         "stiffness": 130,
         "damping": 14,
-        "usage": "常规状态过渡：颜色、展开收起、数字换位、柱子长出。"
+        "usage": "常规状态过渡：颜色、数字换位、柱子长出。"
       },
       "bouncy": {
         "mass": 1,
@@ -1052,8 +1052,8 @@
     },
     "roles": {
       "accordion": {
-        "spring": "standard",
-        "usage": "抽屉、分类、展开区域的展开收起。"
+        "spring": "smooth",
+        "usage": "抽屉、分类、展开区域的展开收起（零回弹，避免行高和分隔线被弹乱）。"
       },
       "chevron-rotate": {
         "spring": "snappy",

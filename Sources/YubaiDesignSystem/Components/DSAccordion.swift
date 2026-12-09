@@ -57,6 +57,7 @@ public struct DSAccordion: View {
                             }.dsPressStyle()
                         }.padding(.leading, DS.Space.s12 + DS.Size.iconTile + DS.Space.s12)
                             .padding(.trailing, DS.Space.s12).padding(.bottom, DS.Space.s8)
+                            .clipped()
                             .transition(.opacity.animation(enabled ? DSMotion.animation(.accordion, reduceMotion: reduceMotion, property: .opacity) : nil))
                     }
                 }.dsSurface(expanded ? DS.Color.raised : .clear, radius: DS.Radius.m)

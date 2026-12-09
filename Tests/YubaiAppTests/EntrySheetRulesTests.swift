@@ -232,4 +232,16 @@ final class EntrySheetRulesTests: XCTestCase {
         model.openCategoryPanel()
         XCTAssertNil(model.expandedCategory)
     }
+
+    func testOpenCategoryPanelClosesActiveDrawers() {
+        let (ledger, bank, _, _, _, _) = ledger()
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: expense(bank), now: now)
+        for drawer: EntryDrawer in [.purpose, .subcategory, .split, .lend, .calendar, .more] {
+            model.drawer = drawer
+            model.openCategoryPanel()
+            XCTAssertTrue(model.categoryPanel)
+            XCTAssertNil(model.drawer, "Opening 全部分类 must close \(drawer) so no hidden text field keeps keyboard focus")
+            model.dismissCategoryPanel()
+        }
+    }
 }

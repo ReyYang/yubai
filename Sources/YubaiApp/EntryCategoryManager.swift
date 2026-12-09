@@ -421,17 +421,19 @@ extension View {
     }
 
     /// A row of a raised, radius-m group `inset` in from each edge; the group's ends round.
+    /// Painted on the row content itself rather than `.listRowBackground`, because UIKit List cell reuse
+    /// retains stale `listRowBackground` corner shapes after `.onMove` reordering or row insertion/deletion.
     func dsCardRow(first: Bool, last: Bool, inset: CGFloat = DS.Space.s16) -> some View {
         let radius = DS.Radius.m
-        return listRowInsets(EdgeInsets(top: .zero, leading: inset, bottom: .zero, trailing: inset))
+        let shape = UnevenRoundedRectangle(topLeadingRadius: first ? radius : .zero, bottomLeadingRadius: last ? radius : .zero,
+                                           bottomTrailingRadius: last ? radius : .zero, topTrailingRadius: first ? radius : .zero,
+                                           style: .continuous)
+        return frame(maxWidth: .infinity, alignment: .leading)
+            .background(DS.Color.raised, in: shape)
+            .clipShape(shape)
+            .listRowInsets(EdgeInsets(top: .zero, leading: inset, bottom: .zero, trailing: inset))
             .listRowSeparator(.hidden)
-            .listRowBackground(
-                UnevenRoundedRectangle(topLeadingRadius: first ? radius : .zero, bottomLeadingRadius: last ? radius : .zero,
-                                       bottomTrailingRadius: last ? radius : .zero, topTrailingRadius: first ? radius : .zero,
-                                       style: .continuous)
-                    .fill(DS.Color.raised)
-                    .padding(.horizontal, inset)
-            )
+            .listRowBackground(Color.clear)
     }
 }
 

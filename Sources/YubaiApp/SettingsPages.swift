@@ -29,7 +29,7 @@ struct RecurringView: View {
                     }
                     .padding(.horizontal, DS.Space.s20).padding(.top, SettingsSpec.headerTop)
                     SubscriptionCalendar(month: shown, now: now, ledger: ledger) { offset in
-                        withAnimation(DSMotion.animation(.control, reduceMotion: reduceMotion)) { month = Dates.addMonths(offset, to: shown) }
+                        withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) { month = Dates.addMonths(offset, to: shown) }
                     }
                     .padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.cardTop)
                     if !subscriptions.isEmpty {
@@ -303,6 +303,7 @@ struct CategorySettingsView: View {
                 }
                 .padding(.leading, DS.Space.s12 + DS.Size.iconTile + DS.Space.s12).padding(.trailing, SettingsSpec.cardInset)
                 .padding(.bottom, DS.Space.s8)
+                .clipped()
                 .transition(.opacity)
             }
         }

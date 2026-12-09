@@ -337,7 +337,11 @@ struct FixedFlowEditor: View {
     private var formContent: some View {
         VStack(spacing: DS.Space.s12) {
             if planID == nil {
-                DSSegmented(choices: [(false, "支出"), (true, "收入")], selection: $form.inflow, width: nil,
+                DSSegmented(choices: [(false, "支出"), (true, "收入")],
+                            selection: Binding(get: { form.inflow }, set: { next in
+                                withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { form.inflow = next }
+                            }),
+                            width: nil,
                             identifier: { $0 ? "fixedFlowIncome" : "fixedFlowExpense" })
                     // The 44 pt targets reach past the 34 pt track; the board spaces from the track.
                     .padding(.vertical, typeSize.isAccessibilitySize ? .zero : -(DS.Size.tapMin - DS.Size.pillH) / 2)
@@ -347,9 +351,6 @@ struct FixedFlowEditor: View {
             card { more }
         }
         .padding(.horizontal, DS.Space.s16)
-        .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: moreOpen)
-        .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: expansion)
-        .animation(DSMotion.animation(.control, reduceMotion: reduced), value: form.inflow)
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -455,6 +456,7 @@ struct FixedFlowEditor: View {
             .padding(.horizontal, DS.Space.s16).padding(.bottom, DS.Space.s12)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .overlay(alignment: .bottom) { separator(.zero) }
+            .clipped()
             .transition(.opacity)
         }
         Button { toggle(.day) } label: {
@@ -475,6 +477,7 @@ struct FixedFlowEditor: View {
                 }
             }
             .overlay(alignment: .bottom) { separator(.zero) }
+            .clipped()
             .transition(.opacity)
         }
         Button { focus = nil; pickingAccount = true } label: {
@@ -509,8 +512,10 @@ struct FixedFlowEditor: View {
     private func frequencyChip(_ value: Frequency, title: String) -> some View {
         let on = form.frequency == value
         return Button {
-            form.frequency = value
-            if expansion == .otherFrequency { expansion = nil }
+            withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) {
+                form.frequency = value
+                if expansion == .otherFrequency { expansion = nil }
+            }
         } label: { chipLabel(title, on: on, chevron: false) }
             .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
             .accessibilityAddTraits(on ? .isSelected : [])
@@ -542,24 +547,41 @@ struct FixedFlowEditor: View {
     }
 
     private var dayGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DS.Space.s4), count: RedrawSpec.planDayColumns),
-                  spacing: DS.Space.s4) {
-            ForEach(1...31, id: \.self) { day in
-                let on = form.monthlyDay == day
-                Button {
-                    form.monthlyDay = day
-                    expansion = nil
-                } label: {
-                    Text("\(day)").dsText(DS.Font.tLabel).fontWeight(on ? .semibold : .regular).monospacedDigit()
-                        .foregroundStyle(on ? DS.Color.onAccent : DS.Color.ink)
-                        .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin)
-                        .background { if on { Capsule(style: .continuous).fill(DS.Color.accent) } }
-                        .contentShape(Rectangle())
+        let columns = RedrawSpec.planDayColumns
+        let rows = stride(from: 1, through: 31, by: columns).map { start in
+            Array(start..<min(start + columns, 32))
+        }
+        return Grid(horizontalSpacing: DS.Space.s4, verticalSpacing: DS.Space.s4) {
+            ForEach(rows, id: \.first) { days in
+                GridRow {
+                    ForEach(days, id: \.self) { day in
+                        let on = form.monthlyDay == day
+                        Button {
+                            form.monthlyDay = day
+                            withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) {
+                                expansion = nil
+                            }
+                        } label: {
+                            Text("\(day)").dsText(DS.Font.tLabel).fontWeight(on ? .semibold : .regular).monospacedDigit()
+                                .foregroundStyle(on ? DS.Color.onAccent : DS.Color.ink)
+                                .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin)
+                                .background { if on { Capsule(style: .continuous).fill(DS.Color.accent) } }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
+                        .accessibilityLabel("\(day) 号")
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("fixedFlowDay_\(day)")
+                    }
+                    if days.count < columns {
+                        ForEach(0..<(columns - days.count), id: \.self) { _ in
+                            Color.clear
+                                .frame(maxWidth: .infinity)
+                                .gridCellUnsizedAxes(.vertical)
+                                .accessibilityHidden(true)
+                        }
+                    }
                 }
-                .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
-                .accessibilityLabel("\(day) 号")
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .accessibilityIdentifier("fixedFlowDay_\(day)")
             }
         }
         .padding(.top, DS.Space.s4).padding(.horizontal, DS.Space.s12).padding(.bottom, DS.Space.s12)
@@ -576,7 +598,10 @@ struct FixedFlowEditor: View {
     // MARK: 更多
 
     @ViewBuilder private var more: some View {
-        Button { focus = nil; moreOpen.toggle() } label: {
+        Button {
+            focus = nil
+            withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) { moreOpen.toggle() }
+        } label: {
             HStack {
                 Text("更多").dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2)
                 Spacer(minLength: DS.Space.s8)
@@ -605,6 +630,7 @@ struct FixedFlowEditor: View {
                 }
                 if form.frequency != .once { row(title: "期数") { installmentsStepper } }
             }
+            .clipped()
             .transition(.opacity)
         }
     }
@@ -670,6 +696,7 @@ struct FixedFlowEditor: View {
         .padding(.horizontal, DS.Space.s16)
         .padding(.vertical, typeSize.isAccessibilitySize ? DS.Space.s8 : .zero)
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func separator(_ leading: CGFloat) -> some View {
@@ -680,7 +707,9 @@ struct FixedFlowEditor: View {
 
     private func toggle(_ part: FixedFlowExpansion) {
         focus = nil
-        expansion = expansion == part ? nil : part
+        withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) {
+            expansion = expansion == part ? nil : part
+        }
     }
 
     private func pickCategory() {

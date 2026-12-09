@@ -1,6 +1,9 @@
 import SwiftUI
 import YubaiCore
 import YubaiDesignSystem
+#if os(iOS)
+import UIKit
+#endif
 
 enum EntryDrawer: Equatable {
     case purpose, subcategory, calendar, source, destination, more, split, lend
@@ -168,6 +171,7 @@ struct EntryCategoryState: Equatable {
     var lendEffect: EntryLendEffect?
     var failure: String?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
+    @ObservationIgnored private var cachedCategoryCounts: (revision: UInt64, ledgerID: UUID, nature: Nature, counts: [String: Int])?
     private var fixtureBaseline: EntrySheetDraft?
     var fixtureTopCategories: [String] = []
     var routeShowsBalance = false
@@ -371,9 +375,22 @@ struct EntryCategoryState: Equatable {
             return fixtureTopCategories.compactMap { name in available.first { $0.name == name } }
         }
         let currentLedger = ledger
-        let counts = currentLedger.activeEntries.reduce(into: [String: Int]()) { counts, entry in
-            guard entry.nature == draft.nature else { return }
-            counts[entry.category, default: 0] += 1
+        let counts: [String: Int]
+        if let revision = store?.ledger.ledgerRevision,
+           let cached = cachedCategoryCounts,
+           cached.revision == revision,
+           cached.ledgerID == currentLedger.id,
+           cached.nature == draft.nature {
+            counts = cached.counts
+        } else {
+            let computed = currentLedger.activeEntries.reduce(into: [String: Int]()) { counts, entry in
+                guard entry.nature == draft.nature else { return }
+                counts[entry.category, default: 0] += 1
+            }
+            if let revision = store?.ledger.ledgerRevision {
+                cachedCategoryCounts = (revision, currentLedger.id, draft.nature, computed)
+            }
+            counts = computed
         }
         var ranked = available.enumerated().sorted {
             let left = counts[$0.element.name, default: 0], right = counts[$1.element.name, default: 0]
@@ -486,7 +503,10 @@ struct EntryCategoryState: Equatable {
 
     /// YHU-8 4A / S15: opening「全部」pre-expands the currently selected category when it has subcategories.
     func openCategoryPanel() {
-        if drawer == .subcategory { drawer = nil }
+        if drawer != nil { drawer = nil }
+        #if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
         if let selected = draft.category,
            categories.first(where: { $0.name == selected })?.subcategories.isEmpty == false {
             expandedCategory = selected
@@ -725,9 +745,17 @@ struct EntryCategoryState: Equatable {
         let deposit = savesAsDeposit && editingID == nil && investmentDirection == nil
         let amount = money
         let lend = draft.lendTo.flatMap { person in draft.accountID.map { (person: person, account: $0) } }
-        if !deposit { depositedThisCycle = nil }
-        if lend == nil || amount <= 0 { lendEffect = nil }
-        if currentInput?.exception == nil, currentInput?.repeatMonthly != true { effect = nil }
+        if !deposit, depositedThisCycle != nil { depositedThisCycle = nil }
+        if (lend == nil || amount <= 0), lendEffect != nil { lendEffect = nil }
+        if (currentInput?.exception == nil && currentInput?.repeatMonthly != true) || amount <= 0, effect != nil { effect = nil }
+        let needsEffect = lend == nil && amount > 0 && currentInput != nil && (currentInput?.exception != nil || currentInput?.repeatMonthly == true)
+        let needsDeposit = deposit
+        let needsLend = lend != nil && amount > 0
+        let needsBalance = editingID != nil
+        guard needsEffect || needsDeposit || needsLend || needsBalance else {
+            if !balanceAfter.isEmpty { balanceAfter = [] }
+            return
+        }
         let editingID = editingID
         previewTask = Task { [weak self] in
             do { try await Task.sleep(for: EntrySpec.inputDebounce) }
@@ -744,9 +772,9 @@ struct EntryCategoryState: Equatable {
                 await computation.value
             } onCancel: { computation.cancel() }
             guard !Task.isCancelled, let self else { return }
-            self.effect = preview
-            self.depositedThisCycle = deposited
-            self.lendEffect = lent
+            if self.effect != preview { self.effect = preview }
+            if self.depositedThisCycle != deposited { self.depositedThisCycle = deposited }
+            if self.lendEffect != lent { self.lendEffect = lent }
             // An amount mid-typing (nil) keeps the last balance instead of blinking out, but only while it is
             // still about the accounts the draft shows.
             let shown: Set<UUID?> = [self.draft.accountID, self.draft.destinationID]

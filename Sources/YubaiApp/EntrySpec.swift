@@ -62,6 +62,7 @@ extension EntrySpec {
     #endif
     static let trayHeight: CGFloat = 270 // canvas Entry.dc.html: keypad tray including bottom inset
     static let keypadGridHeight: CGFloat = 224 // canvas Entry.dc.html: keypad grid and top padding
+    static let compactSheetHeight: CGFloat = 660 // YHU-11 #3: direct VStack above this height avoids ViewThatFits double-building form + keypad
     static let categoryPanelHeight: CGFloat = 560 // SPEC §8
     static let panelAddCaretHeight: CGFloat = 16 // SPEC §8
     static let panelAddFieldWidth: CGFloat = 48 // canvas Entry.dc.html: inline subcategory field
