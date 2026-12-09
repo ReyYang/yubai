@@ -8,6 +8,7 @@ import YubaiCore
     var destination: Destination = .ledger
     private(set) var navigationRevision: UInt64 = 0
     var tabRouteRequest: TabRoute?
+    var dismissedAccountID: UUID?
     var fixtureRoutes: [TabRoute] = []
     var rootScrollRequest: [Destination: Int] = [:]
     /// 「看花在哪」等入口：`destination = .ledger` 同时设置；账本页读后清空。
@@ -81,6 +82,7 @@ import YubaiCore
     /// Back to 首页 with nothing pushed. The other objects reset their own parts (`AppStore.resetRootNavigation`).
     func resetRoot() {
         destination = .ledger; ledgerPreset = nil
+        dismissedAccountID = nil
         billCardID = nil
         unsortedUndo = nil; unsortedUndoRestoration = nil
         #if os(iOS)

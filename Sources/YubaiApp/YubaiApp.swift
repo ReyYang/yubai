@@ -444,6 +444,13 @@ struct RootView: View {
             .onChange(of: store.navigation.tabRouteRequest, initial: true) { _, route in
                 if let route { openTabRoute(route) }
             }
+            .onChange(of: store.navigation.dismissedAccountID) { _, id in
+                guard let id else { return }
+                for tab in Destination.allCases {
+                    tabPaths[tab]?.removeAll { $0 == .accountEdit(id) || $0 == .accountDetail(id) }
+                }
+                store.navigation.dismissedAccountID = nil
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in keyboardVisible = false }
         #else
