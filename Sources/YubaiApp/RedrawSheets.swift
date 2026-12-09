@@ -492,3 +492,78 @@ struct AccountListSheet: View {
 
     private func dismiss() { motion.close(reduced: reduced, onClose: close) }
 }
+
+/// The same bottom confirm as `RevealDiscardSheet`, with the choices a step offers (停掉 / 恢复 / 删除) stacked over 取消.
+/// A choice runs its action and its host takes the sheet away; 取消, the scrim and a drag close it with the spring.
+struct RevealChoiceSheet: View {
+    struct Choice: Identifiable {
+        let title: String
+        var warn = false
+        var identifier: String
+        let action: () -> Void
+        var id: String { identifier }
+    }
+
+    let title: String
+    var consequence: String? = nil
+    let choices: [Choice]
+    var identifier = "choiceSheet"
+    let cancel: () -> Void
+    @Environment(\.dsReduceMotion) private var reduced
+    @State private var motion = EntrySheetMotion(settled: RedrawFixture.current != nil)
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismiss).ignoresSafeArea()
+                VStack(alignment: .leading, spacing: .zero) {
+                    RevealSheetHeader(title: title) { EmptyView() }
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
+                            .onChanged { motion.drag($0) }
+                            .onEnded { motion.release($0, reduced: reduced, onClose: cancel) })
+                    if let consequence {
+                        Text(consequence).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, DS.Space.s20).padding(.bottom, DS.Space.s20)
+                    }
+                    VStack(spacing: DS.Space.s12) {
+                        ForEach(choices) { choice in
+                            pill(choice.title, ink: choice.warn ? DS.Color.warnStrong : DS.Color.ink,
+                                 fill: choice.warn ? DS.Color.warnSoft : DS.Color.surface, action: choice.action)
+                                .accessibilityIdentifier(choice.identifier)
+                        }
+                        pill("取消", ink: DS.Color.ink2, fill: .clear, action: dismiss)
+                            .accessibilityIdentifier(identifier + "Cancel")
+                    }
+                    .padding(.horizontal, DS.Space.s20)
+                    .padding(.bottom, geo.safeAreaInsets.bottom)
+                }
+                .background {
+                    UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
+                        .fill(DS.Color.bg)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape, dismiss)
+                .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: cancel))
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .ignoresSafeArea(.keyboard)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func pill(_ title: String, ink: Color, fill: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).dsText(DS.Font.tTitle).foregroundStyle(ink)
+                .lineLimit(2).multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
+                .dsPill(fill)
+                .contentShape(Capsule(style: .continuous))
+        }
+        .dsPressStyle()
+    }
+
+    private func dismiss() { motion.close(reduced: reduced, onClose: cancel) }
+}

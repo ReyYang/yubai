@@ -105,6 +105,14 @@ extension FixedFlows {
         var preview = ledger; try change.apply(to: &preview)
         return change
     }
+    /// Deletes a stopped plan for good. Entries it recorded stay in the ledger, unlinked.
+    public static func delete(planID: UUID, in ledger: Ledger, now: Date = Dates.now) throws -> ChangeSet {
+        guard let plan = ledger.plans.first(where: { $0.id == planID }) else { throw YubaiError.invalid("找不到要删除的安排。") }
+        var change = ChangeSet(source: "用户操作", reason: "删除「\(plan.title)」", items: [.deletePlan(planID)])
+        change.createdAt = now
+        var preview = ledger; try change.apply(to: &preview)
+        return change
+    }
     public static func resolveStopped(planID: UUID, resolution: FixedFlowStopResolution, in ledger: Ledger, now: Date = Dates.now) throws -> ChangeSet {
         guard let row = FixedFlowArrangement.stopped(in: ledger, now: now).first(where: { $0.id == planID }), !row.pending.isEmpty else { throw YubaiError.invalid("找不到已停掉安排的未结清期。") }
         var items: [ChangeItem] = []

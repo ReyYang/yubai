@@ -200,6 +200,8 @@ struct FixedFlowEditor: View {
     @State private var autoPayLocked: Bool
     /// Set once the save went through: a second tap during the close spring writes nothing.
     @State private var saved = false
+    /// 停掉's confirm is up (YHU-13).
+    @State private var stopping = false
     @FocusState private var focus: FixedFlowField?
 
     /// The form as it opens, worked out once per request by the host (`FixedFlowOpening.Cache`), not on every rebuild.
@@ -250,6 +252,9 @@ struct FixedFlowEditor: View {
             if let picker = categoryPicker {
                 EntrySheetOverlay(model: picker, onClose: { categoryPicker = nil }).id(picker.id)
             }
+            if stopping, let plan = runningPlan {
+                stopSheet(plan)
+            }
             if confirmingDiscard {
                 RevealDiscardSheet(title: "不保存改动？", consequence: consequence,
                                    keep: { confirmingDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil },
@@ -299,7 +304,7 @@ struct FixedFlowEditor: View {
         // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it, and panels on top fold
         // away as 拍小票's do (a shortcut the confirm held asks again after unlocking: `NavigationState.reissueCaptureAfterUnlock`).
         .onChange(of: store.ledger.locked) { _, locked in
-            if locked { focus = nil; categoryPicker = nil; pickingIcon = false; confirmingDiscard = false; askingFor = nil }
+            if locked { focus = nil; categoryPicker = nil; pickingIcon = false; confirmingDiscard = false; stopping = false; askingFor = nil }
         }
     }
 
@@ -364,8 +369,62 @@ struct FixedFlowEditor: View {
                     .accessibilityIdentifier("fixedFlowBackdateNotice")
             }
             card { more }
+            if runningPlan != nil { stopButton }
         }
         .padding(.horizontal, DS.Space.s16)
+    }
+
+    // MARK: 停掉 (YHU-13)
+
+    /// The plan this editor changes, while it still runs: only that one can be stopped.
+    private var runningPlan: Plan? {
+        guard let planID else { return nil }
+        return store.ledger.current.plans.first { $0.id == planID && $0.active && $0.endDate == nil && $0.stoppedAt == nil }
+    }
+
+    private var stopButton: some View {
+        Button { focus = nil; stopping = true } label: {
+            Text("停掉").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.warnStrong)
+                .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin)
+                .contentShape(Rectangle())
+        }
+        .dsPressStyle()
+        .accessibilityHint("以后不再生成这项固定收支，已记的账单保留")
+        .accessibilityIdentifier("fixedFlowStop")
+    }
+
+    /// No period left unrecorded: one 停掉. A period that came due and was not recorded is settled or skipped first.
+    private func stopSheet(_ plan: Plan) -> some View {
+        let pending = FixedFlows.unsettled(planID: plan.id, in: store.ledger.current, now: now)
+        let choices: [RevealChoiceSheet.Choice]
+        var consequence: String?
+        if pending.isEmpty {
+            choices = [.init(title: "停掉", warn: true, identifier: "fixedFlowStopConfirm") { stop(nil) }]
+        } else {
+            let one = pending.count == 1
+            consequence = one ? SettingsDisplay.monthDay(pending[0].date) + (plan.inflow ? " 那期还没收到" : " 那期还没记")
+                : "还有 \(pending.count.formatted()) 期没记"
+            choices = [
+                .init(title: one ? "这期记一笔再停" : "记下 \(pending.count.formatted()) 期再停", identifier: "fixedFlowStopSettle") { stop(.settle) },
+                .init(title: one ? "这期没发生，直接停" : "都没发生，直接停", warn: true, identifier: "fixedFlowStopSkip") { stop(.skip) },
+            ]
+        }
+        return RevealChoiceSheet(title: "停掉「\(plan.title)」？", consequence: consequence, choices: choices,
+                                 identifier: "fixedFlowStopSheet", cancel: { stopping = false })
+    }
+
+    private func stop(_ resolution: FixedFlowStopResolution?) {
+        guard let plan = runningPlan, !saved else { stopping = false; return }
+        let now = now
+        stopping = false
+        if store.update("停掉固定收支", entryMotion: false, toast: "已停掉「\(plan.title)」", { ledger in
+            try FixedFlows.stop(planID: plan.id, resolution: resolution, in: ledger, now: now).apply(to: &ledger)
+        }) {
+            saved = true
+            focus = nil
+            store.navigation.updateDraft(requestID, saved: true)
+            motion.close(reduced: reduced, sealed: true, onClose: close)
+        }
     }
 
     private var backdatedPendingDate: Date? {
