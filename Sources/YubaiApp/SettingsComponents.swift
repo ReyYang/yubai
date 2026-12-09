@@ -147,10 +147,7 @@ struct AnyInsettableShape: InsettableShape {
     static func search(_ query: String) -> [String] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return featured.filter { brand($0) != nil } }
-        let folded = text.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
-        return BrandIcons.catalog.filter { icon in
-            ([icon.name] + icon.keywords).contains { $0.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil).contains(folded) }
-        }.map(\.slug)
+        return BrandIcons.search(text).map(\.slug)
     }
 
     static func monogram(_ name: String) -> String {
