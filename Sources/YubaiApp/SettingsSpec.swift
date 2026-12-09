@@ -73,26 +73,26 @@ extension SettingsSpec {
     static let keyPrefix = 3 // SPEC §5: shown key start
     static let keySuffix = 4 // SPEC §5: shown key end
     static let keyBullets = 16 // canvas Settings.dc.html: masked key bullets
-    // OpenDesign yhu-9-api-key.html: 1A+2A+3A 密钥卡、连接态胶囊、验证反馈与独立删除卡
-    static let keyMaskBullets = 8 // OpenDesign yhu-9-api-key.html: 当前密钥脱敏位数
-    static let keyCardPaddingV: CGFloat = 16 // OpenDesign yhu-9-api-key.html: 当前密钥卡上下内边距
-    static let keyStatusPillHeight: CGFloat = 24 // OpenDesign yhu-9-api-key.html: 已连接/密钥无效胶囊高
-    static let keyStatusPillInset: CGFloat = 10 // OpenDesign yhu-9-api-key.html: 状态胶囊左右内边距
-    static let keyStatusIcon: CGFloat = 12 // OpenDesign yhu-9-api-key.html: 状态胶囊图标
-    static let keyActionRow: CGFloat = 48 // OpenDesign yhu-9-api-key.html: 测试连接行高
-    static let keyActionIcon: CGFloat = 16 // OpenDesign yhu-9-api-key.html: 刷新/清空图标
-    static let keyFeedbackIcon: CGFloat = 15 // OpenDesign yhu-9-api-key.html: 验证失败警告图标
-    static let keyFeedbackVertical: CGFloat = 10 // OpenDesign yhu-9-api-key.html: 琥珀反馈条上下内边距
-    static let keyDotSize: CGFloat = 6 // OpenDesign yhu-9-api-key.html: 三点呼吸直径
-    static let keyDotGap: CGFloat = 5 // OpenDesign yhu-9-api-key.html: 三点间距
-    static let keyDangerCard: CGFloat = 50 // OpenDesign yhu-9-api-key.html: 2A 独立删除密钥卡高
-    static let keyInputTrailing: CGFloat = 8 // OpenDesign yhu-9-api-key.html: 输入框右侧留给清空钮
-    static let keyHeaderGap: CGFloat = 10 // OpenDesign yhu-9-api-key.html: 更换态顶部旧尾号底距
+    // canvas yhu-9/yhu9-Specs.dc.html: 1A+2A+3A 密钥卡、连接态胶囊、验证反馈与独立删除卡
+    static let keyMaskBullets = 8 // canvas yhu-9/yhu9-Specs.dc.html: 当前密钥脱敏位数
+    static let keyCardPaddingV: CGFloat = 16 // canvas yhu-9/yhu9-Specs.dc.html: 当前密钥卡上下内边距
+    static let keyStatusPillHeight: CGFloat = 24 // canvas yhu-9/yhu9-Specs.dc.html: 已连接/密钥无效胶囊高
+    static let keyStatusPillInset: CGFloat = 10 // canvas yhu-9/yhu9-Specs.dc.html: 状态胶囊左右内边距
+    static let keyStatusIcon: CGFloat = 12 // canvas yhu-9/yhu9-Specs.dc.html: 状态胶囊图标
+    static let keyActionRow: CGFloat = 48 // canvas yhu-9/yhu9-Specs.dc.html: 测试连接行高
+    static let keyActionIcon: CGFloat = 16 // canvas yhu-9/yhu9-Specs.dc.html: 刷新/清空图标
+    static let keyFeedbackIcon: CGFloat = 15 // canvas yhu-9/yhu9-Specs.dc.html: 验证失败警告图标
+    static let keyFeedbackVertical: CGFloat = 10 // canvas yhu-9/yhu9-Specs.dc.html: 琥珀反馈条上下内边距
+    static let keyDotSize: CGFloat = 6 // canvas yhu-9/yhu9-Specs.dc.html: 三点呼吸直径
+    static let keyDotGap: CGFloat = 5 // canvas yhu-9/yhu9-Specs.dc.html: 三点间距
+    static let keyDangerCard: CGFloat = 50 // canvas yhu-9/yhu9-Specs.dc.html: 2A 独立删除密钥卡高
+    static let keyInputTrailing: CGFloat = 8 // canvas yhu-9/yhu9-Specs.dc.html: 输入框右侧留给清空钮
+    static let keyHeaderGap: CGFloat = 10 // canvas yhu-9/yhu9-Specs.dc.html: 更换态顶部旧尾号底距
 
     // Amount sheets
     static let amountVertical: CGFloat = 14 // canvas SettingsMore.dc.html: amount box padding
     static let chipsTop: CGFloat = 12 // canvas SettingsMore.dc.html: chips and split bar top
-    static let savingShareChips = [10, 15, 20, 25, 30] // OpenDesign yhu-7-savings.html: 新版先攒半屏快捷比例芯片
+    static let savingShareChips = [10, 15, 20, 25, 30] // canvas yhu-7/yhu7-Specs.dc.html: 新版先攒半屏快捷比例芯片
     static let savingShareMin = 1 // SavingRule.share 下限
     static let savingShareMax = 90 // SavingRule.share 上限
 
@@ -111,7 +111,7 @@ extension SettingsSpec {
     static let titleSide: CGFloat = 24 // canvas Onboard.dc.html: title padding
     static let buttonBottom: CGFloat = 44 // canvas Onboard.dc.html: primary button above the bottom edge
     static let onboardScrollClearance: CGFloat = 114 // 产品问题 · 批次 B: scrolled accounts clear 开始用余白 (button 50 + 44 below + 20 gap)
-    static let onboardChoiceScrollClearance: CGFloat = 196 // OpenDesign yhu-7-savings.html: 首期先攒分段出现时底部滚动留白
+    static let onboardChoiceScrollClearance: CGFloat = 196 // canvas yhu-7/yhu7-Specs.dc.html: 首期先攒分段出现时底部滚动留白
     static let incomeBox: CGFloat = 62 // canvas Onboard.dc.html: 每月到手 box
     static let savingBorder: CGFloat = 2 // canvas Onboard.dc.html: focused 先攒 box
     static let caretHeight: CGFloat = 22 // canvas Onboard.dc.html: amount caret

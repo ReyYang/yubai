@@ -326,7 +326,7 @@ private struct BudgetPage: View {
             .accessibilityIdentifier(fact == .income ? "formulaFact_income" : "formulaFact_spent")
     }
 
-    /// OpenDesign yhu-8-design.html (3B): single List supporting fluid drag reorder across
+    /// canvas yhu-8/yhu8-Specs.dc.html (3B): single List supporting fluid drag reorder across
     /// the top-3「首页显示 / 不在首页」boundary and native swipe delete as the sole delete entry.
     private var editorList: some View {
         let items = editorItems

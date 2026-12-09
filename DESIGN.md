@@ -1,6 +1,6 @@
 # 余白 · 设计总览
 
-这一页把余白关于设计的全部约定收在一处：气质、原则、token、图标、组件、动效、手势、状态、无障碍、流程。它是索引和摘要，不是第二份规则。规则原文各有一个家，这里只做摘要并指向原文；两边不一致时以原文为准，并回来改这一页。原文多数在仓库里；视觉稿、可点原型与评审规格统一托管在私有 OpenDesign 项目 `yubai`（私有链接不进公开仓库），其余 owner 补充口径见私有项目说明。
+这一页把余白关于设计的全部约定收在一处：气质、原则、token、图标、组件、动效、手势、状态、无障碍、流程。它是索引和摘要，不是第二份规则。规则原文各有一个家，这里只做摘要并指向原文；两边不一致时以原文为准，并回来改这一页。原文多数在仓库里；视觉稿、可点原型与评审规格统一托管在私有 OpenArtifacts（「余白 · Yubai UI/UX」与「余白 · Yubai Design System」，私有链接不进公开仓库），其余 owner 补充口径见私有项目说明。
 
 ## 一、去哪看什么
 
@@ -14,16 +14,15 @@
 | 界面用词 | [CONTEXT.md](CONTEXT.md) |
 | 历次改动 | [docs/HISTORY.md](docs/HISTORY.md) 与 git 历史 |
 
-仓库外的设计页面统一托管在私有 **OpenDesign** 项目 `yubai`（项目名 `余白 · Yubai UI/UX`），私有域名链接不进公开仓库；所有 agent 通过 `open-design` MCP 显式传 `project: "yubai"` 读写，人工评审与手机直达入口挂在私有项目主页（如 Linear），**不再使用旧 Claude 链接**：
+仓库外的设计页面统一托管在私有 **OpenArtifacts**（画布「余白 · Yubai UI/UX」与原生设计系统「余白 · Yubai Design System」），私有域名链接不进公开仓库；所有 agent 通过 `open-artifacts` 工具按标题检索对应产物读写，人工评审与手机直达入口挂在私有项目主页（如 Linear），**不再使用旧 Claude 链接**：
 
-- **总览入口**（`index.html`）：设计系统、可点原型、全量画板、状态板与规格页的统一导航。
-- **余白设计系统**（`design-system.html`，配套 `tokens.css`）：视觉的唯一依据。owner 在设计系统页定好的样子，就是 SwiftUI 要做到的样子。
-- **全流程可点原型**（`prototype.html`）：标准 iPhone 视口可点交互原型，用来从头点到尾验流程。
-- **全套高保真画板**（`boards-core.html` 上卷组 A–D 39 帧、`boards-system.html` 下卷组 E–H 36 帧）：页面级依据，也是 owner 留评审意见的地方。
-- **跨状态与极端边界板**（`states.html`，18 帧）：默认、空、加载、出错、超支、极端金额、深色与最大字号等跨状态覆盖。
-- **设计规格页**（`specs.html`）：承接「设计规格 v2」标准，含问题对照、手势、动效、标注、状态清单、大字号与无障碍、算法与待确认边界。
+- **余白设计系统**（OpenArtifacts 原生 `design-system` 产物「余白 · Yubai Design System」，含 `tokens.json` / `tokens.css` / 组件库 / 图标与品牌资产）：视觉的唯一依据，并直接安装到 UI/UX 画布内。owner 在设计系统页定好的样子，就是 SwiftUI 要做到的样子。
+- **总览与设计规格**（`overview` 页：`Main.dc.html`、`Specs.dc.html`）：设计总览与「设计规格 v2」标准，含问题对照、手势、动效、标注、状态清单、大字号与无障碍、算法与待确认边界。
+- **全流程可点原型**（`prototype` 页：`Prototype.dc.html`、`yhu-11/yhu11-Proto.dc.html`）：标准 iPhone 视口可点交互原型，用来从头点到尾验流程。
+- **全套高保真画板**（`core` 页组 A–D 39 帧、`system` 页组 E–H 36 帧）：页面级依据，也是 owner 留评审意见的地方。
+- **跨状态与极端边界板**（`states` 页 `S-01`–`S-18` 与专题页 `yhu-7` / `yhu-8` / `yhu-9` / `yhu-11`）：默认、空、加载、出错、超支、极端金额、深色与最大字号等跨状态覆盖。
 
-三者的关系：`design-tokens.json` 生成 SwiftUI 的 `DSTheme.swift` / `DSMotion.swift`，OpenDesign 的 `design-system.html` / `tokens.css` 与同一份 JSON 对齐；各画板与原型只引用设计系统里已有的 token 和组件；SwiftUI 照画布写。SwiftUI 和 OpenDesign 设计系统不一致时默认改 SwiftUI；画布本身不合理，先回头改画布；设计里有 SwiftUI 做不到的效果，由 owner 在两个原生替代方案里拍板。裁决的原文见 [AGENTS.md「冲突仲裁」与「每轮交付闭环」](AGENTS.md)。
+三者的关系：`design-tokens.json` 生成 SwiftUI 的 `DSTheme.swift` / `DSMotion.swift`，OpenArtifacts 原生设计系统「余白 · Yubai Design System」的 `tokens.json` / `tokens.css` 与同一份 JSON 对齐；画布「余白 · Yubai UI/UX」直接安装该设计系统，各画板与原型只引用其中的 token 和组件；SwiftUI 照画布写。SwiftUI 和 OpenArtifacts 设计系统不一致时默认改 SwiftUI；画布本身不合理，先回头改画布；设计里有 SwiftUI 做不到的效果，由 owner 在两个原生替代方案里拍板。裁决的原文见 [AGENTS.md「冲突仲裁」与「每轮交付闭环」](AGENTS.md)。
 
 这一页写的是设计意图。第四、九、十节的数字来自画布规格，个别地方实现还没跟上或另有取舍，已知的出入列在第十三节。
 
@@ -53,7 +52,7 @@
 
 ## 三、八条设计原则
 
-来自 OpenDesign 设计系统页（`design-system.html`），是所有页面的共同底线。
+来自 OpenArtifacts 原生设计系统「余白 · Yubai Design System」，是所有页面的共同底线。
 
 1. **先问用户为什么来这页。** 重点放最上面、最大；次级变小变浅；噪音删掉。
 2. **每个列表一根脊柱。** 只选用户最想扫的那一列用最大最重的字并严格对齐，其余信息变小变浅贴在旁边。
@@ -118,7 +117,7 @@
 
 ## 七、组件
 
-每种部件只应有一个实现。另有两条硬约束：新页面只用设计系统已有的组件拼，缺组件先在 OpenDesign 设计系统页（`design-system.html`）补上、owner 确认后再写 SwiftUI；SwiftUI 比设计系统多出来的东西先问 owner，补进 OpenDesign 或从 SwiftUI 删掉。
+每种部件只应有一个实现。另有两条硬约束：新页面只用设计系统已有的组件拼，缺组件先在 OpenArtifacts 设计系统「余白 · Yubai Design System」补上、owner 确认后再写 SwiftUI；SwiftUI 比设计系统多出来的东西先问 owner，补进设计系统或从 SwiftUI 删掉。
 
 SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 从单文件拆出，#125），只依赖 YubaiCore，不 import 任何页面或 `AppStore`。子目录：`Tokens`、`Specs`、`Components`、`Modifiers`、`Styles`、`Layouts`、`Surfaces`、`Gestures`、`Input`、`Icons`、`Motion`、`Environment`、`Extensions`、`Diagnostics`、`Testing`，各自放什么见[模块说明](Sources/YubaiDesignSystem/CLAUDE.md)。`Components/` 里一个文件一个主类型，文件名就是类型名。组件签名见 [design-system skill](.claude/skills/design-system/SKILL.md)。
 
@@ -145,7 +144,7 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 
 ## 八、动效
 
-目标是苹果那种细腻、丝滑的水准。动效是在解释发生了什么（东西从哪来、到哪去、和什么有关），不是装饰。找动效时不按部件列，按「状态变化」找：出现、消失、移动、变大小、换内容、数值跳动、按下、加载、完成、出错，每一处都问一句用户看得懂吗。完整标准见项目的「体验与动效验收标准」（owner 2026-11-25 定，见 OpenDesign `specs.html` 动效规格与私有项目说明）。
+目标是苹果那种细腻、丝滑的水准。动效是在解释发生了什么（东西从哪来、到哪去、和什么有关），不是装饰。找动效时不按部件列，按「状态变化」找：出现、消失、移动、变大小、换内容、数值跳动、按下、加载、完成、出错，每一处都问一句用户看得懂吗。完整标准见项目的「体验与动效验收标准」（owner 2026-11-25 定，见 OpenArtifacts 画布 `Specs.dc.html` 动效规格与私有项目说明）。
 
 **只用四种阻尼弹簧**，不用固定毫秒的缓动。两端读同一组数，零换算。
 
@@ -172,7 +171,7 @@ SwiftUI 的设计系统是独立模块 `Sources/YubaiDesignSystem`（2026-11-30 
 
 ## 九、手势
 
-外观自绘，识别和触感用系统的。完整表格在 OpenDesign 项目 `yubai` 的规格页（`specs.html`，承接原「设计规格 v2」手势规格），下面是规格的要点；实现上的出入见第十三节。
+外观自绘，识别和触感用系统的。完整表格在 OpenArtifacts 画布「余白 · Yubai UI/UX」的规格页（`Specs.dc.html`，承接原「设计规格 v2」手势规格），下面是规格的要点；实现上的出入见第十三节。
 
 | 对象 | 规则 |
 |---|---|
@@ -244,7 +243,7 @@ python3 -m unittest discover -s scripts/tests
 |---|---|---|
 | 大字号与朗读 | 规格写首页头部 AX1 起还能花与每天上下堆叠、主数字上限 1.35 倍；还没做 | 跟着还能花头部重做一起实现。 |
 | 旧一代样式 | 模块里还留着 `YubaiColor`、`YubaiFont` 和纸面、竹影等旧表面 | 新代码只用 `DS.*`；旧层的映射见 [docs/design-tokens.md](docs/design-tokens.md)。 |
-| 2026-11-30 owner 定的四条（超预算琥珀、提示条退后台即收已在 #135 做完） | 收入绿字：SwiftUI 的账单行和详情已经是 `accent-ink`（首页连存入也是绿字），`design-tokens.json` 的 `accent-ink` 用途、OpenDesign 设计系统与画布还没写。主数字算式的简化：设计和实现都还没开始 | 先改设计系统和画布，owner 确认后按稿改代码；存入是否算绿字一并确认。 |
+| 2026-11-30 owner 定的四条（超预算琥珀、提示条退后台即收已在 #135 做完） | 收入绿字：SwiftUI 的账单行和详情已经是 `accent-ink`（首页连存入也是绿字），`design-tokens.json` 的 `accent-ink` 用途、OpenArtifacts 设计系统与画布还没写。主数字算式的简化：设计和实现都还没开始 | 先改设计系统和画布，owner 确认后按稿改代码；存入是否算绿字一并确认。 |
 
 ## 十四、同类产品对照
 
@@ -268,4 +267,5 @@ python3 -m unittest discover -s scripts/tests
 | 2026-11-25 | 界面留在 SwiftUI、控件全部自绘；数字规格；动效真机量；体验与动效验收标准。 |
 | 2026-11-27 | 图标全部换成 Remix Icon（#114）；设计稿交付标准（#118）；设计规格 v2 两轮实现（#122、#123）。 |
 | 2026-11-30 | 取消币种（#124）；设计系统拆成独立模块（#125）；动效统一到一个入口和一条减弱动态效果规则（#129、#130）；一个主数字原则、收入绿字、超预算琥珀、提示条寿命，新增同类产品对照。 |
-| 2026-12-07 | 设计系统、可点原型、全套画板、跨状态板与设计规格统一迁移至私有 OpenDesign 项目 `yubai`，停止使用 Claude 链接（私有入口挂私有项目主页，不进公开仓库）。 |
+| 2026-12-07 | 设计系统、可点原型、全套画板、跨状态板与设计规格迁出旧 Claude 链接，统一托管至私有网页设计空间（私有入口挂私有项目主页，不进公开仓库）。 |
+| 2026-12-09 | 全量设计与原生 Design System 统一切换托管至 OpenArtifacts（「余白 · Yubai UI/UX」画布与「余白 · Yubai Design System」）。 |

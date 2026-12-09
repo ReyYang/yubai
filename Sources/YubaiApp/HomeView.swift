@@ -588,7 +588,7 @@ private struct HomeStatus: View {
     }
 }
 
-/// OpenDesign yhu-8-design.html: 做法 B payday shortfall / reserve top-up confirmation card.
+/// canvas yhu-8/yhu8-Specs.dc.html: 做法 B payday shortfall / reserve top-up confirmation card.
 private struct HomeShortfallCard: View {
     let offer: SavingsTopupOffer
     let mergedAmount: Int64
@@ -658,7 +658,7 @@ private struct HomeShortfallCard: View {
     }
 }
 
-/// OpenDesign yhu-8-design.html: payday leftover confirmation card (5A truncation when current available < unspent).
+/// canvas yhu-8/yhu8-Specs.dc.html: payday leftover confirmation card (5A truncation when current available < unspent).
 private struct HomeLeftoverCard: View {
     let unspent: Int64
     let available: Int64

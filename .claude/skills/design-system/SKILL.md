@@ -5,7 +5,7 @@ description: Use when writing or changing any SwiftUI screen in Yubai; apply the
 
 # 余白 SwiftUI 设计系统
 
-先读仓库 `AGENTS.md` 和 `CONTEXT.md`。设计变更先进入设计系统与设计稿，经 owner 确认后再写代码；本技能不授权发布、触发工作流或更改 OpenDesign 设计页。界面可见文字限标题、数字和事实、控件、状态；不在代码中补说明句。交付列出新增或改动的可见中文字符串。
+先读仓库 `AGENTS.md` 和 `CONTEXT.md`。设计变更先进入设计系统与设计稿，经 owner 确认后再写代码；本技能不授权发布、触发工作流或更改 OpenArtifacts 设计页。界面可见文字限标题、数字和事实、控件、状态；不在代码中补说明句。交付列出新增或改动的可见中文字符串。
 
 ## 真源与生成
 
@@ -16,7 +16,7 @@ python3 scripts/generate-design-tokens.py
 python3 scripts/generate-design-tokens.py --check
 ```
 
-不要手改 `DSTheme.swift` / `DSMotion.swift`。OpenDesign 项目 `yubai` 的设计系统页（`design-system.html` / `tokens.css`）也应与同一份 JSON 对齐；不要从设计页 CSS 反写 token。设计系统是独立模块 `Sources/YubaiDesignSystem`（生成的 token 在 `Tokens/`，组件在 `Components/<类型名>.swift`，规则见该目录的 CLAUDE.md），由 SwiftPM 编译，加文件不用改工程；App 用到的类型和成员要写 public。页面位于 `Sources/YubaiApp`，工程只 glob 该目录第一层；增加 App 的 Swift 文件后运行 `python3 scripts/generate-project.py`，不手改 pbxproj。
+不要手改 `DSTheme.swift` / `DSMotion.swift`。OpenArtifacts 原生设计系统「余白 · Yubai Design System」（`tokens.json` / `tokens.css`）也应与同一份 JSON 对齐；不要从设计页 CSS 反写 token。设计系统是独立模块 `Sources/YubaiDesignSystem`（生成的 token 在 `Tokens/`，组件在 `Components/<类型名>.swift`，规则见该目录的 CLAUDE.md），由 SwiftPM 编译，加文件不用改工程；App 用到的类型和成员要写 public。页面位于 `Sources/YubaiApp`，工程只 glob 该目录第一层；增加 App 的 Swift 文件后运行 `python3 scripts/generate-project.py`，不手改 pbxproj。
 
 命名保持 JSON 顺序，去掉连字符并转 lowerCamel：
 

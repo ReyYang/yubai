@@ -2,7 +2,7 @@ import SwiftUI
 import YubaiCore
 import YubaiDesignSystem
 
-/// OpenDesign yhu-8-design.html (2A): pure manual「常用」management with native swipe delete,
+/// canvas yhu-8/yhu8-Specs.dc.html (2A): pure manual「常用」management with native swipe delete,
 /// drag reorder, in-place edit, and 30-day frequent suggestion chips in the create drawer.
 struct FrequentEntriesView: View {
     @Environment(AppStore.self) private var store
