@@ -72,7 +72,6 @@ struct RecurringView: View {
                                 .transition(appear)
                         }
                     }
-                    .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: stopped.map(\.id))
                     .padding(.bottom, DS.Space.s28)
                 }.scrollIndicators(.hidden).accessibilityIdentifier("recurringScroll")
             }
@@ -250,6 +249,8 @@ struct RecurringView: View {
             }
             .padding(.horizontal, SettingsSpec.cardInset)
             .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+            // Scoped like the running list: only these rows move when one is resumed or deleted.
+            .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: rows.map(\.id))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("recurringStoppedSection")
