@@ -200,14 +200,17 @@ extension AppStore {
                 // The old sheet is already on its way out; finish it now so this tap opens the next one.
                 let session = entry.homeEntrySession
                 closeEntrySheet(current.id)
-                entry.homeEntrySession = session
+                if entry.homeEntrySession != session { entry.homeEntrySession = session }
             } else {
                 guard prefill != nil else { return }
                 current.retainDraft()
             }
         }
-        navigation.sheet = nil
-        navigation.sheetSource = nil
+        #if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+        if navigation.sheet != nil { navigation.sheet = nil }
+        if navigation.sheetSource != nil { navigation.sheetSource = nil }
         entry.entrySheet = EntrySheetViewModel(store: self, prefill: prefill)
     }
 
@@ -221,8 +224,11 @@ extension AppStore {
     }
 
     func openBillEditor(_ entry: Entry, categoryOnly: Bool = false) {
-        navigation.sheet = nil
-        navigation.sheetSource = nil
+        #if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+        if navigation.sheet != nil { navigation.sheet = nil }
+        if navigation.sheetSource != nil { navigation.sheetSource = nil }
         self.entry.entrySheet = EntrySheetViewModel(store: self, prefill: QuickEntryPrefill(copying: entry, date: entry.date, keepLink: true),
                                          editingID: entry.id, categoryOnly: categoryOnly)
     }

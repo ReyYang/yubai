@@ -155,6 +155,18 @@ extension FixedFlows {
         var preview = ledger; try change.apply(to: &preview)
         return change
     }
+    public static func skip(planID: UUID, occurrence: Date, in ledger: Ledger, now: Date = Dates.now) throws -> ChangeSet {
+        guard let plan = ledger.plans.first(where: { $0.id == planID && $0.active }), plan.occurrenceIndex(on: occurrence) != nil else {
+            throw YubaiError.invalid("找不到这期固定收支。")
+        }
+        let day = Dates.day(occurrence)
+        guard !plan.isSkipped(on: day) else { throw YubaiError.invalid("这期已经跳过了。") }
+        let c = Dates.calendar; let label = "\(c.component(.month, from: day))月\(c.component(.day, from: day))日"
+        var change = ChangeSet(source: "用户操作", reason: "跳过「\(plan.title)」\(label)这期", items: [.skipOccurrence(planID, day)])
+        change.createdAt = now
+        var preview = ledger; try change.apply(to: &preview)
+        return change
+    }
     public static func suggestions(amount: Int64, nature: Nature, purpose: String, day: Date, accountID: UUID?, in ledger: Ledger, now: Date = Dates.now) -> [Occurrence] {
         guard nature != .transfer, amount > 0, amount <= Money.limit else { return [] }
         func normalized(_ text: String) -> String { String(text.filter { !$0.isWhitespace }).lowercased() }

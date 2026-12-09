@@ -35,7 +35,7 @@ struct SavingsView: View {
             if !directIncome.isEmpty { directSection }
         }
             .navigationTitle("每月存").yubaiNavigation().accessibilityIdentifier("savingsPage")
-            .sheet(item: $editing) { field in
+            .dsDrawerSheet(item: $editing, style: .fitted) { field in
                 SavingsAmountEditor(field: field, initial: field == .fixed ? fixed : field == .target ? fixedTarget : Int64(percent) * 100) { value in
                     store.update("存钱") { ledger in
                         switch field {
@@ -44,7 +44,7 @@ struct SavingsView: View {
                         case .share: ledger.savingRule = .share(Int(value / 100))
                         }
                     }
-                }.environment(store).yubaiSheetBackground().presentationDragIndicator(.visible)
+                }.environment(store).yubaiSheetBackground()
             }
     }
 
@@ -176,6 +176,7 @@ private struct SavingsChoiceStyle: ButtonStyle {
 }
 struct SavingsAmountEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     let field: SavingsAmountField
     let save: (Int64) -> Bool
     @State private var keypad: EntryKeypad
@@ -191,7 +192,7 @@ struct SavingsAmountEditor: View {
     var body: some View {
         AmountEntrySheet(title: title, keypad: $keypad, primaryTitle: "好", primaryIdentifier: "saveSavingsAmount", canSave: valid, save: {
             guard valid, let value = keypad.resolve() else { return }
-            if save(value) { dismiss() }
+            if save(value) { if let drawerDismiss { drawerDismiss() } else { dismiss() } }
         })
     }
 }

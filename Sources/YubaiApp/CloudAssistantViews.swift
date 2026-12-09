@@ -152,7 +152,7 @@ private struct CloudSendLogDetailView: View {
             guard !Task.isCancelled else { return }
             rules = prepared.0; rulesCharacters = prepared.1; steps = prepared.2
         }
-        .sheet(isPresented: $raw) { NavigationStack { rawRequests }.environment(store).yubaiSheetBackground() }
+        .dsDrawerSheet(isPresented: $raw, style: .tall) { NavigationStack { rawRequests }.environment(store).yubaiSheetBackground() }
         .onReceive(NotificationCenter.default.publisher(for: SendLog.didRecord).receive(on: RunLoop.main)) { _ in
             if let latest = SendLog.shared.groups.first(where: { $0.id == group.id }) { group = latest; copied = false; revision += 1 }
             else { removed = true; raw = false }

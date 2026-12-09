@@ -35,7 +35,7 @@ struct ProfileView: View {
             chat
         }.navigationTitle("消费观").yubaiNavigation().accessibilityIdentifier("profilePage")
             .onChange(of: store.ledger.current.id) { _, _ in sheet = nil }
-            .sheet(item: $sheet) { item in
+            .dsDrawerSheet(item: $sheet, style: .tall) { item in
                 NavigationStack {
                     switch item {
                     case .area(let area, let stance): ProfileAreaEditor(area: area, stance: stance)
@@ -174,6 +174,7 @@ struct ProfileView: View {
 private struct ProfileAreaEditor: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     var area: ProfileArea
     var stance: ProfileStance
     @State private var title = ""
@@ -223,7 +224,7 @@ private struct ProfileAreaEditor: View {
             }
         }.editorForm().navigationTitle(stance == .restrain ? "想克制的" : "愿意多花的").yubaiNavigation()
             .manualSheetHeader(stance == .restrain ? "想克制的" : "愿意多花的", actionTitle: "保存", enabled: validationError == nil, action: save)
-            .sheet(isPresented: $editingMonthly) {
+            .dsDrawerSheet(isPresented: $editingMonthly, style: .fitted) {
                 AmountEntrySheet(title: "每期金额", keypad: $monthlyKeypad, primaryTitle: "好", canSave: monthlyKeypad.amount != nil, save: {
                     guard let value = monthlyKeypad.resolve() else { return }
                     monthly = Money.input(value); editingMonthly = false
@@ -289,7 +290,7 @@ private struct ProfileAreaEditor: View {
                     if stance == .generous { ledger.profile.generous.append(updated) } else { ledger.profile.restrain.append(updated) }
                 }
                 ledger.profile.stamp(changedFrom: old, at: Dates.now)
-            }) { dismiss() }
+            }) { if let drawerDismiss { drawerDismiss() } else { dismiss() } }
         } catch { store.navigation.error = error.localizedDescription }
     }
 }
@@ -297,6 +298,7 @@ private struct ProfileAreaEditor: View {
 private struct ProfilePrincipleEditor: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     var original: String?
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -322,11 +324,8 @@ private struct ProfilePrincipleEditor: View {
                     if let original, let i = ledger.profile.principles.firstIndex(of: original) { ledger.profile.principles[i] = clean }
                     else { ledger.profile.principles.append(clean) }
                     ledger.profile.stamp(changedFrom: old, at: Dates.now)
-                }) { dismiss() }
+                }) { if let drawerDismiss { drawerDismiss() } else { dismiss() } }
             })
-            #if os(iOS)
-            .presentationDetents([.medium, .large])
-            #endif
     }
 }
 

@@ -51,7 +51,7 @@ extension AppStore {
         // A deep link or shortcut opening a sheet ends picking bills.
         selection.end()
         // The newest shortcut wins over one still waiting for a discarded draft to finish closing.
-        navigation.captureAfterLeave = nil
+        if navigation.captureAfterLeave != nil { navigation.captureAfterLeave = nil }
         if ledger.loadingLedger || ledger.locked { navigation.pendingQuickSheet = next }
         else {
             // 固定收支 / 拍小票 sit above every other sheet: one with changes asks before it goes (its 不保存 opens
@@ -60,22 +60,26 @@ extension AppStore {
                 navigation.captureAwaitingDiscard = PendingCapture(owner: owner, sheet: next)
                 return
             }
-            navigation.captureAwaitingDiscard = nil
-            navigation.fixedFlowEditor = nil; navigation.receipt = nil; navigation.importReceipt = nil
+            if navigation.captureAwaitingDiscard != nil { navigation.captureAwaitingDiscard = nil }
+            if navigation.fixedFlowEditor != nil { navigation.fixedFlowEditor = nil }
+            if navigation.receipt != nil { navigation.receipt = nil }
+            if navigation.importReceipt != nil { navigation.importReceipt = nil }
             // Whatever opens next opens on the root: 导入 (or any other presented sheet) goes first, not left in front.
-            navigation.sheet = nil
+            if navigation.sheet != nil { navigation.sheet = nil }
             if ledger.accounts.isEmpty || !ledger.preferences.onboardingComplete { _ = update("开始记账", recordUndo: false, entryMotion: false, showToast: false) { FirstUse.prepareForEntry(&$0, now: Dates.now) } }
             switch next {
             case .addEntry: openEntrySheet()
             case .prefilledEntry(let prefill): openEntrySheet(prefill)
             case .ask(let text): openAsk(text, send: !text.isEmpty)
             case .newFixedFlow: navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: nil)
-            case .screenshotCapture(let data): navigation.sheet = nil; navigation.receipt = ReceiptRequest(imageData: data)
-            case .screenshotReview(let data): navigation.sheet = nil; navigation.receipt = ReceiptRequest(imageData: data)
+            case .screenshotCapture(let data): navigation.receipt = ReceiptRequest(imageData: data)
+            case .screenshotReview(let data): navigation.receipt = ReceiptRequest(imageData: data)
             case .editEntry(let id):
                 if let entry = ledger.current.entries.first(where: { $0.id == id && $0.deletedAt == nil }) { openBillEditor(entry) }
                 else { navigation.error = "找不到账单。" }
-            default: navigation.sheetSource = nil; navigation.sheet = next
+            default:
+                if navigation.sheetSource != nil { navigation.sheetSource = nil }
+                navigation.sheet = next
             }
         }
     }

@@ -153,6 +153,7 @@ private struct EntryCategoryEditView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var name: String
     @State private var current: String?
+    @State private var pickedIcon: DS.Icon?
     @State private var newSub = ""
     @State private var addingSub = false
     @State private var confirmDelete = false
@@ -172,12 +173,36 @@ private struct EntryCategoryEditView: View {
     }
     private var readOnly: Bool { category?.isCatchAll == true }
     private var fallback: String { target.income ? "其他收入" : "其他支出" }
+    private var canCreate: Bool { !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var displayedIcon: DS.Icon {
+        if let pickedIcon { return pickedIcon }
+        if let category { return category.entryIcon }
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleaned.isEmpty {
+            return DS.Icon(ledgerCategory: YubaiCore.Category(cleaned, income: target.income))
+        }
+        return target.income ? .incSalary : .catTag
+    }
 
     var body: some View {
         VStack(spacing: .zero) {
-            EntryPageHeader(title: current == nil ? "新建分类" : readOnly ? current ?? "" : "编辑分类", back: finish) { EmptyView() }
+            EntryPageHeader(title: current == nil ? "新建分类" : readOnly ? current ?? "" : "编辑分类", back: finish) {
+                if current == nil {
+                    Button(action: finish) {
+                        Text("完成").dsText(DS.Font.tLabelStrong)
+                            .foregroundStyle(DS.Color.accentInk)
+                            .opacity(canCreate ? 1 : SettingsSpec.disabledOpacity)
+                            .padding(.horizontal, DS.Space.s8)
+                            .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(EntryTactileButtonStyle())
+                    .disabled(!canCreate)
+                    .accessibilityIdentifier("saveNewCategoryButton")
+                }
+            }
             List {
-                (category?.entryIcon ?? .catOther).view(size: EntrySpec.editIcon, color: DS.Color.accentInk)
+                displayedIcon.view(size: EntrySpec.editIcon, color: DS.Color.accentInk)
                     .frame(width: EntrySpec.editCircle, height: EntrySpec.editCircle)
                     .background(DS.Color.accentSoft, in: Circle())
                     .frame(maxWidth: .infinity)
@@ -188,10 +213,7 @@ private struct EntryCategoryEditView: View {
                 if !readOnly {
                     nameRow
                         .dsCardRow(first: true, last: true)
-                }
-                // The picks are expense icons; income categories keep theirs.
-                if let category, !readOnly, !category.income {
-                    iconGrid(category)
+                    CategoryIconGrid(income: target.income, selected: displayedIcon, onSelect: pick)
                         .padding(.vertical, DS.Space.s12)
                         .dsCardRow(first: true, last: true)
                         .padding(.top, DS.Space.s20)
@@ -233,35 +255,8 @@ private struct EntryCategoryEditView: View {
         }
     }
 
-    /// 编辑分类 图标 (产品问题 · 批次 B): six 48pt cells to a row, 6 apart; the picked one on accent-soft with an accent ring.
-    private func iconGrid(_ category: YubaiCore.Category) -> some View {
-        let picked = category.entryIcon
-        // Spec-Issues 4: an icon another category shows cannot be picked.
-        let taken = Set(model.ledger.categories.filter { $0.income == category.income && !$0.system && $0.name != category.name }.map(\.entryIcon))
-        let shape: RoundedRectangle = .rect(cornerRadius: DS.Radius.s, style: .continuous)
-        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(EntrySpec.iconCell), spacing: EntrySpec.iconGap), count: EntrySpec.iconColumns),
-                         spacing: EntrySpec.iconGap) {
-            ForEach(DS.Icon.categoryChoices, id: \.self) { icon in
-                let on = icon == picked
-                let used = taken.contains(icon) && !on
-                Button { pick(icon) } label: {
-                    icon.view(size: EntrySpec.iconGlyph, color: on ? DS.Color.accentInk : DS.Color.ink2)
-                        .frame(width: EntrySpec.iconCell, height: EntrySpec.iconCell)
-                        .background(on ? DS.Color.accentSoft : DS.Color.surface, in: shape)
-                        .overlay { if on { shape.strokeBorder(DS.Color.accent, lineWidth: DS.Stroke.focus) } }
-                }
-                .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
-                .disabled(used)
-                .opacity(used ? SettingsSpec.disabledOpacity : 1)
-                .accessibilityLabel(icon.choiceName)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, DS.Space.s12)
-    }
-
     private func pick(_ icon: DS.Icon) {
+        pickedIcon = icon
         guard let current else { return }
         let income = target.income
         model.mutateLedger("分类图标") { try CategoryModel.setIcon(icon.rawValue, category: current, income: income, in: &$0) }
@@ -352,8 +347,8 @@ private struct EntryCategoryEditView: View {
                 current = cleaned
             }
         } else {
-            // Its name decides the icon (CategoryIconRule); nothing is stored until the person picks one.
-            let added = YubaiCore.Category(cleaned, income: income)
+            var added = YubaiCore.Category(cleaned, income: income)
+            added.icon = pickedIcon?.rawValue
             if model.mutateLedger("添加分类", { try CategoryModel.add(added, in: &$0) }) { current = cleaned }
         }
     }
@@ -392,6 +387,50 @@ private struct EntryCategoryEditView: View {
     }
 }
 
+/// Shared 6-column synchronous category icon picker (48 expense / 18 income, free reuse per YHU-11 6A).
+struct CategoryIconGrid: View {
+    let income: Bool
+    let selected: DS.Icon
+    let onSelect: (DS.Icon) -> Void
+
+    var body: some View {
+        let choices = DS.Icon.categoryChoices(income: income)
+        let columns = EntrySpec.iconColumns
+        let rows = stride(from: 0, to: choices.count, by: columns).map { start in
+            Array(choices[start..<min(start + columns, choices.count)])
+        }
+        let shape: RoundedRectangle = .rect(cornerRadius: DS.Radius.s, style: .continuous)
+        return Grid(horizontalSpacing: EntrySpec.iconGap, verticalSpacing: EntrySpec.iconGap) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                GridRow {
+                    ForEach(row, id: \.self) { icon in
+                        let on = icon == selected
+                        Button { onSelect(icon) } label: {
+                            icon.view(size: EntrySpec.iconGlyph, color: on ? DS.Color.accentInk : DS.Color.ink2)
+                                .frame(width: EntrySpec.iconCell, height: EntrySpec.iconCell)
+                                .background(on ? DS.Color.accentSoft : DS.Color.surface, in: shape)
+                                .overlay { if on { shape.strokeBorder(DS.Color.accent, lineWidth: DS.Stroke.focus) } }
+                        }
+                        .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
+                        .accessibilityLabel(icon.choiceName)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("categoryIcon_" + icon.rawValue)
+                    }
+                    if row.count < columns {
+                        ForEach(0..<(columns - row.count), id: \.self) { _ in
+                            Color.clear
+                                .frame(width: EntrySpec.iconCell, height: EntrySpec.iconCell)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, DS.Space.s12)
+    }
+}
+
 /// A subcategory's swipe: 删除 asks first, so a full swipe never removes it.
 private struct EntrySubSwipe: ViewModifier {
     let enabled: Bool
@@ -421,17 +460,19 @@ extension View {
     }
 
     /// A row of a raised, radius-m group `inset` in from each edge; the group's ends round.
+    /// Painted on the row content itself rather than `.listRowBackground`, because UIKit List cell reuse
+    /// retains stale `listRowBackground` corner shapes after `.onMove` reordering or row insertion/deletion.
     func dsCardRow(first: Bool, last: Bool, inset: CGFloat = DS.Space.s16) -> some View {
         let radius = DS.Radius.m
-        return listRowInsets(EdgeInsets(top: .zero, leading: inset, bottom: .zero, trailing: inset))
+        let shape = UnevenRoundedRectangle(topLeadingRadius: first ? radius : .zero, bottomLeadingRadius: last ? radius : .zero,
+                                           bottomTrailingRadius: last ? radius : .zero, topTrailingRadius: first ? radius : .zero,
+                                           style: .continuous)
+        return frame(maxWidth: .infinity, alignment: .leading)
+            .background(DS.Color.raised, in: shape)
+            .clipShape(shape)
+            .listRowInsets(EdgeInsets(top: .zero, leading: inset, bottom: .zero, trailing: inset))
             .listRowSeparator(.hidden)
-            .listRowBackground(
-                UnevenRoundedRectangle(topLeadingRadius: first ? radius : .zero, bottomLeadingRadius: last ? radius : .zero,
-                                       bottomTrailingRadius: last ? radius : .zero, topTrailingRadius: first ? radius : .zero,
-                                       style: .continuous)
-                    .fill(DS.Color.raised)
-                    .padding(.horizontal, inset)
-            )
+            .listRowBackground(Color.clear)
     }
 }
 

@@ -234,51 +234,22 @@ struct RootView: View {
         #if DEBUG && targetEnvironment(simulator) && os(iOS)
         .background { if UITestSupport.script != nil { UITestDiagnostics() } }
         #endif
-        .sheet(item: $navigation.sheet, onDismiss: { if store.entry.entrySheet == nil { store.finishEntrySaveMotion(); store.entry.homeEntrySession = false } }) { sheet in
+        .dsDrawerSheet(item: $navigation.sheet, style: .tall, onDismiss: {
+            if store.entry.entrySheet == nil { store.finishEntrySaveMotion(); store.entry.homeEntrySession = false }
+        }) { sheet in
             NavigationStack { sheetView(sheet).surfaceNavigation() }.environment(store).tint(YubaiColor.brandInk)
                 .environment(\.yubaiSheetSurface, true).environment(\.yubaiZoomNamespace, motionNamespace)
-                .yubaiZoomDestination(store.navigation.sheetSource ?? sheet.motionSource)
-                .appErrors().presentationDragIndicator(.visible).yubaiSheetBackground()
-                .overlay {
-                    // A settings sheet asked for from inside a system sheet shows above it.
-                    if let sheet = store.navigation.settingsSheet { SettingsSheetHost(sheet: sheet).id(sheet).environment(store) }
-                }
-                .overlay { LedgerPrivacyCover() }
+                .appErrors().yubaiSheetBackground()
         }
         .yubaiFont(YubaiFont.body).buttonStyle(TextLinkStyle()).toggleStyle(RowToggleStyle()).foregroundStyle(YubaiColor.label).background { PaperCanvas() }
         .environment(\.yubaiZoomNamespace, motionNamespace)
         .appErrors(drawsBar: false)
         .modifier(AskOverlayHost())
-        .overlay(alignment: .bottom) {
-            if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.unsortedUndo {
-                Toast(text: notice.label, onUndo: { store.undoUnsorted(notice.id) }, onDismiss: {
-                    if store.navigation.unsortedUndo?.id == notice.id { store.navigation.unsortedUndo = nil }
-                }, messageIdentifier: "unsortedUndoMessage", undoIdentifier: "quickSortUndo")
-                    .id(notice.id)
-                    .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
-                    #if os(iOS)
-                    .padding(.bottom, toastBottomPadding)
-                    #endif
-            } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.billUndo {
-                Toast(text: notice.label, onUndo: { store.undoBillDeletion(notice.id) }, onDismiss: {
-                    if store.navigation.billUndo?.id == notice.id { store.navigation.billUndo = nil }
-                }, undoIdentifier: "billUndo", deadline: notice.deadline)
-                    .id(notice.id)
-                    .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
-                    #if os(iOS)
-                    .padding(.bottom, toastBottomPadding)
-                    #endif
-                    .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
-            } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
-                Toast(text: toast, onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } }, deadline: store.navigation.toastDeadline)
-                    .id(store.navigation.toastRevision)
-                    .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
-                    #if os(iOS)
-                    .padding(.bottom, toastBottomPadding)
-                    #endif
-                    .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
-            }
-        }
+        #if os(iOS)
+        .modifier(RootToastOverlayHost(toastHeight: $toastHeight, toastBottomPadding: toastBottomPadding))
+        #else
+        .modifier(RootToastOverlayHost(toastHeight: $toastHeight, toastBottomPadding: .zero))
+        #endif
         #if DEBUG && targetEnvironment(simulator)
         .task {
             if UITestSupport.script?.hasPrefix("v47-toast-") == true || (UITestSupport.script == "gallery" && ProcessInfo.processInfo.environment["YUBAI_GALLERY_TOAST"] == "1") {
@@ -342,53 +313,13 @@ struct RootView: View {
             await store.configureSync(); store.runCycleMaintenance()
         }
         .modifier(RootBackgroundTasks())
-        .overlay(alignment: .top) {
-            if !store.ledger.locked, store.entry.entrySheet == nil, store.sync.syncBusy || store.sync.syncChoice != nil {
-                VStack(spacing: YubaiSpace.gapGroup) {
-                    if store.sync.syncBusy { ProgressView(store.sync.syncStatus ?? "正在从 iCloud 读取…") }
-                    if store.sync.syncChoice != nil { Button("选择同步账本版本") { store.navigation.sheet = .syncVersions }.accessibilityIdentifier("openSyncVersionChoice") }
-                }.padding(YubaiSpace.insetCard).background(YubaiColor.raised)
-            }
-        }
+        .modifier(RootSyncBannerHost())
         .modifier(BillActionOverlays())
-        .overlay {
-            if !store.ledger.locked, let id = store.navigation.billCardID,
-               let entry = store.ledger.current.entries.first(where: { $0.id == id }) {
-                let opening = store.navigation.billCardOpening
-                BillFloatingCardOverlay(entry: entry, onClose: { if store.navigation.billCardOpening == opening { store.navigation.billCardID = nil } }).id(opening)
-            }
-        }
-        .overlay {
-            if !store.ledger.locked, let model = store.entry.entrySheet {
-                EntrySheetOverlay(model: model, onClose: { store.closeEntrySheet(model.id) }, onReceipt: {
-                    guard let screenshot = model.draft.screenshot else { return }
-                    model.retainDraft()
-                    store.closeEntrySheet(model.id)
-                    store.requestCaptureSheet(.screenshotReview(screenshot))
-                })
-                .id(model.id)
-            }
-        }
+        .modifier(RootBillCardHost())
+        .dsDrawerHost(clearOn: store.ledger.locked)
+        .modifier(RootEntrySheetHost())
         .modifier(RevealSheetHosts())
-        .overlay {
-            if !store.ledger.locked {
-                if let selection = store.overview.reviewPeriodSheet {
-                    let opening = store.overview.reviewPeriodOpening
-                    ReviewPeriodSheetOverlay(ledger: store.ledger.current, now: store.ledger.financialNow,
-                                             selection: selection, rememberedRange: store.overview.customRange,
-                                             settled: store.overviewFixture == .period, apply: store.overview.applyPeriod,
-                                             close: { if store.overview.reviewPeriodOpening == opening { store.overview.reviewPeriodSheet = nil } })
-                        .id(opening)
-                } else if let target = store.overview.accountValuationTarget,
-                          let account = store.accountBeingValued {
-                    AccountValuationSheetOverlay(target: target, account: account, book: store.ledger.balance(account),
-                                                  initial: store.overview.accountValuationInitial, close: { store.overview.accountValuationTarget = nil })
-                        .id(target)
-                } else if store.navigation.sheet == nil, let sheet = store.navigation.settingsSheet {
-                    SettingsSheetHost(sheet: sheet).id(sheet)
-                }
-            }
-        }
+        .modifier(RootOverviewSheetsHost())
         .modifier(UnlockClearsWarning())
         .onChange(of: store.accountBeingValued?.id) { _, id in
             if id == nil { store.overview.accountValuationTarget = nil }
@@ -499,7 +430,7 @@ struct RootView: View {
     }
 
     private func addEntry() {
-        store.entry.homeEntrySession = true
+        if !store.entry.homeEntrySession { store.entry.homeEntrySession = true }
         if store.ledger.accounts.isEmpty { store.beginFirstEntry() }
         else { store.requestCaptureSheet(.addEntry) }
     }
@@ -654,6 +585,111 @@ private struct AskOverlayHost: ViewModifier {
         content.overlay {
             if !store.ledger.locked, let request = store.ask.request {
                 AskSheetOverlay(request: request, close: { if store.ask.request?.id == request.id { store.ask.request = nil } }).id(request.id)
+            }
+        }
+    }
+}
+/// Isolated so observing `store.entry.entrySheet` or toast state does not invalidate `RootView.body`.
+private struct RootToastOverlayHost: ViewModifier {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dsReduceMotion) private var reduceMotion
+    @Binding var toastHeight: CGFloat
+    let toastBottomPadding: CGFloat
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.unsortedUndo {
+                Toast(text: notice.label, onUndo: { store.undoUnsorted(notice.id) }, onDismiss: {
+                    if store.navigation.unsortedUndo?.id == notice.id { store.navigation.unsortedUndo = nil }
+                }, messageIdentifier: "unsortedUndoMessage", undoIdentifier: "quickSortUndo")
+                    .id(notice.id)
+                    .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
+                    #if os(iOS)
+                    .padding(.bottom, toastBottomPadding)
+                    #endif
+            } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.billUndo {
+                Toast(text: notice.label, onUndo: { store.undoBillDeletion(notice.id) }, onDismiss: {
+                    if store.navigation.billUndo?.id == notice.id { store.navigation.billUndo = nil }
+                }, undoIdentifier: "billUndo", deadline: notice.deadline)
+                    .id(notice.id)
+                    .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
+                    #if os(iOS)
+                    .padding(.bottom, toastBottomPadding)
+                    #endif
+                    .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
+            } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
+                Toast(text: toast, onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } }, deadline: store.navigation.toastDeadline)
+                    .id(store.navigation.toastRevision)
+                    .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
+                    #if os(iOS)
+                    .padding(.bottom, toastBottomPadding)
+                    #endif
+                    .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
+            }
+        }
+    }
+}
+private struct RootSyncBannerHost: ViewModifier {
+    @Environment(AppStore.self) private var store
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if !store.ledger.locked, store.entry.entrySheet == nil, store.sync.syncBusy || store.sync.syncChoice != nil {
+                VStack(spacing: YubaiSpace.gapGroup) {
+                    if store.sync.syncBusy { ProgressView(store.sync.syncStatus ?? "正在从 iCloud 读取…") }
+                    if store.sync.syncChoice != nil { Button("选择同步账本版本") { store.navigation.sheet = .syncVersions }.accessibilityIdentifier("openSyncVersionChoice") }
+                }.padding(YubaiSpace.insetCard).background(YubaiColor.raised)
+            }
+        }
+    }
+}
+private struct RootBillCardHost: ViewModifier {
+    @Environment(AppStore.self) private var store
+    func body(content: Content) -> some View {
+        content.overlay {
+            if !store.ledger.locked, let id = store.navigation.billCardID,
+               let entry = store.ledger.current.entries.first(where: { $0.id == id }) {
+                let opening = store.navigation.billCardOpening
+                BillFloatingCardOverlay(entry: entry, onClose: { if store.navigation.billCardOpening == opening { store.navigation.billCardID = nil } }).id(opening)
+            }
+        }
+    }
+}
+private struct RootEntrySheetHost: ViewModifier {
+    @Environment(AppStore.self) private var store
+    func body(content: Content) -> some View {
+        content.overlay {
+            if !store.ledger.locked, let model = store.entry.entrySheet {
+                EntrySheetOverlay(model: model, onClose: { store.closeEntrySheet(model.id) }, onReceipt: {
+                    guard let screenshot = model.draft.screenshot else { return }
+                    model.retainDraft()
+                    store.closeEntrySheet(model.id)
+                    store.requestCaptureSheet(.screenshotReview(screenshot))
+                })
+                .id(model.id)
+            }
+        }
+    }
+}
+private struct RootOverviewSheetsHost: ViewModifier {
+    @Environment(AppStore.self) private var store
+    func body(content: Content) -> some View {
+        content.overlay {
+            if !store.ledger.locked {
+                if let selection = store.overview.reviewPeriodSheet {
+                    let opening = store.overview.reviewPeriodOpening
+                    ReviewPeriodSheetOverlay(ledger: store.ledger.current, now: store.ledger.financialNow,
+                                             selection: selection, rememberedRange: store.overview.customRange,
+                                             settled: store.overviewFixture == .period, apply: store.overview.applyPeriod,
+                                             close: { if store.overview.reviewPeriodOpening == opening { store.overview.reviewPeriodSheet = nil } })
+                        .id(opening)
+                } else if let target = store.overview.accountValuationTarget,
+                          let account = store.accountBeingValued {
+                    AccountValuationSheetOverlay(target: target, account: account, book: store.ledger.balance(account),
+                                                  initial: store.overview.accountValuationInitial, close: { store.overview.accountValuationTarget = nil })
+                        .id(target)
+                } else if let sheet = store.navigation.settingsSheet {
+                    SettingsSheetHost(sheet: sheet).id(sheet)
+                }
             }
         }
     }

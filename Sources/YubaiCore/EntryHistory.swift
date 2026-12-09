@@ -110,8 +110,58 @@ extension EntryHistory {
             .filter { clean.isEmpty || $0.purpose.range(of: clean, options: .caseInsensitive) != nil }.prefix(max(0, limit)))
     }
     public struct Repeat: Codable, Equatable, Sendable, Identifiable {
-        public var id: String; public var purpose: String; public var amount: Int64
-        public var category: String; public var subcategory: String?; public var accountID: UUID
+        public var id: String
+        public var nature: Nature
+        public var purpose: String
+        public var amount: Int64
+        public var category: String
+        public var subcategory: String?
+        public var accountID: UUID
+        public var otherAccountID: UUID?
+        public var savingsSide: SavingsSide?
+
+        public init(id: String, nature: Nature = .expense, purpose: String, amount: Int64, category: String,
+                    subcategory: String? = nil, accountID: UUID, otherAccountID: UUID? = nil, savingsSide: SavingsSide? = nil) {
+            self.id = id
+            self.nature = nature
+            self.purpose = purpose
+            self.amount = amount
+            self.category = category
+            self.subcategory = subcategory
+            self.accountID = accountID
+            self.otherAccountID = otherAccountID
+            self.savingsSide = savingsSide
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, nature, purpose, amount, category, subcategory, accountID, otherAccountID, savingsSide
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            nature = try c.decodeIfPresent(Nature.self, forKey: .nature) ?? .expense
+            purpose = try c.decode(String.self, forKey: .purpose)
+            amount = try c.decode(Int64.self, forKey: .amount)
+            category = try c.decode(String.self, forKey: .category)
+            subcategory = try c.decodeIfPresent(String.self, forKey: .subcategory)
+            accountID = try c.decode(UUID.self, forKey: .accountID)
+            otherAccountID = try c.decodeIfPresent(UUID.self, forKey: .otherAccountID)
+            savingsSide = try c.decodeIfPresent(SavingsSide.self, forKey: .savingsSide)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(id, forKey: .id)
+            if nature != .expense { try c.encode(nature, forKey: .nature) }
+            try c.encode(purpose, forKey: .purpose)
+            try c.encode(amount, forKey: .amount)
+            try c.encode(category, forKey: .category)
+            try c.encodeIfPresent(subcategory, forKey: .subcategory)
+            try c.encode(accountID, forKey: .accountID)
+            try c.encodeIfPresent(otherAccountID, forKey: .otherAccountID)
+            try c.encodeIfPresent(savingsSide, forKey: .savingsSide)
+        }
     }
     public struct HiddenRepeat: Equatable, Sendable, Identifiable {
         public let id: String
@@ -148,24 +198,57 @@ extension EntryHistory {
         let manual = preferences.filter { $0.hidden != true }.compactMap(\.pinned)
         return Array(manual.prefix(limit))
     }
-    /// 30-day hand-recorded frequent expense suggestions for the「新建常用」one-tap chips,
+    static func repeatDedupKey(_ item: Repeat) -> String {
+        switch item.nature {
+        case .expense:
+            "\(item.purpose.utf8.count):\(item.purpose):\(item.amount):\(item.category)"
+        case .income:
+            "income:\(item.purpose.utf8.count):\(item.purpose):\(item.amount):\(item.category)"
+        default:
+            "transfer:\(item.purpose.utf8.count):\(item.purpose):\(item.amount):\(item.accountID.uuidString):\(item.otherAccountID?.uuidString ?? "")"
+        }
+    }
+    /// 30-day hand-recorded frequent expense / income / transfer suggestions for the「新建常用」one-tap chips,
     /// excluding items already present in the user's manual「常用」list.
     public static func suggestedRepeats(in ledger: Ledger, now: Date, limit: Int = 6) -> [Repeat] {
         guard limit > 0 else { return [] }
         let manual = repeats(in: ledger, now: now, limit: 1000)
         let manualIDs = Set(manual.map(\.id))
-        let manualKeys = Set(manual.map { "\($0.purpose.utf8.count):\($0.purpose):\($0.amount):\($0.category)" })
+        let manualKeys = Set(manual.map(repeatDedupKey))
         return Array(automaticRepeats(in: ledger, now: now).filter { candidate in
-            let key = "\(candidate.purpose.utf8.count):\(candidate.purpose):\(candidate.amount):\(candidate.category)"
-            return !manualIDs.contains(candidate.id) && !manualKeys.contains(key)
+            !manualIDs.contains(candidate.id) && !manualKeys.contains(repeatDedupKey(candidate))
         }.prefix(limit))
+    }
+    private static func repeatNature(for entry: Entry) -> Nature? {
+        switch entry.nature {
+        case .expense: return .expense
+        case .income: return .income
+        case .transfer, .repayment, .investBuy, .investSell:
+            guard let other = entry.otherAccountID, other != entry.accountID else { return nil }
+            return .transfer
+        default: return nil
+        }
     }
     private static func automaticRepeats(in ledger: Ledger, now: Date) -> [Repeat] {
         let from = Dates.addDays(-30, to: now)
-        let rows = ledger.entries.filter { $0.deletedAt == nil && $0.nature == .expense && $0.recordedAt != nil && $0.batchID == nil && $0.date >= from && $0.date <= now && $0.planID == nil && $0.rentID == nil && !purpose($0).isEmpty }
+        let rows = ledger.entries.filter {
+            $0.deletedAt == nil && repeatNature(for: $0) != nil && $0.recordedAt != nil && $0.batchID == nil
+                && $0.date >= from && $0.date <= now && $0.planID == nil && $0.rentID == nil
+                && !purpose($0).isEmpty && (1...Money.limit).contains($0.amount)
+        }
         func key(_ entry: Entry) -> String {
-            let name = purpose(entry), category = ledger.normalizedCategory(for: entry).category
-            return "\(name.utf8.count):\(name):\(entry.amount):\(category)"
+            let name = purpose(entry)
+            let nature = repeatNature(for: entry) ?? .expense
+            switch nature {
+            case .expense:
+                let category = ledger.normalizedCategory(for: entry).category
+                return "\(name.utf8.count):\(name):\(entry.amount):\(category)"
+            case .income:
+                let category = ledger.normalizedCategory(for: entry).category
+                return "income:\(name.utf8.count):\(name):\(entry.amount):\(category)"
+            default:
+                return "transfer:\(name.utf8.count):\(name):\(entry.amount):\(entry.accountID.uuidString):\(entry.otherAccountID?.uuidString ?? "")"
+            }
         }
         return Dictionary(grouping: rows, by: key).filter { $0.value.count >= 2 }.sorted {
             let a = $0.value.max(by: older)!, b = $1.value.max(by: older)!
@@ -173,9 +256,18 @@ extension EntryHistory {
             let bScore = Double($1.value.count) / max(1, now.timeIntervalSince(b.date) / 86_400)
             return aScore == bScore ? $0.key < $1.key : aScore > bScore
         }.map { id, rows in
-            let entry = rows.max(by: older)!, assignment = ledger.normalizedCategory(for: entry)
-            return Repeat(id: id, purpose: purpose(entry), amount: entry.amount, category: assignment.category,
-                          subcategory: assignment.subcategory, accountID: entry.accountID)
+            let entry = rows.max(by: older)!
+            let nature = repeatNature(for: entry) ?? .expense
+            if nature == .transfer {
+                let side: SavingsSide? = entry.savingsSide
+                    ?? (entry.fromReserve ? .savings : (entry.intoFixedSavings ? .savings : nil))
+                return Repeat(id: id, nature: .transfer, purpose: purpose(entry), amount: entry.amount,
+                              category: "内部移动", subcategory: nil, accountID: entry.accountID,
+                              otherAccountID: entry.otherAccountID, savingsSide: side)
+            }
+            let assignment = ledger.normalizedCategory(for: entry)
+            return Repeat(id: id, nature: nature, purpose: purpose(entry), amount: entry.amount,
+                          category: assignment.category, subcategory: assignment.subcategory, accountID: entry.accountID)
         }
     }
 }

@@ -176,9 +176,32 @@ extension FixedFlows {
             plan.skippedOccurrences = old.skippedOccurrences.filter { plan.occurrenceIndex(on: $0) != nil }
         }
         guard linked.allSatisfy({ plan.occurrenceIndex(on: $0.day) != nil }) else { throw YubaiError.invalid("共几期不能移除已经记过的期。") }
-        plan.autoPaySince = plan.autoPay && !old.autoPay ? Dates.day(now) : old.autoPaySince
+        let backdated = rescheduled && Dates.day(plan.dueDate) < Dates.day(now)
+        plan.autoPaySince = plan.autoPay && (!old.autoPay || backdated) ? Dates.day(now) : old.autoPaySince
         plan.estimatedAmountSince = plan.estimated && amountChanged ? now : old.estimatedAmountSince
         return plan
+    }
+
+    /// When editing moves a plan's schedule to a date earlier than today in the current month (YHU-11 3A),
+    /// returns that backdated due date so the editor can show the calm single-line status note below the schedule card.
+    public static func backdatedPendingDate(planID: UUID, edited: FixedFlowEdit, opening: FixedFlowEdit,
+                                            in ledger: Ledger, now: Date = Dates.now) -> Date? {
+        let scheduleMoved = edited.frequency != opening.frequency
+            || (edited.frequency == .monthly && edited.monthlyDay != opening.monthlyDay)
+            || (edited.frequency != .monthly && Dates.day(edited.date) != Dates.day(opening.date))
+        guard scheduleMoved else { return nil }
+        guard let change = try? update(planID: planID, edited: edited, opening: opening, in: ledger, now: now) else { return nil }
+        var preview = ledger
+        guard (try? change.apply(to: &preview)) != nil else { return nil }
+        let today = Dates.day(now)
+        let existingDueDays = Set(
+            month(containing: now, in: ledger, asOf: now).occurrences
+                .filter { $0.planID == planID && $0.state == .due }
+                .map { Dates.day($0.date) }
+        )
+        return month(containing: now, in: preview, asOf: now).occurrences
+            .first { $0.planID == planID && $0.state == .due && Dates.day($0.date) < today && !existingDueDays.contains(Dates.day($0.date)) }?
+            .date
     }
 
     static func describeUpdate(_ plan: Plan, in ledger: Ledger) -> String {

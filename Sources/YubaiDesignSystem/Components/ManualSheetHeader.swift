@@ -96,6 +96,7 @@ public struct ManualSheetHeader: View {
 private struct ManualSheetTop: ViewModifier {
     @Environment(\.yubaiSheetSurface) private var inSheet
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     let title: String
     let actionTitle: String
     let enabled: Bool
@@ -110,7 +111,11 @@ private struct ManualSheetTop: ViewModifier {
         else { content.manualSheetNavigation().safeAreaInset(edge: .top, spacing: YubaiSpace.none) {
             ManualSheetHeader(title: title, actionTitle: actionTitle, primary: primary, showsAction: showsAction, enabled: enabled,
                               cancelTitle: cancelTitle, actionIdentifier: actionIdentifier,
-                              cancel: { if let cancelAction { cancelAction() } else { dismiss() } }, action: action)
+                              cancel: {
+                                  if let cancelAction { cancelAction() }
+                                  else if let drawerDismiss { drawerDismiss() }
+                                  else { dismiss() }
+                              }, action: action)
                 .padding(.horizontal, YubaiSpace.insetPage)
         } }
     }

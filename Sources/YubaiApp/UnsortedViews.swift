@@ -200,7 +200,7 @@ struct LetterTriageView: View {
         // The gate shuts first, the last bill's page going away included: nothing acts on it while it leaves.
         gate.start()
         if next >= queue.count { dismiss(); return }
-        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced)) { index = next }
+        withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { index = next }
     }
 
     private func save() {

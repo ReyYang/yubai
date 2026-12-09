@@ -45,13 +45,26 @@ public struct EntryCalendarView: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier(identifier)
     }
     private func grid(_ column: GridItem) -> some View {
-        LazyVGrid(columns: Array(repeating: column, count: 7), spacing: YubaiSpace.space4) {
-            ForEach(Array(Self.weekdays.enumerated()), id: \.offset) { _, day in
-                Text(day).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary).frame(maxWidth: .infinity).frame(minHeight: YubaiSize.tapMin)
+        let totalCells = leading + count
+        let weekCount = (totalCells + 6) / 7
+        return Grid(horizontalSpacing: YubaiSpace.space4, verticalSpacing: YubaiSpace.space4) {
+            GridRow {
+                ForEach(Array(Self.weekdays.enumerated()), id: \.offset) { _, day in
+                    Text(day).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
+                        .frame(maxWidth: .infinity, minHeight: YubaiSize.tapMin)
+                }
             }
-            ForEach(0..<(leading + count), id: \.self) { index in
-                if index < leading { Color.clear.frame(height: dayWidth).accessibilityHidden(true) }
-                else { dayButton(Dates.addDays(index - leading, to: month)) }
+            ForEach(0..<weekCount, id: \.self) { week in
+                GridRow {
+                    ForEach(0..<7, id: \.self) { column in
+                        let index = week * 7 + column
+                        if index < leading || index >= totalCells {
+                            Color.clear.frame(height: dayWidth).accessibilityHidden(true)
+                        } else {
+                            dayButton(Dates.addDays(index - leading, to: month))
+                        }
+                    }
+                }
             }
         }
     }

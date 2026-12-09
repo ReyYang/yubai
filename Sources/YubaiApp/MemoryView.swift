@@ -27,7 +27,7 @@ struct MemoryView: View {
                 }
             }
         }.navigationTitle("余白记得的").yubaiNavigation()
-            .sheet(item: $editing) { note in
+            .dsDrawerSheet(item: $editing, style: .tall) { note in
                 NavigationStack { MemoryEditor(note: note) }.environment(store).appErrors().yubaiSheetBackground()
             }
             .toolbar { ToolbarItem(placement: .primaryAction) { Text("\(notes.count) 条").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary) } }
@@ -53,6 +53,7 @@ struct MemoryView: View {
 private struct MemoryEditor: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     @Environment(\.yubaiSheetSurface) private var inSheet
     @State private var note: MemoryNote
     @State private var text: String
@@ -74,14 +75,15 @@ private struct MemoryEditor: View {
                 Button("删掉") {
                     if store.update("删除记忆", { ledger in
                         try check(ledger); Memory.reject(lineMemoryID: note.id, in: &ledger)
-                    }) { dismiss() }
+                    }) { closeSheet() }
                 }.buttonStyle(DestructiveButtonStyle()).accessibilityIdentifier("deleteMemory")
             }.listRowBackground(YubaiColor.card)
         }.editorForm().navigationTitle("编辑记忆").yubaiNavigation()
     }
     private func save() {
-        if store.update("修改记忆", { ledger in try check(ledger); try Memory.edit(noteID: note.id, text: text, in: &ledger) }) { dismiss() }
+        if store.update("修改记忆", { ledger in try check(ledger); try Memory.edit(noteID: note.id, text: text, in: &ledger) }) { closeSheet() }
     }
+    private func closeSheet() { if let drawerDismiss { drawerDismiss() } else { dismiss() } }
     private func check(_ ledger: Ledger) throws {
         guard var current = ledger.memories.first(where: { $0.id == note.id }) else { throw YubaiError.invalid("这条记忆已删掉。") }
         current.lastUsedAt = note.lastUsedAt

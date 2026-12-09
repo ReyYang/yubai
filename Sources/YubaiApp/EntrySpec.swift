@@ -3,8 +3,6 @@ import YubaiCore
 import YubaiDesignSystem
 
 extension EntrySpec {
-    static let grabberWidth: CGFloat = 36 // SPEC §2
-    static let grabberHeight: CGFloat = 5 // SPEC §2
     static let headerSide: CGFloat = 52 // SPEC §2
     static let tabWidth: CGFloat = 56 // SPEC §2
     static let thumbWidth: CGFloat = 16 // SPEC §2
@@ -62,6 +60,7 @@ extension EntrySpec {
     #endif
     static let trayHeight: CGFloat = 270 // canvas Entry.dc.html: keypad tray including bottom inset
     static let keypadGridHeight: CGFloat = 224 // canvas Entry.dc.html: keypad grid and top padding
+    static let compactSheetHeight: CGFloat = 660 // YHU-11 #3: direct VStack above this height avoids ViewThatFits double-building form + keypad
     static let categoryPanelHeight: CGFloat = 560 // SPEC §8
     static let panelAddCaretHeight: CGFloat = 16 // SPEC §8
     static let panelAddFieldWidth: CGFloat = 48 // canvas Entry.dc.html: inline subcategory field
@@ -74,13 +73,6 @@ extension EntrySpec {
     static let iconGap: CGFloat = 6 // 产品问题 · 批次 B 编辑分类 图标格间距 6
     static let iconGlyph: CGFloat = 24 // 产品问题 · 批次 B 编辑分类 图标格内图标 24
     static let popoverSpace = "entryPopover" // coordinate space shared by the pills and their pop-out list
-    static let dragMinimum: CGFloat = 6 // design-v2 Spec-Gestures: 竖向位移 > 6 才接管
-    static let dismissVelocity: CGFloat = 600 // design-v2 Spec-Gestures: 下行速度 > 600 → 收起
-    static let openingTapBlock: TimeInterval = 0.6 // 产品审计 42：smooth 弹出看上去停稳约 0.45s，再留 0.15s 给弹出途中按下、之后才松手的点按
-    static let dismissDistance: CGFloat = 140 // design-v2 Spec-Gestures: 位移 > 140 → 收起
-    static let rubberLimit: CGFloat = 40 // design-v2 Spec-Gestures: 向上橡皮筋 40 × (1 − 1/(1 + d/120))
-    static let rubberScale: CGFloat = 120 // design-v2 Spec-Gestures: 向上橡皮筋
-    static let scrimFadeDistance: CGFloat = 520 // design-v2 Spec-Gestures: 遮罩透明度 = 1 − y / 520
     // design-v2 Spec-Redlines / Main.dc.html 记一笔
     static let tabColumn: CGFloat = 64 // Spec-Redlines 类型标签 三格各 64
     static let thumbInset: CGFloat = 4 // Spec-Redlines 下划线距底 4
@@ -126,11 +118,6 @@ extension EntrySpec {
     static let panelChipsMargin: CGFloat = 16 // Main.dc.html 小类卡片 margin 2 16 8
     static let panelChipsTop: CGFloat = 2 // Main.dc.html 小类卡片 margin 2 16 8
     static let panelBottom: CGFloat = 8 // Main.dc.html 小类卡片 margin 2 16 8
-    static let reduceMotionDuration = 0.15 // SPEC §11
-    static let springEpsilon = 0.25 // SPEC §11, stop sampling below a point fraction
-    static let dismissOvershoot: CGFloat = 28 // SPEC §11, carry the moving edge offscreen
-    static let saveCloseDuration = 0.4 // SPEC §11, next entry is available within 400 ms
-    static let fadeSpeed = DSMotion.smooth.settlingDuration(fromValue: 0.0, toValue: 1.0, initialVelocity: 0.0, epsilon: 0.001) / reduceMotionDuration // SPEC §11, opacity-only transition
     static let backspaceDelay: Duration = .milliseconds(380) // SPEC §11, delay before repeating deletion
     static let backspaceInterval: Duration = .milliseconds(75) // SPEC §11, repeat cadence
     static let keyHoldTravel: CGFloat = 12 // SPEC §11, cancel a hold when the finger moves off the key

@@ -426,7 +426,7 @@ struct ImportHistoryView: View {
                 }.buttonStyle(.borderless).padding(.vertical, YubaiSpace.space8)
             } }
         }.navigationTitle("导入账单").yubaiNavigation().accessibilityIdentifier("importHistoryPage")
-            .sheet(item: $undoBatch) { batch in
+            .dsDrawerSheet(item: $undoBatch, style: .fitted) { batch in
                 ConfirmationSheet(title: "撤销这批 \(batch.importedCount.formatted()) 笔？", consequence: "整理产生的关联和安排也会还原。") {
                     Button("撤销这一批") { store.undoImport(batch.id); undoBatch = nil }.buttonStyle(DestructiveButtonStyle())
                 }.environment(store)
@@ -450,7 +450,7 @@ struct RecentlyDeletedView: View {
                 Button("全部清掉") { confirmingClear = true }.buttonStyle(DestructiveButtonStyle()).accessibilityIdentifier("clearRecentlyDeleted")
             }
         }.navigationTitle("最近删除").yubaiNavigation().accessibilityIdentifier("recentlyDeletedList")
-            .sheet(isPresented: $confirmingClear) {
+            .dsDrawerSheet(isPresented: $confirmingClear, style: .fitted) {
                 ConfirmationSheet(title: "全部清掉", consequence: "全部清掉后无法放回。") {
                     Button("全部清掉") {
                         if store.update("清掉最近删除", recordUndo: false, entryMotion: false, { RecentlyDeleted.clear(in: &$0) }) { store.ledger.clearUndo(); confirmingClear = false }

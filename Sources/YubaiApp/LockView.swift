@@ -71,7 +71,7 @@ struct LockView: View {
                     .padding(.horizontal, DS.Space.s20)
             }
             .padding(.bottom, RedrawSpec.lockBottom)
-            .animation(DSMotion.animation(.popIn, reduceMotion: reduced), value: notice)
+            .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: notice)
         }
         // Measured from the screen edges, as the canvas draws it.
         .ignoresSafeArea()

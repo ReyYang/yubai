@@ -21,7 +21,7 @@ struct BudgetDetailView: View {
         ZStack {
             BudgetPage(period: period, budgets: store.ledger.homeBudgets, balanceDetail: balanceDetail(for: period), editing: editing, back: { dismiss() },
                    toggleEdit: {
-                       withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion)) { editOverride = !editing }
+                       withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) { editOverride = !editing }
                    },
                    edit: { target = $0 },
                    deleteBudget: deleteBudget,

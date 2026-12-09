@@ -196,7 +196,7 @@ struct OnboardView: View {
 
     private func move(to step: Int, _ draft: OnboardingDraft) {
         draft.gate.start()
-        withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduced)) { draft.step = step }
+        withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { draft.step = step }
     }
 
     private func press(_ key: String, _ draft: OnboardingDraft) {

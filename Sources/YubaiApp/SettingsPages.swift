@@ -10,48 +10,79 @@ import UserNotifications
 struct RecurringView: View {
     @Environment(AppStore.self) private var store
     @State private var month: Date?
+    @State private var selectedDay: Date?
     @Environment(\.dsReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("recurringBody")
         let ledger = store.ledger.current, now = store.ledger.financialNow
         let total = SettingsSummary.monthlyFixed(in: ledger, now: now)
         let subscriptions = SettingsSummary.fixedPlans(in: ledger, now: now)
+        let pending = store.ledger.pendingFixedOccurrences
+        let pendingPlanIDs = Set(pending.compactMap(\.planID))
         let shown = month ?? store.settingsFixture?.calendarMonth ?? Dates.calendar.dateInterval(of: .month, for: now)!.start
-        VStack(spacing: .zero) {
-            OverviewNavigationBar(title: "固定收支", add: { store.requestCaptureSheet(.newFixedFlow) }, addLabel: "加固定收支")
-            ScrollView {
-                VStack(alignment: .leading, spacing: .zero) {
-                    HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
-                        Text(OverviewDisplay.money(total.total)).dsText(SettingsSpec.total).foregroundStyle(DS.Color.ink)
-                            .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).accessibilityIdentifier("recurringTotal")
-                        Text("每月 · \(subscriptions.count.formatted()) 项").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
-                    }
-                    .padding(.horizontal, DS.Space.s20).padding(.top, SettingsSpec.headerTop)
-                    SubscriptionCalendar(month: shown, now: now, ledger: ledger) { offset in
-                        withAnimation(DSMotion.animation(.control, reduceMotion: reduceMotion)) { month = Dates.addMonths(offset, to: shown) }
-                    }
-                    .padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.cardTop)
-                    if !subscriptions.isEmpty {
-                        VStack(spacing: .zero) {
-                            ForEach(Array(subscriptions.enumerated()), id: \.element.plan.id) { index, item in
-                                subscriptionRow(item.plan, due: item.due, now: now, separator: index > 0)
-                                    .transition(appear)
-                            }
+        ZStack {
+            VStack(spacing: .zero) {
+                OverviewNavigationBar(title: "固定收支", add: { store.requestCaptureSheet(.newFixedFlow) }, addLabel: "加固定收支")
+                ScrollView {
+                    VStack(alignment: .leading, spacing: .zero) {
+                        HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
+                            Text(OverviewDisplay.money(total.total)).dsText(SettingsSpec.total).foregroundStyle(DS.Color.ink)
+                                .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).accessibilityIdentifier("recurringTotal")
+                            Text("每月 · \(subscriptions.count.formatted()) 项").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
                         }
-                        .padding(.horizontal, SettingsSpec.cardInset)
-                        .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+                        .padding(.horizontal, DS.Space.s20).padding(.top, SettingsSpec.headerTop)
+                        SubscriptionCalendar(month: shown, now: now, ledger: ledger, step: { offset in
+                            withAnimation(DSMotion.animation(.layout, reduceMotion: reduceMotion)) { month = Dates.addMonths(offset, to: shown) }
+                        }, selectDay: { date in
+                            selectedDay = date
+                        })
                         .padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.cardTop)
-                        // 加上 / a save that moves a plan: rows slide to their due order (smooth); with reduced motion
-                        // they only fade. Scoped to the list: the total and the calendar change without motion.
-                        .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: subscriptions.map(\.plan.id))
-                        .transition(appear)
+
+                        if !pending.isEmpty {
+                            pendingSection(pending, ledger: ledger, now: now)
+                                .padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.cardTop)
+                                .transition(appear)
+                        }
+
+                        if !subscriptions.isEmpty {
+                            VStack(spacing: .zero) {
+                                ForEach(Array(subscriptions.enumerated()), id: \.element.plan.id) { index, item in
+                                    subscriptionRow(item.plan, due: item.due, isPending: pendingPlanIDs.contains(item.plan.id), now: now, separator: index > 0)
+                                        .transition(appear)
+                                }
+                            }
+                            .padding(.horizontal, SettingsSpec.cardInset)
+                            .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+                            .padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.cardTop)
+                            // 加上 / a save that moves a plan: rows slide to their due order (smooth); with reduced motion
+                            // they only fade. Scoped to the list: the total and the calendar change without motion.
+                            .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: subscriptions.map(\.plan.id))
+                            .transition(appear)
+                        }
                     }
-                }
-                .padding(.bottom, DS.Space.s28)
-            }.scrollIndicators(.hidden).accessibilityIdentifier("recurringScroll")
+                    .padding(.bottom, DS.Space.s28)
+                }.scrollIndicators(.hidden).accessibilityIdentifier("recurringScroll")
+            }
+            .background(DS.Color.bg.ignoresSafeArea())
+            .accessibilityHidden(selectedDay != nil)
+
+            if let day = selectedDay {
+                RecurringDayDrawer(
+                    day: day,
+                    now: now,
+                    ledger: ledger,
+                    rows: SettingsSummary.dayOccurrences(on: day, in: ledger, now: now),
+                    openPlan: { planID in
+                        selectedDay = nil
+                        store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: planID)
+                    },
+                    close: { selectedDay = nil }
+                )
+                .id(day)
+            }
         }
-        .background(DS.Color.bg.ignoresSafeArea())
         .dsEdgeSwipeBack()
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
@@ -63,7 +94,119 @@ struct RecurringView: View {
         .opacity.animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity))
     }
 
-    private func subscriptionRow(_ plan: Plan, due: Date, now: Date, separator: Bool) -> some View {
+    private func pendingSection(_ rows: [FixedFlowOccurrence], ledger: Ledger, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.s8) {
+            HStack(spacing: DS.Space.s8) {
+                Text("待确认").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.warnInk)
+                Text("\(rows.count.formatted()) 项").dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
+            }
+            .padding(.horizontal, DS.Space.s4)
+            .accessibilityAddTraits(.isHeader)
+
+            VStack(spacing: .zero) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    pendingRow(row, ledger: ledger, now: now, separator: index > 0)
+                }
+            }
+            .padding(.horizontal, SettingsSpec.cardInset)
+            .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: DS.Radius.m, style: .continuous)
+                    .strokeBorder(DS.Color.warn, lineWidth: DS.Stroke.hairline)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("recurringPendingSection")
+    }
+
+    private func pendingRow(_ row: FixedFlowOccurrence, ledger: Ledger, now: Date, separator: Bool) -> some View {
+        let plan = row.planID.flatMap { id in ledger.plans.first { $0.id == id } }
+        let days = row.overdueDays(now: now)
+        let dateText = SettingsDisplay.monthDay(row.date)
+        let status = days > 0 ? "\(dateText) · 过了 \(days) 天" : "\(dateText) · 今天"
+        let amountText = (row.inflow ? "+" : "") + OverviewDisplay.money(row.amount)
+        return VStack(spacing: DS.Space.s8) {
+            Button {
+                if let planID = row.planID { store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: planID) }
+            } label: {
+                HStack(spacing: DS.Space.s12) {
+                    DSBrandTile(name: row.title, slug: plan?.iconSlug, size: SettingsSpec.rowTile, shape: row.inflow ? .circle : .square)
+                    VStack(alignment: .leading, spacing: .zero) {
+                        Text(row.title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1)
+                        Text(status).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.warnInk).lineLimit(1)
+                    }
+                    Spacer(minLength: DS.Space.s8)
+                    Text(amountText).dsText(DS.Font.nSpine)
+                        .foregroundStyle(row.inflow ? DS.Color.accentInk : DS.Color.ink)
+                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                }
+                .contentShape(Rectangle())
+            }
+            .dsPressStyle()
+
+            let buttons = Group {
+                Button { skipPending(row) } label: {
+                    Text("跳过").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink2)
+                        .padding(.horizontal, SettingsSpec.pillInset)
+                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, minHeight: SettingsSpec.pillHeight)
+                        .background(DS.Color.surface, in: DS.Shape.pill)
+                        .frame(minHeight: DS.Size.tapMin)
+                        .contentShape(Rectangle())
+                }
+                .dsPressStyle()
+                .accessibilityIdentifier("skipPending_" + row.title)
+
+                Button { settlePending(row) } label: {
+                    Text(row.inflow ? "已收到" : "记下").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.onAccent)
+                        .padding(.horizontal, SettingsSpec.pillInset)
+                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, minHeight: SettingsSpec.pillHeight)
+                        .background(DS.Color.accent, in: DS.Shape.pill)
+                        .frame(minHeight: DS.Size.tapMin)
+                        .contentShape(Rectangle())
+                }
+                .dsPressStyle()
+                .accessibilityIdentifier("confirmPending_" + row.title)
+            }
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: DS.Space.s8) { buttons }
+            } else {
+                HStack(spacing: DS.Space.s8) {
+                    Spacer(minLength: .zero)
+                    buttons
+                }
+            }
+        }
+        .padding(.vertical, DS.Space.s12)
+        .overlay(alignment: .top) {
+            if separator {
+                DS.Color.separator.frame(height: DS.Stroke.hairline)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pendingFixed_" + row.title)
+    }
+
+    private func settlePending(_ row: FixedFlowOccurrence) {
+        guard let planID = row.planID else { return }
+        let now = store.ledger.financialNow
+        let toast = (row.inflow ? "已收到「" : "已记下「") + row.title + "」"
+        _ = store.update(row.inflow ? "收到固定收入" : "记下固定支出", entryMotion: false, toast: toast) { ledger in
+            let change = try FixedFlows.settle(planID: planID, occurrence: row.date, in: ledger, now: now)
+            try change.apply(to: &ledger)
+        }
+    }
+
+    private func skipPending(_ row: FixedFlowOccurrence) {
+        guard let planID = row.planID else { return }
+        let now = store.ledger.financialNow
+        _ = store.update("跳过固定收支", entryMotion: false, toast: "已跳过「\(row.title)」") { ledger in
+            let change = try FixedFlows.skip(planID: planID, occurrence: row.date, in: ledger, now: now)
+            try change.apply(to: &ledger)
+        }
+    }
+
+    private func subscriptionRow(_ plan: Plan, due: Date, isPending: Bool, now: Date, separator: Bool) -> some View {
         let days = Dates.calendar.dateComponents([.day], from: Dates.day(now), to: due).day ?? 0
         let schedule = switch plan.frequency {
         case .yearly: "每年 " + SettingsDisplay.monthDay(due)
@@ -71,17 +214,23 @@ struct RecurringView: View {
         // Weekly, fortnightly, quarterly, half-yearly: the same wording the plan editor uses.
         default: FixedFlowArrangement.schedule(plan.frequency, date: plan.dueDate, now: now, monthlyDay: plan.monthlyDay)
         }
-        let detail = [(plan.inflow ? "+" : "") + OverviewDisplay.money(plan.amount),
-                      schedule, plan.accountID.map { store.ledger.accountName($0) }].compactMap { $0 }.joined(separator: " · ")
+        let detail = [
+            (plan.inflow ? "+" : "") + OverviewDisplay.money(plan.amount),
+            schedule,
+            plan.accountID.map { store.ledger.accountName($0) },
+            plan.autoPay ? nil : "未自动记",
+        ].compactMap { $0 }.joined(separator: " · ")
+        let trailingText = isPending ? "待确认" : (days <= 0 ? "今天" : "\(days) 天后")
+        let trailingColor: Color = isPending ? DS.Color.warnInk : DS.Color.ink
         return Button { store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: plan.id) } label: {
             HStack(spacing: DS.Space.s12) {
-                DSBrandTile(name: plan.title, slug: plan.iconSlug, size: SettingsSpec.rowTile)
+                DSBrandTile(name: plan.title, slug: plan.iconSlug, size: SettingsSpec.rowTile, shape: plan.inflow ? .circle : .square)
                 VStack(alignment: .leading, spacing: .zero) {
                     Text(plan.title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(1)
                     Text(detail).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3).lineLimit(1)
                 }
                 Spacer(minLength: DS.Space.s8)
-                Text(days <= 0 ? "今天" : "\(days) 天后").dsText(DS.Font.nSpine).foregroundStyle(DS.Color.ink).lineLimit(1)
+                Text(trailingText).dsText(isPending ? DS.Font.tSubStrong : DS.Font.nSpine).foregroundStyle(trailingColor).lineLimit(1)
             }
             .frame(minHeight: SettingsSpec.subRow)
             .overlay(alignment: .topTrailing) {
@@ -95,19 +244,140 @@ struct RecurringView: View {
     }
 }
 
-/// Month grid with brand marks on due days. Rebuilt only when the month or ledger changes.
+/// 2C clean grabber-only day drawer: centered date title (no ×), tappable rows opening FixedFlowEditor (no row green buttons).
+private struct RecurringDayDrawer: View {
+    let day: Date
+    let now: Date
+    let ledger: Ledger
+    let rows: [FixedFlowOccurrence]
+    let openPlan: (UUID) -> Void
+    let close: () -> Void
+    @Environment(\.dsReduceMotion) private var reduced
+    @State private var motion = EntrySheetMotion(settled: false)
+
+    private var title: String {
+        let base = SettingsDisplay.monthDay(day)
+        return Dates.calendar.isDate(day, inSameDayAs: now) ? "\(base) · 今天" : base
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismissDrawer).ignoresSafeArea()
+                VStack(spacing: .zero) {
+                    VStack(spacing: .zero) {
+                        EntryGrabber()
+                        Text(title).dsText(DS.Font.tTitle).monospacedDigit().foregroundStyle(DS.Color.ink)
+                            .frame(maxWidth: .infinity, minHeight: OverviewSpec.sheetHeader)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
+                        .onChanged { motion.drag($0) }
+                        .onEnded { motion.release($0, reduced: reduced, onClose: close) })
+
+                    if rows.isEmpty {
+                        Text("0 项").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, DS.Space.s20)
+                            .padding(.top, DS.Space.s8)
+                            .padding(.bottom, max(DS.Space.s28, geo.safeAreaInsets.bottom + DS.Space.s20))
+                    } else {
+                        ViewThatFits(in: .vertical) {
+                            dayList(bottom: max(DS.Space.s20, geo.safeAreaInsets.bottom + DS.Space.s12))
+                            ScrollView { dayList(bottom: max(DS.Space.s20, geo.safeAreaInsets.bottom + DS.Space.s12)) }
+                                .scrollIndicators(.hidden)
+                        }
+                    }
+                }
+                .frame(maxHeight: geo.size.height, alignment: .bottom)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(DS.Color.bg)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
+                .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close, fill: DS.Color.bg))
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape, dismissDrawer)
+                .accessibilityIdentifier("recurringDayDrawer")
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+    }
+
+    private func dayList(bottom: CGFloat) -> some View {
+        VStack(spacing: .zero) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                dayRow(row, separator: index > 0)
+            }
+        }
+        .padding(.horizontal, SettingsSpec.cardInset)
+        .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+        .padding(.horizontal, DS.Space.s16)
+        .padding(.top, DS.Space.s8)
+        .padding(.bottom, bottom)
+    }
+
+    private func dayRow(_ row: FixedFlowOccurrence, separator: Bool) -> some View {
+        let plan = row.planID.flatMap { id in ledger.plans.first { $0.id == id } }
+        let status: String = switch row.state {
+        case .due: "待确认"
+        case .paid: row.inflow ? "已收到" : "已付"
+        case .upcoming: row.autoPay ? "自动" : "未自动记"
+        }
+        let statusColor: Color = row.state == .due ? DS.Color.warnInk : DS.Color.ink3
+        let account = plan?.accountID.map { ledger.accountName($0) }
+        let caption = [status, account].compactMap { $0 }.joined(separator: " · ")
+        let amountText = (row.inflow ? "+" : "") + OverviewDisplay.money(row.amount)
+        return Button {
+            guard let planID = row.planID else { return }
+            motion.close(reduced: reduced) { openPlan(planID) }
+        } label: {
+            HStack(spacing: DS.Space.s12) {
+                DSBrandTile(name: row.title, slug: plan?.iconSlug, size: SettingsSpec.rowTile, shape: row.inflow ? .circle : .square)
+                VStack(alignment: .leading, spacing: .zero) {
+                    Text(row.title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1)
+                    Text(caption).dsText(DS.Font.tCaption).foregroundStyle(statusColor).lineLimit(1)
+                }
+                Spacer(minLength: DS.Space.s8)
+                Text(amountText).dsText(DS.Font.nSpine)
+                    .foregroundStyle(row.inflow ? DS.Color.accentInk : DS.Color.ink)
+                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                DSIconView(icon: .chevron, size: SettingsSpec.chevron, color: DS.Color.chevron)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: SettingsSpec.subRow)
+            .overlay(alignment: .topTrailing) {
+                if separator {
+                    DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, SettingsSpec.rowTile + DS.Space.s12)
+                }
+            }
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .dsPressStyle()
+        .disabled(row.planID == nil)
+        .accessibilityIdentifier("recurringDayRow_" + row.title)
+    }
+
+    private func dismissDrawer() { motion.close(reduced: reduced, onClose: close) }
+}
+
+/// Month grid with brand marks and amber pending dots on due days. Synchronous Grid prevents height bounce (#8).
 struct SubscriptionCalendar: View {
     let month: Date
     let now: Date
     let ledger: Ledger
     let step: (Int) -> Void
+    var selectDay: (Date) -> Void = { _ in }
     @Environment(\.dsReduceMotion) private var reduceMotion
 
     private struct Mark: Identifiable {
-        let id: UUID
+        let id: String
+        let planID: UUID?
         let name: String
         let slug: String?
         let income: Bool
+        let due: Bool
     }
 
     var body: some View {
@@ -118,6 +388,12 @@ struct SubscriptionCalendar: View {
         let leading = (calendar.component(.weekday, from: interval.start) + 5) % DSLayout.weekdays
         let marks = marksByDay(in: interval)
         let cycle = Finance.cycle(in: ledger, now: now)
+        let cells: [Int?] = Array(repeating: nil, count: leading) + (1...count).map(Optional.some)
+        let trailing = (DSLayout.weekdays - (cells.count % DSLayout.weekdays)) % DSLayout.weekdays
+        let padded = cells + Array(repeating: nil, count: trailing)
+        let weeks = stride(from: 0, to: padded.count, by: DSLayout.weekdays).map { start in
+            Array(padded[start..<(start + DSLayout.weekdays)])
+        }
         VStack(spacing: .zero) {
             HStack(spacing: .zero) {
                 arrow(.back, label: "上个月") { step(-1) }
@@ -129,16 +405,23 @@ struct SubscriptionCalendar: View {
             HStack(spacing: .zero) {
                 ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { Text($0).frame(maxWidth: .infinity) }
             }.dsText(OverviewSpec.tiny).foregroundStyle(DS.Color.ink3).frame(height: SettingsSpec.weekdayRow)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: .zero), count: DSLayout.weekdays), spacing: SettingsSpec.calendarRowGap) {
-                // Blank IDs are negative so they never collide with day numbers in the lazy grid.
-                ForEach(-leading..<0, id: \.self) { _ in Color.clear.frame(height: SettingsSpec.calendarCell) }
-                ForEach(1...count, id: \.self) { day in
-                    let date = Dates.addDays(day - 1, to: interval.start)
-                    cell(day, marks: marks[day] ?? [], inCycle: date >= Dates.day(cycle.start) && date <= Dates.day(cycle.end))
+            Grid(horizontalSpacing: .zero, verticalSpacing: SettingsSpec.calendarRowGap) {
+                ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
+                    GridRow {
+                        ForEach(Array(week.enumerated()), id: \.offset) { _, day in
+                            if let day {
+                                let date = Dates.addDays(day - 1, to: interval.start)
+                                cell(day, date: date, marks: marks[day] ?? [],
+                                     inCycle: date >= Dates.day(cycle.start) && date <= Dates.day(cycle.end),
+                                     isToday: calendar.isDate(date, inSameDayAs: now))
+                            } else {
+                                Color.clear.frame(maxWidth: .infinity, minHeight: SettingsSpec.calendarCell)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }
                 }
             }
-            // A plan added or stopped: its marks fade in or out. Stepping months keeps the same plans, so only the
-            // whole grid's crossfade runs then.
             .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity), value: Set(marks.values.joined().map(\.id)))
             .id(month)
             .transition(.opacity)
@@ -149,39 +432,59 @@ struct SubscriptionCalendar: View {
     }
 
     private func marksByDay(in interval: DateInterval) -> [Int: [Mark]] {
+        let plansByID = Dictionary(uniqueKeysWithValues: ledger.plans.map { ($0.id, $0) })
+        let occurrences = SettingsSummary.monthOccurrences(in: interval.start, ledger: ledger, now: now)
         var result: [Int: [Mark]] = [:]
-        let plans = ledger.plans.filter { $0.active && $0.stoppedAt == nil && $0.frequency != .once && ($0.inflow ? $0.nature == .income : true) }
-        for plan in plans.sorted(by: { $0.inflow == $1.inflow ? $0.title < $1.title : !$0.inflow }) {
-            for date in SettingsSummary.occurrences(of: plan, in: interval) {
-                result[Dates.calendar.component(.day, from: date), default: []].append(Mark(id: plan.id, name: plan.title, slug: plan.iconSlug, income: plan.inflow))
-            }
+        for row in occurrences.sorted(by: { lhs, rhs in
+            if (lhs.state == .due) != (rhs.state == .due) { return lhs.state == .due }
+            if lhs.inflow != rhs.inflow { return !lhs.inflow }
+            return lhs.title < rhs.title
+        }) {
+            let day = Dates.calendar.component(.day, from: row.date)
+            let plan = row.planID.flatMap { plansByID[$0] }
+            result[day, default: []].append(Mark(id: row.id, planID: row.planID, name: row.title,
+                                                 slug: plan?.iconSlug, income: row.inflow, due: row.state == .due))
         }
         return result
     }
 
-    private func cell(_ day: Int, marks: [Mark], inCycle: Bool) -> some View {
-        let fill = marks.isEmpty ? Color.clear : DS.Color.surface
-        return VStack(spacing: SettingsSpec.markGap) {
-            Text("\(day)").dsText(marks.isEmpty ? DS.Font.tSub : DS.Font.tSubStrong).monospacedDigit()
-                .foregroundStyle(inCycle ? DS.Color.ink : DS.Color.ink3)
-            if !marks.isEmpty {
-                HStack(spacing: -SettingsSpec.markOverlap) {
-                    ForEach(Array(marks.prefix(2).enumerated()), id: \.offset) { index, mark in
-                        DSBrandTile(name: mark.name, slug: mark.slug, size: DS.Size.brandTile, shape: mark.income ? .circle : .square,
-                                    ring: index > 0 ? fill : nil)
-                    }
-                    if marks.count > 2 {
-                        Text("+\(marks.count - 2)").dsText(SettingsSpec.more).foregroundStyle(DS.Color.ink3).padding(.leading, SettingsSpec.markOverlap)
+    private func cell(_ day: Int, date: Date, marks: [Mark], inCycle: Bool, isToday: Bool) -> some View {
+        let hasDue = marks.contains(\.due)
+        let fill: Color = hasDue ? DS.Color.warnSoft : (marks.isEmpty ? Color.clear : DS.Color.surface)
+        let tileSize = marks.count == 1 ? SettingsSpec.calendarMarkSingle : DS.Size.brandTile
+        return Button { selectDay(date) } label: {
+            VStack(spacing: SettingsSpec.markGap) {
+                HStack(spacing: DS.Space.s2) {
+                    Text("\(day)").dsText(marks.isEmpty && !isToday ? DS.Font.tSub : DS.Font.tSubStrong).monospacedDigit()
+                        .foregroundStyle(isToday ? DS.Color.accentInk : (inCycle ? DS.Color.ink : DS.Color.ink3))
+                    if hasDue {
+                        Circle().fill(DS.Color.warn)
+                            .frame(width: SettingsSpec.calendarPendingDot, height: SettingsSpec.calendarPendingDot)
+                            .accessibilityHidden(true)
                     }
                 }
-                .transition(.opacity)
+                if !marks.isEmpty {
+                    HStack(spacing: marks.count > 1 ? -SettingsSpec.markOverlap : .zero) {
+                        ForEach(Array(marks.prefix(2).enumerated()), id: \.offset) { index, mark in
+                            DSBrandTile(name: mark.name, slug: mark.slug, size: tileSize, shape: mark.income ? .circle : .square,
+                                        ring: index > 0 ? fill : nil)
+                        }
+                        if marks.count > 2 {
+                            Text("+\(marks.count - 2)").dsText(SettingsSpec.more).foregroundStyle(DS.Color.ink3).padding(.leading, SettingsSpec.markOverlap)
+                        }
+                    }
+                    .transition(.opacity)
+                }
             }
+            .padding(.top, SettingsSpec.markTop)
+            .frame(maxWidth: .infinity, minHeight: SettingsSpec.calendarCell, alignment: .top)
+            .background(fill, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .padding(.top, SettingsSpec.markTop)
-        .frame(maxWidth: .infinity, minHeight: SettingsSpec.calendarCell, alignment: .top)
-        .background(fill, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+        .dsPressStyle()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(day) 日" + (marks.isEmpty ? "" : "，" + marks.map(\.name).joined(separator: "、")))
+        .accessibilityLabel("\(day) 日" + (hasDue ? "，待确认" : "") + (marks.isEmpty ? "" : "，" + marks.map(\.name).joined(separator: "、")))
+        .accessibilityIdentifier("calendarDay_\(day)")
     }
 
     private func arrow(_ icon: DS.Icon, label: String, action: @escaping () -> Void) -> some View {
@@ -291,18 +594,29 @@ struct CategorySettingsView: View {
                             .accessibilityAction(named: "改名") { store.navigation.settingsSheet = .renameSubcategory(category: category.name, sub: sub, income: income) }
                             .accessibilityIdentifier("subcategory_" + sub)
                     }
-                    Button { store.navigation.settingsSheet = .addSubcategory(category: category.name, income: income) } label: {
-                        HStack(spacing: HomeSpec.gap6) {
-                            DSIconView(icon: .add, size: SettingsSpec.addIcon, color: DS.Color.accentInk)
-                            Text("添加小类").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.accentInk)
+                    HStack(spacing: DS.Space.s12) {
+                        Button { store.navigation.settingsSheet = .addSubcategory(category: category.name, income: income) } label: {
+                            HStack(spacing: HomeSpec.gap6) {
+                                DSIconView(icon: .add, size: SettingsSpec.addIcon, color: DS.Color.accentInk)
+                                Text("添加小类").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.accentInk)
+                            }
+                            .frame(minHeight: DS.Size.rowSub, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }.dsPressStyle().accessibilityIdentifier("addSubcategory")
+                        Spacer(minLength: DS.Space.s8)
+                        if !category.isCatchAll {
+                            Button { store.navigation.settingsSheet = .editCategory(name: category.name, income: income) } label: {
+                                Text("编辑").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.ink2)
+                                    .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.rowSub, alignment: .trailing)
+                                    .contentShape(Rectangle())
+                            }.dsPressStyle().accessibilityLabel("编辑分类").accessibilityIdentifier("editCategory_" + category.name)
                         }
-                        .frame(maxWidth: .infinity, minHeight: DS.Size.rowSub, alignment: .leading)
-                        .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
-                        .contentShape(Rectangle())
-                    }.dsPressStyle().accessibilityIdentifier("addSubcategory")
+                    }
+                    .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
                 }
                 .padding(.leading, DS.Space.s12 + DS.Size.iconTile + DS.Space.s12).padding(.trailing, SettingsSpec.cardInset)
                 .padding(.bottom, DS.Space.s8)
+                .clipped()
                 .transition(.opacity)
             }
         }

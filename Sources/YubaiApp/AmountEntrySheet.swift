@@ -6,43 +6,40 @@ import YubaiDesignSystem
 /// the keypad in the same VStack avoids the safe-area-inset/detent feedback
 /// loop that reduced a sheet to just its keypad on the simulator.
 struct KeypadSheet<Content: View, Footer: View>: View {
-    @Environment(\.dynamicTypeSize) private var textSize
-    @State private var contentHeight: CGFloat = YubaiSize.sheet440
-    @State private var footerHeight: CGFloat = YubaiSize.keypadHeight
     @State private var inputSession = RowInputSession()
-    @State private var editingHeight: CGFloat?
     @ViewBuilder let content: () -> Content
     @ViewBuilder let footer: () -> Footer
+    private var bodyContent: some View {
+        content().fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, YubaiSpace.insetPage)
+            .padding(.bottom, YubaiSpace.gapGroup)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                content().fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, YubaiSpace.insetPage)
-                    .padding(.bottom, YubaiSpace.gapGroup)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { if TextInputMetrics.changed(from: contentHeight, to: $0) { contentHeight = $0 } }
-            }.scrollBounceBehavior(.basedOnSize).modifier(ScrollContentViewport())
+        VStack(spacing: YubaiSpace.none) {
+            ViewThatFits(in: .vertical) {
+                bodyContent
+                ScrollView {
+                    bodyContent
+                }.scrollBounceBehavior(.basedOnSize).modifier(ScrollContentViewport())
+            }
             // Keep both subtrees mounted. A focus change must not recreate an
             // editor or change the sheet's selected height beneath UIKit.
             // Hide the collapsed footer without clipping the tray's safe-area fill.
             footer().fixedSize(horizontal: false, vertical: true)
-                .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { if TextInputMetrics.changed(from: footerHeight, to: $0) { footerHeight = $0 } }
-                .frame(height: inputSession.isEditing ? 0 : nil)
+                .frame(height: inputSession.isEditing ? YubaiSpace.none : nil)
                 .opacity(inputSession.isEditing ? 0 : 1)
                 .allowsHitTesting(!inputSession.isEditing).accessibilityHidden(inputSession.isEditing)
                 .accessibilityElement(children: .contain).accessibilityIdentifier("fixedBottomBar")
         }.environment(\.yubaiRowInputSession, inputSession)
-            .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(editingHeight ?? contentHeight + footerHeight), .large])
             .accessibilityElement(children: .contain)
-            .onChange(of: inputSession.isEditing) { _, editing in
-                editingHeight = editing ? contentHeight + footerHeight : nil
-            }
             .surfacePresentations()
     }
 }
 
 struct AmountEntrySheet<Accessory: View>: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     @Environment(\.dynamicTypeSize) private var textSize
     let title: String
     var subtitle: String? = nil
@@ -94,7 +91,11 @@ struct AmountEntrySheet<Accessory: View>: View {
             #endif
     }
     private var header: some View {
-        AmountSheetHeader(title: title, subtitle: subtitle, cancel: { if let cancel { cancel() } else { dismiss() } })
+        AmountSheetHeader(title: title, subtitle: subtitle, cancel: {
+            if let cancel { cancel() }
+            else if let drawerDismiss { drawerDismiss() }
+            else { dismiss() }
+        })
     }
     private var presetRow: some View {
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: YubaiSpace.space8)) : AnyLayout(HStackLayout(spacing: YubaiSpace.space8))

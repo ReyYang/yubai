@@ -9,8 +9,6 @@ extension View {
     func yubaiSheetBackground() -> some View {
         environment(\.yubaiSheetSurface, true).environment(\.yubaiRootSurface, false)
             .environment(\.yubaiFormSurface, false)
-            .presentationBackground { PaperCanvas() }
-            .presentationDragIndicator(.visible)
             .modifier(LegacySheetDismissal())
             .modifier(SheetPresentationMetrics())
             .surfacePresentations()
@@ -83,7 +81,7 @@ private struct SurfacePresentationHost: ViewModifier {
         @Bindable var presentations = presentations
         content.environment(\.surfacePresentations, SurfacePresentations(host: presentations))
             .deferredGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame = $0 }
-            .sheet(item: $presentations.sheet) { $0.content }
+            .dsDrawerSheet(item: $presentations.sheet, style: .tall) { $0.content }
             .popover(item: $presentations.popover, attachmentAnchor: .rect(.rect(
                 (presentations.popover?.source ?? .zero).offsetBy(dx: -frame.minX, dy: -frame.minY)))) { $0.content }
             .onChange(of: store.ledger.current.id) { _, _ in presentations.sheet = nil; presentations.popover = nil }

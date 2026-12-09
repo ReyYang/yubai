@@ -22,22 +22,48 @@ extension DS.Icon {
         return CategoryIconRule.icon(for: category, isGlyph: { DS.Icon(rawValue: $0) != nil },
                                      named: categoryNames[category.name]?.rawValue, symbol: symbol?.rawValue)
     }
-    /// 编辑分类 · 图标: the 24 picks, in the canvas order (Main.dc.html iconChoices, then 产品问题 · 批次 B).
-    public static let categoryChoices: [DS.Icon] = [
-        .catLearning, .catFood, .catCoffee, .catTransport, .catShopping, .catHousing, .catHealth, .catBeauty, .catFun,
-        .catTravel, .catFamily, .catInsurance, .catFees, .catDigital, .catDaily, .catGrocery, .catOther, .incInvestment,
-        .catPet, .catKids, .catSport, .catCar, .catClothes, .catTag,
+    /// 新建/编辑分类 · 图标（YHU-11 #9 / 6A）：支出 48 个（8×6）+ 收入 18 个（3×6）。
+    public static let expenseChoices: [DS.Icon] = [
+        .catFood, .catRestaurant, .catTakeaway, .catCoffee, .catDessert, .catDrink,
+        .catSnack, .catGrocery, .catTransport, .catTaxi, .catCar, .catFuel,
+        .catBike, .catTrain, .catFlight, .catHotel, .catTravel, .catHousing,
+        .catUtility, .catWifi, .catFurniture, .catRepair, .catShopping, .catClothes,
+        .catDaily, .catExpress, .catBeauty, .catDigital, .catLaptop, .catCamera,
+        .catFun, .catMovie, .catMusic, .catGame, .catMembership, .catSport,
+        .catHealth, .catMedical, .catLearning, .catEdu, .catKids, .catPet,
+        .catPlant, .catFamily, .catInsurance, .catFees, .catTag, .catOther,
     ]
-    /// What VoiceOver says for each pick in 编辑分类 · 图标.
+    public static let incomeChoices: [DS.Icon] = [
+        .incSalary, .incBonus, .incSideJob, .incTrophy, .incGift, .incInvestment,
+        .incDividend, .incInterest, .incRent, .incResale, .incSubsidy, .reimburse,
+        .refund, .bolt, .acctCash, .acctDebit, .heart, .catOther,
+    ]
+    public static func categoryChoices(income: Bool) -> [DS.Icon] {
+        income ? incomeChoices : expenseChoices
+    }
+    /// Default expense icon choices (48 icons).
+    public static let categoryChoices: [DS.Icon] = expenseChoices
+    /// What VoiceOver says for each pick in 新建/编辑分类 · 图标.
     public var choiceName: String {
         switch self {
         case .catLearning: "书本"; case .catFood: "碗"; case .catCoffee: "咖啡杯"; case .catTransport: "地铁"
         case .catShopping: "购物袋"; case .catHousing: "房子"; case .catHealth: "药箱"; case .catBeauty: "剪刀"
-        case .catFun: "游戏"; case .catTravel: "行李箱"; case .catFamily: "礼物"; case .catInsurance: "盾牌"
+        case .catFun: "娱乐"; case .catTravel: "行李箱"; case .catFamily: "礼物"; case .catInsurance: "盾牌"
         case .catFees: "票据"; case .catDigital: "手机"; case .catDaily: "商店"; case .catGrocery: "菜篮"
-        case .catOther: "三个点"; case .incInvestment: "走势"
+        case .catOther: "三个点"; case .catMembership: "会员皇冠"
         case .catPet: "脚印"; case .catKids: "大人和孩子"; case .catSport: "跑步"; case .catCar: "汽车"
         case .catClothes: "上衣"; case .catTag: "标签"
+        case .catRestaurant: "餐具"; case .catTakeaway: "外卖"; case .catDessert: "甜点"; case .catDrink: "酒水"
+        case .catSnack: "零食"; case .catTaxi: "打车"; case .catFlight: "机票"; case .catTrain: "火车"
+        case .catFuel: "加油"; case .catBike: "骑行"; case .catUtility: "水电"; case .catWifi: "宽带"
+        case .catRepair: "维修"; case .catFurniture: "家居"; case .catMovie: "电影"; case .catMusic: "音乐"
+        case .catGame: "游戏手柄"; case .catCamera: "摄影"; case .catLaptop: "电脑"; case .catEdu: "课程"
+        case .catPlant: "绿植"; case .catHotel: "酒店"; case .catExpress: "快递"; case .catMedical: "看病"
+        case .incSalary: "公文包"; case .incBonus: "奖金红包"; case .incSideJob: "兼职工具"; case .incTrophy: "奖杯"
+        case .incGift: "礼盒"; case .incInvestment: "走势"; case .incDividend: "钱币"; case .incInterest: "利息"
+        case .incRent: "租金"; case .incResale: "转卖"; case .incSubsidy: "补贴"; case .reimburse: "报销单"
+        case .refund: "退款"; case .bolt: "创作"; case .acctCash: "现金"; case .acctDebit: "银行卡"
+        case .heart: "心意"
         default: "图标"
         }
     }

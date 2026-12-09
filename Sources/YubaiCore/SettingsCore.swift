@@ -118,6 +118,63 @@ public enum SettingsSummary {
         return days
     }
 
+    private static func repeatingFixedPlanIDs(in ledger: Ledger) -> Set<UUID> {
+        Set(ledger.plans.filter { $0.active && $0.stoppedAt == nil && $0.frequency != .once && (!$0.inflow || $0.nature == .income) }.map(\.id))
+    }
+
+    /// Repeating fixed-flow occurrences (expenses + incomes) in `month`, evaluated as of `now` (YHU-11 #5/#6).
+    public static func monthOccurrences(in month: Date, ledger: Ledger, now: Date) -> [FixedFlowOccurrence] {
+        let allowed = repeatingFixedPlanIDs(in: ledger)
+        return FixedFlows.month(containing: month, in: ledger, asOf: now).occurrences.filter { row in
+            row.planID.map { allowed.contains($0) } == true
+        }
+    }
+
+    /// All repeating fixed-flow occurrences landing on `day` (for the 2C calendar day drawer).
+    public static func dayOccurrences(on day: Date, in ledger: Ledger, now: Date) -> [FixedFlowOccurrence] {
+        let target = Dates.day(day)
+        return monthOccurrences(in: target, ledger: ledger, now: now)
+            .filter { Dates.day($0.date) == target }
+            .sorted { lhs, rhs in
+                let lhsDue = lhs.state == .due, rhsDue = rhs.state == .due
+                if lhsDue != rhsDue { return lhsDue }
+                if lhs.inflow != rhs.inflow { return !lhs.inflow }
+                return lhs.title < rhs.title
+            }
+    }
+
+    /// All due (unpaid, unskipped) repeating fixed-flow occurrences in the current month and active cycle,
+    /// covering both expenses and incomes regardless of `autoPay` (YHU-11 #6a / #6b / 4B).
+    public static func pendingFixedOccurrences(in ledger: Ledger, now: Date) -> [FixedFlowOccurrence] {
+        let allowed = repeatingFixedPlanIDs(in: ledger)
+        let cycle = Finance.cycle(in: ledger, now: now)
+        let today = Dates.day(now)
+        var months: [Date] = []
+        let calendar = Dates.calendar
+        if let startMonth = calendar.dateInterval(of: .month, for: cycle.start)?.start {
+            months.append(startMonth)
+        }
+        if let nowMonth = calendar.dateInterval(of: .month, for: today)?.start,
+           !months.contains(where: { calendar.isDate($0, equalTo: nowMonth, toGranularity: .month) }) {
+            months.append(nowMonth)
+        }
+        var seen = Set<String>()
+        var result: [FixedFlowOccurrence] = []
+        for month in months {
+            for row in FixedFlows.month(containing: month, in: ledger, asOf: now).occurrences {
+                guard let planID = row.planID, allowed.contains(planID),
+                      row.state == .due, Dates.day(row.date) <= today,
+                      seen.insert(row.id).inserted else { continue }
+                result.append(row)
+            }
+        }
+        return result.sorted { lhs, rhs in
+            if lhs.date != rhs.date { return lhs.date < rhs.date }
+            if lhs.inflow != rhs.inflow { return !lhs.inflow }
+            return lhs.title < rhs.title
+        }
+    }
+
     /// One month's share of a plan: yearly /12, quarterly /3.
     public static func monthlyShare(of plan: Plan, in ledger: Ledger, now: Date) -> Int64? {
         let value = Decimal(plan.amount)

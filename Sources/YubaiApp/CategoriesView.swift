@@ -70,7 +70,7 @@ struct CategoriesView: View {
                 }
             }
             .navigationDestination(item: $detail) { route in CategoryDetailView(originalName: route.name, income: route.income) }
-            .sheet(isPresented: $adding) {
+            .dsDrawerSheet(isPresented: $adding, style: .tall) {
                 NavigationStack {
                     CategoryNameSheet(title: "加一个大类", income: income) { name in
                         guard store.update("添加分类", { try CategoryModel.add(YubaiCore.Category(name, income: income), in: &$0) }) else { return false }
@@ -211,22 +211,22 @@ private struct CategoryDetailView: View {
             .onAppear { name = categoryName; savedName = categoryName }
             .onChange(of: nameFocused) { _, focused in if !focused { rename() } }
             .onDisappear { rename() }
-            .sheet(item: $smallItem) { item in
+            .dsDrawerSheet(item: $smallItem, style: .tall) { item in
                 NavigationStack { CategorySubcategoryEditor(category: categoryName, income: income, original: item.name) }
-                    .environment(store).appErrors().yubaiSheetBackground().presentationDetents([.medium, .large])
+                    .environment(store).appErrors().yubaiSheetBackground()
             }
-            .sheet(isPresented: $adding) {
+            .dsDrawerSheet(isPresented: $adding, style: .tall) {
                 NavigationStack {
                     CategoryNameSheet(title: "加小项", income: income, parent: categoryName) { name in
                         store.update("添加小项") { try CategoryModel.addSubcategory(name, to: categoryName, income: income, in: &$0) }
                     }
                 }.environment(store).appErrors().yubaiSheetBackground()
             }
-            .sheet(isPresented: $merging) {
+            .dsDrawerSheet(isPresented: $merging, style: .tall) {
                 NavigationStack { CategoryMergeView(source: categoryName, income: income) { dismiss() } }
                     .environment(store).appErrors().yubaiSheetBackground()
             }
-            .sheet(isPresented: $removing) {
+            .dsDrawerSheet(isPresented: $removing, style: .tall) {
                 NavigationStack { CategoryMergeView(source: categoryName, income: income, removing: true) { dismiss() } }
                     .environment(store).appErrors().yubaiSheetBackground()
             }
@@ -242,6 +242,7 @@ private struct CategoryDetailView: View {
 private struct CategoryNameSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     let title: String
     let income: Bool
     var parent: String? = nil
@@ -265,17 +266,21 @@ private struct CategoryNameSheet: View {
                                  error: name.isEmpty ? nil : validationError)
             }
         }.manualSheetHeader(title, actionTitle: "加上", enabled: validationError == nil,
-                             actionIdentifier: "saveNewCategory", action: { if save(name.trimmingCharacters(in: .whitespacesAndNewlines)) { dismiss() } })
+                             actionIdentifier: "saveNewCategory", action: {
+            if save(name.trimmingCharacters(in: .whitespacesAndNewlines)) { if let drawerDismiss { drawerDismiss() } else { dismiss() } }
+        })
     }
 }
 
 private struct CategorySubcategoryEditor: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     let category: String
     let income: Bool
     let original: String
     @State private var name = ""
+    private func closeSheet() { if let drawerDismiss { drawerDismiss() } else { dismiss() } }
     private var validationError: String? {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean == original { return nil }
@@ -293,13 +298,13 @@ private struct CategorySubcategoryEditor: View {
                 }
             }
             Button("删掉") {
-                if store.update("删除小项", { try CategoryModel.removeSubcategory(original, from: category, income: income, in: &$0) }) { dismiss() }
+                if store.update("删除小项", { try CategoryModel.removeSubcategory(original, from: category, income: income, in: &$0) }) { closeSheet() }
             }.buttonStyle(DestructiveButtonStyle())
                 .accessibilityIdentifier("deleteSubcategory")
         }.onAppear { name = original }.manualSheetHeader("小项", enabled: validationError == nil,
                                                actionIdentifier: "saveSubcategory", action: {
             let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if clean == original || store.update("修改小项", { try CategoryModel.renameSubcategory(original, in: category, to: clean, income: income, ledger: &$0) }) { dismiss() }
+            if clean == original || store.update("修改小项", { try CategoryModel.renameSubcategory(original, in: category, to: clean, income: income, ledger: &$0) }) { closeSheet() }
         })
     }
 }
@@ -307,6 +312,7 @@ private struct CategorySubcategoryEditor: View {
 private struct CategoryMergeView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dsDrawerDismiss) private var drawerDismiss
     let source: String
     let income: Bool
     var removing = false
@@ -325,7 +331,10 @@ private struct CategoryMergeView: View {
             }
         }.manualSheetHeader(removing ? source + "挪到" : source + "合并到", actionTitle: removing ? "删掉" : "合并", enabled: target != nil, actionIdentifier: "confirmCategoryMerge", action: {
             guard let target else { return }
-            if store.update(removing ? "删除分类" : "合并分类", { try CategoryModel.merge(source, into: target, income: income, in: &$0) }) { dismiss(); merged() }
+            if store.update(removing ? "删除分类" : "合并分类", { try CategoryModel.merge(source, into: target, income: income, in: &$0) }) {
+                if let drawerDismiss { drawerDismiss() } else { dismiss() }
+                merged()
+            }
         })
     }
 }
