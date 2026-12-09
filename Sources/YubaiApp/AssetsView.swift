@@ -166,23 +166,30 @@ struct AssetsView: View {
                 .frame(minHeight: DS.Space.s28).accessibilityAddTraits(.isHeader)
             ForEach(Array(balances.enumerated()), id: \.element.id) { index, balance in
                 HStack(spacing: DS.Space.s12) {
-                    DSIconView(icon: .acctInvest, size: DS.Size.icon, color: DS.Color.ink3)
-                    VStack(alignment: .leading, spacing: OverviewSpec.headingGap) {
-                        Text(balance.account.name).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2).lineLimit(1)
-                        Text(OverviewAnalytics.monthDay(balance.updatedAt) + " 更新")
-                            .dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
-                            .accessibilityIdentifier("overviewInvestmentDate_" + balance.account.name)
-                    }
-                    Spacer(minLength: .zero)
-                    Text(OverviewDisplay.money(balance.amount)).dsText(DS.Font.tLabel).monospacedDigit()
-                        .foregroundStyle(DS.Color.ink2).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-                        .accessibilityIdentifier("overviewInvestmentValue_" + balance.account.name)
+                    Button { store.navigation.tabRouteRequest = .accountDetail(balance.id) } label: {
+                        HStack(spacing: DS.Space.s12) {
+                            DSIconView(icon: .acctInvest, size: DS.Size.icon, color: DS.Color.ink3)
+                            VStack(alignment: .leading, spacing: OverviewSpec.headingGap) {
+                                Text(balance.account.name).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2).lineLimit(1)
+                                Text(OverviewAnalytics.monthDay(balance.updatedAt) + " 更新")
+                                    .dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                            }
+                            Spacer(minLength: .zero)
+                            Text(OverviewDisplay.money(balance.amount)).dsText(DS.Font.tLabel).monospacedDigit()
+                                .foregroundStyle(DS.Color.ink2).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                                .layoutPriority(1)
+                        }
+                        .frame(minHeight: OverviewSpec.investRowHeight).contentShape(Rectangle())
+                        .accessibilityElement(children: .combine)
+                    }.dsPressStyle().accessibilityIdentifier("overviewAccount_" + balance.account.name)
                     Button { store.openAccountValuation(.invest(balance.id)) } label: {
                         Text("更新").dsText(DS.Font.tPill).fontWeight(.semibold).foregroundStyle(DS.Color.ink2)
                             .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                             .padding(.horizontal, OverviewSpec.investButtonInset).frame(minHeight: DS.Size.iconTile)
                             .dsPill().frame(minHeight: DS.Size.tapMin).contentShape(Rectangle())
-                    }.dsPressStyle().accessibilityIdentifier("overviewInvest_" + balance.account.name)
+                    }.dsPressStyle().fixedSize()
+                        .accessibilityLabel("更新" + balance.account.name)
+                        .accessibilityIdentifier("overviewInvest_" + balance.account.name)
                 }.frame(minHeight: OverviewSpec.investRowHeight)
                     .overlay(alignment: .top) {
                         if index > 0 { DS.Color.separator.frame(height: DS.Stroke.hairline) }

@@ -450,7 +450,6 @@ struct AISettingsView: View {
 struct AccountEditView: View {
     let accountID: UUID
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var confirmingArchive = false
 
     var body: some View {
@@ -493,7 +492,9 @@ struct AccountEditView: View {
                     SettingsConfirm(consequence: "归档后不再出现在资产和记一笔里，账目保留。", action: "归档",
                                     cancel: { confirmingArchive = false }) {
                         confirmingArchive = false
-                        if store.update("归档账户", entryMotion: false, { try Accounts.archive(accountID, in: &$0, now: store.ledger.financialNow) }) { dismiss() }
+                        if store.update("归档账户", entryMotion: false, { try Accounts.archive(accountID, in: &$0, now: store.ledger.financialNow) }) {
+                            store.navigation.dismissedAccountID = accountID
+                        }
                     }
                 }
             }

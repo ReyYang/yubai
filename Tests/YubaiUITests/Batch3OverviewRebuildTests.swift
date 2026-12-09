@@ -149,8 +149,8 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
         keys("42018.50")
         label("overviewValuationDifference", contains: "+¥782.50")
         tap("overviewInvestApply")
-        label("overviewInvestmentValue_基金", contains: "42,018.50")
-        label("overviewInvestmentDate_基金", contains: "11.23")
+        label("overviewAccount_基金", contains: "42,018.50")
+        label("overviewAccount_基金", contains: "11.23")
         tap("tab_ledger"); XCTAssertEqual(headline.value as? String, before)
     }
 

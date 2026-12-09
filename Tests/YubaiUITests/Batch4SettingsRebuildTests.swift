@@ -164,6 +164,27 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         tap("archiveAccount")
         tap("confirmAction")
         XCTAssertTrue(waitForDisappearance(element("accountEditScroll")))
+        XCTAssertTrue(waitForDisappearance(element("accountDetailPage")))
+        XCTAssertTrue(element("assetsPage").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("overviewAccount_信用卡").exists)
+    }
+
+    func testArchiveInvestmentAccountFromAssets() {
+        launch(["-YubaiAssetsFixture"])
+        XCTAssertTrue(element("overviewAccount_基金").waitForExistence(timeout: 5))
+        tap("overviewAccount_基金")
+        XCTAssertTrue(element("accountDetailPage").waitForExistence(timeout: 5))
+        label("overviewAccountBalance", contains: "41,236.00")
+        label("overviewAccountReconciled", contains: "11.01")
+        tap("editAccount")
+        XCTAssertTrue(element("accountEditScroll").waitForExistence(timeout: 5))
+        tap("archiveAccount")
+        tap("confirmAction")
+        XCTAssertTrue(waitForDisappearance(element("accountEditScroll")))
+        XCTAssertTrue(waitForDisappearance(element("accountDetailPage")))
+        XCTAssertTrue(element("assetsPage").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("overviewAccount_基金").exists)
+        XCTAssertFalse(element("overviewInvest_基金").exists)
     }
 
     /// M42: while one onboarding step crossfades into the next, the new step takes no input.

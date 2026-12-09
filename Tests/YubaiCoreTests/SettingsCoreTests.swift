@@ -180,6 +180,29 @@ final class SettingsCoreTests: XCTestCase {
         XCTAssertTrue(ledger.accounts[0].archived)
     }
 
+    func testInvestmentAccountArchiveRemovesFromAssetsAndPreservesLedgerValidity() throws {
+        var ledger = Ledger()
+        let now = d("2026-11-23 12:00")
+        let bankID = try Accounts.add(.init(name: "招行储蓄", kind: .bank, balance: 2_000_000), in: &ledger, now: now)
+        let fundID = try Accounts.add(.init(name: "基金", kind: .investment, balance: 4_000_000), in: &ledger, now: now)
+        var buy = Entry(date: now, amount: 100_000, nature: .investBuy, accountID: bankID, title: "定投基金", savingsSide: .spendable)
+        buy.otherAccountID = fundID
+        ledger.entries.append(buy)
+        try ledger.validate()
+
+        let spendableBefore = Finance.funds(ledger, now: now).available
+        XCTAssertEqual(OverviewAnalytics.assets(in: ledger, now: now).investments.map(\.id), [fundID])
+        XCTAssertTrue(EntrySaveMapper.selectableAccounts(in: ledger).contains { $0.id == fundID })
+
+        try Accounts.archive(fundID, in: &ledger, now: now)
+
+        XCTAssertTrue(ledger.accounts.first { $0.id == fundID }?.archived == true)
+        XCTAssertTrue(OverviewAnalytics.assets(in: ledger, now: now).investments.isEmpty)
+        XCTAssertFalse(EntrySaveMapper.selectableAccounts(in: ledger).contains { $0.id == fundID })
+        XCTAssertEqual(Finance.funds(ledger, now: now).available, spendableBefore)
+        XCTAssertNoThrow(try ledger.validate())
+    }
+
     func testOnboardingWritesCycleSavingAndAccountsInOneSave() throws {
         var ledger = Ledger()
         let now = d("2026-11-23 12:00")

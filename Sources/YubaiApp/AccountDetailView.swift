@@ -13,7 +13,7 @@ struct AccountDetailView: View {
             let series = OverviewAnalytics.balanceSeries(for: account, in: store.ledger.current, now: now)
             let balance = store.ledger.balance(account, at: now)
             VStack(spacing: .zero) {
-                OverviewNavigationBar(title: account.name) { store.navigation.tabRouteRequest = .accountEdit(account.id) }
+                OverviewNavigationBar(title: account.name, edit: account.archived ? nil : { store.navigation.tabRouteRequest = .accountEdit(account.id) })
                 ScrollView {
                     VStack(alignment: .leading, spacing: .zero) {
                         header(account, balance: balance)
@@ -43,7 +43,11 @@ struct AccountDetailView: View {
                 .foregroundStyle(DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 .accessibilityLabel(OverviewDisplay.money(balance))
                 .accessibilityIdentifier("overviewAccountBalance")
-            if account.kind != .investment, let date = account.lastReconciledAt {
+            if account.kind == .investment {
+                Text(OverviewAnalytics.monthDay(account.anchorDate) + " 更新")
+                    .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                    .accessibilityIdentifier("overviewAccountReconciled")
+            } else if let date = account.lastReconciledAt {
                 Text(OverviewAnalytics.monthDay(date) + " 核对过")
                     .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
                     .accessibilityIdentifier("overviewAccountReconciled")
