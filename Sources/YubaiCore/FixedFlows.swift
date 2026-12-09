@@ -100,7 +100,20 @@ extension FixedFlows {
     }
     public static func resume(id: UUID, in ledger: Ledger, now: Date = Dates.now) throws -> ChangeSet {
         guard let row = FixedFlowArrangement.stopped(in: ledger, now: now).first(where: { $0.id == id }) else { throw YubaiError.invalid("找不到已停掉的安排。") }
-        var change = ChangeSet(source: "用户操作", reason: "恢复「\(row.title)」", items: [.resumePlan(id)])
+        // Periods that fell due while it was stopped were never owed: skip them, so resuming
+        // does not turn the gap into overdue rows (still owing, and saved at the same time). Today on runs as usual.
+        var items: [ChangeItem] = [.resumePlan(id)]
+        if let plan = ledger.plans.first(where: { $0.id == id }), let stop = plan.stoppedAt ?? plan.endDate {
+            var running = plan; running.active = true; running.endDate = nil; running.stoppedAt = nil
+            let payments = FixedFlowPayments(in: ledger, now: now)
+            let today = Dates.day(now), stopDay = Dates.day(stop)
+            for item in running.schedule(through: today.addingTimeInterval(-0.001)) {
+                let day = Dates.day(item.date)
+                guard day > stopDay, day < today, !running.isSkipped(on: day), payments.remaining(for: running, on: day) > 0 else { continue }
+                items.append(.skipOccurrence(id, day))
+            }
+        }
+        var change = ChangeSet(source: "用户操作", reason: "恢复「\(row.title)」", items: items)
         change.createdAt = now
         var preview = ledger; try change.apply(to: &preview)
         return change

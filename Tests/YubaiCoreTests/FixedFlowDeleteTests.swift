@@ -118,3 +118,29 @@ final class FixedFlowDeleteTests: XCTestCase {
         XCTAssertEqual(SettingsSummary.stoppedFixedPlans(in: ledger, now: now).map(\.id), [monthly.id])
     }
 }
+
+/// Resuming after a long stop (YHU-13 review P1): the periods that fell due while stopped are skipped, not overdue.
+final class FixedFlowResumeGapTests: XCTestCase {
+    private func date(_ text: String) -> Date { Dates.parse(text)! }
+
+    func testResumeAfterFourMonthsSkipsTheGapAndKeepsSpendable() throws {
+        var ledger = Ledger(); ledger.accounts = [Account(name: "银行卡", balance: 2_000_000, at: date("2026-07-01"))]
+        var plan = Plan(title: "视频会员", amount: 2_500, dueDate: date("2026-07-05"), frequency: .monthly)
+        plan.accountID = ledger.accounts[0].id
+        ledger.plans = [plan]
+        let stopDay = date("2026-08-10 09:00:00"), resumeDay = date("2026-12-09 14:00:00")
+        try FixedFlows.stop(planID: plan.id, resolution: .skip, in: ledger, now: stopDay).apply(to: &ledger)
+        let before = Finance.funds(ledger, now: resumeDay)
+
+        try FixedFlows.resume(id: plan.id, in: ledger, now: resumeDay).apply(to: &ledger)
+        XCTAssertTrue(FixedFlows.unsettled(planID: plan.id, in: ledger, now: resumeDay).isEmpty)
+        let after = Finance.funds(ledger, now: resumeDay)
+        XCTAssertEqual(after.committed, before.committed)
+        XCTAssertEqual(after.available, before.available)
+        // 7/5 was skipped when it stopped (still due then); 9/5–12/5 fell in the gap. 8/5 was before the stop too.
+        XCTAssertEqual(Set(ledger.plans[0].skippedOccurrences.map { Dates.text($0) }),
+                       ["2026-07-05", "2026-08-05", "2026-09-05", "2026-10-05", "2026-11-05", "2026-12-05"])
+        // The next period comes due as usual.
+        XCTAssertEqual(SettingsSummary.fixedPlans(in: ledger, now: resumeDay).first?.due, Dates.day(date("2027-01-05")))
+    }
+}

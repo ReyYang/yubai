@@ -379,16 +379,21 @@ struct FixedFlowEditor: View {
     /// The plan this editor changes, while it still runs: only that one can be stopped.
     private var runningPlan: Plan? {
         guard let planID else { return nil }
-        return store.ledger.current.plans.first { $0.id == planID && $0.active && $0.endDate == nil && $0.stoppedAt == nil }
+        // 一次 is left out: the 已停掉 list holds repeating plans only, so a stopped one-off could not be found again.
+        return store.ledger.current.plans.first {
+            $0.id == planID && $0.frequency != .once && $0.active && $0.endDate == nil && $0.stoppedAt == nil
+        }
     }
 
     private var stopButton: some View {
+        // Off while there are unsaved changes: stopping closes the editor and would drop them unasked.
         Button { focus = nil; stopping = true } label: {
-            Text("停掉").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.warnStrong)
+            Text("停掉").dsText(DS.Font.tLabelStrong).foregroundStyle(dirty ? DS.Color.chevron : DS.Color.warnStrong)
                 .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin)
                 .contentShape(Rectangle())
         }
         .dsPressStyle()
+        .disabled(dirty)
         .accessibilityHint("以后不再生成这项固定收支，已记的账单保留")
         .accessibilityIdentifier("fixedFlowStop")
     }
@@ -402,7 +407,7 @@ struct FixedFlowEditor: View {
             choices = [.init(title: "停掉", warn: true, identifier: "fixedFlowStopConfirm") { stop(nil) }]
         } else {
             let one = pending.count == 1
-            consequence = one ? SettingsDisplay.monthDay(pending[0].date) + (plan.inflow ? " 那期还没收到" : " 那期还没记")
+            consequence = one ? SettingsDisplay.monthDay(pending[0].date) + (plan.inflow ? "那期还没收到" : "那期还没记")
                 : "还有 \(pending.count.formatted()) 期没记"
             choices = [
                 .init(title: one ? "这期记一笔再停" : "记下 \(pending.count.formatted()) 期再停", identifier: "fixedFlowStopSettle") { stop(.settle) },
