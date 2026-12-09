@@ -5,7 +5,7 @@
 
 - 术语与界面用词读取 [CONTEXT.md](CONTEXT.md)。
 - 设计的总览与索引见 [DESIGN.md](DESIGN.md)（气质、原则、token、图标、组件、动效、手势、状态、流程）；它只做摘要，不是第二份规则。
-- 设计系统、高保真画布与设计规格统一托管在私有 OpenDesign 项目 `yubai`（入口与产物分工见 [DESIGN.md](DESIGN.md)），私有链接不进公开仓库，由私有项目入口（如 Linear）或 `open-design` MCP（显式传 `project: "yubai"`）访问，不再使用旧 Claude 链接。涉及界面、交互、视觉、动效的改动，先在 OpenDesign 改设计稿、经 owner 确认，再按稿写代码。
+- 设计系统、高保真画布与设计规格统一托管在私有 OpenArtifacts（设计画布「余白 · Yubai UI/UX」与原生设计系统「余白 · Yubai Design System」，入口与产物分工见 [DESIGN.md](DESIGN.md)），私有链接不进公开仓库，由私有项目入口（如 Linear）或 `open-artifacts` 工具访问，不再使用旧 Claude 链接。涉及界面、交互、视觉、动效的改动，先在 OpenArtifacts 改设计稿、经 owner 确认，再按稿写代码。
 - 历次改动记录见 [docs/HISTORY.md](docs/HISTORY.md)；更早的设计稿、产品决策票和验证记录已从工作区移除，需要时从 git 历史查看。
 <!-- product-design:end -->
 
@@ -41,7 +41,7 @@
 
 ### 二、双区职责
 
-1. **设计框架**（设计系统：颜色、字体、间距、圆角、阴影、组件、素材）是所有 SwiftUI 的唯一长期契约。真源是仓库根 `design-tokens.json`，`DSTheme.swift` / `DSMotion.swift` 与 OpenDesign 设计系统页（`design-system.html` / `tokens.css`）都与它对齐；每个 token 必须能 1:1 映射到原生 SwiftUI。业务页面禁止裸色值、裸间距、裸圆角和临时样式。
+1. **设计框架**（设计系统：颜色、字体、间距、圆角、阴影、组件、素材）是所有 SwiftUI 的唯一长期契约。真源是仓库根 `design-tokens.json`，`DSTheme.swift` / `DSMotion.swift` 与 OpenArtifacts 原生设计系统「余白 · Yubai Design System」（`tokens.json` / `tokens.css`）都与它对齐；每个 token 必须能 1:1 映射到原生 SwiftUI。业务页面禁止裸色值、裸间距、裸圆角和临时样式。
 2. **画布**（页面原型与交互）是给 owner 看的呈现，用来提前看清 iPhone 上的真实样子。必须模拟真机：标准 iPhone 视口、状态栏与灵动岛、底部安全区与 Home Indicator、按压弹簧反馈；导航栏、半屏、底栏等控件按设计框架自绘。只画 SwiftUI 能 1:1 实现的效果；颜色、字号、圆角、组件全部引用设计框架，不另起炉灶。
 
 ### 三、冲突仲裁
@@ -59,7 +59,7 @@
 
 ## 设计稿交付标准（owner 2026-11-27 定，取代「画布给出贴近真机的完整呈现」这一笔带过的要求）
 
-做设计的 agent 按专业 UI/UX 与动效设计师的标准交稿。样板与现行交付载体：OpenDesign 项目 `yubai` 内的原型、画板、状态板与规格页（`prototype.html` / `boards-core.html` / `boards-system.html` / `states.html` / `specs.html`，承接 2026-11-27「余白 · 设计规格 v2」标准；私有访问地址见私有项目入口或 `open-design` MCP）。
+做设计的 agent 按专业 UI/UX 与动效设计师的标准交稿。样板与现行交付载体：OpenArtifacts 画布「余白 · Yubai UI/UX」内的分页与 `.dc.html` 画板（总览与规格 `Main.dc.html` / `Specs.dc.html`、可点原型 `Prototype.dc.html`、核心画板 `core/*`、系统画板 `system/*`、状态板 `states/*` 与专题稿 `yhu-*/*`，承接 2026-11-27「余白 · 设计规格 v2」标准；私有访问地址见私有项目入口或 `open-artifacts` 工具）。
 
 1. 可点原型：一部能从头点到尾的 iPhone 原型，带状态栏、灵动岛、Home 条；颜色、字号、间距、圆角、弹簧全部引用设计框架 token。
 2. 状态板：每页的默认、按下、选中、禁用、空、加载、出错、极端内容（长名字、9 位数金额、0 笔）、深色、最大字号逐张画出；不值得单独画的，写进状态清单。

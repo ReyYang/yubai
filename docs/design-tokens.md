@@ -1,6 +1,6 @@
 # Design tokens
 
-`design-tokens.json` 是颜色、字体、间距、圆角、尺寸、阴影和动效的唯一 token 真源。Python 标准库生成器保留 JSON 顺序，输出 `Sources/YubaiDesignSystem/Tokens/` 下的 `DSTheme.swift` 与 `DSMotion.swift`（全部 public，App 直接使用）；OpenDesign 项目 `yubai` 的设计系统页（`design-system.html` / `tokens.css`）也应与这份 JSON 对齐，不再维护另一组数值或依赖旧 Claude 链接。本次只实现原生生成物，没有把外部旧版网页生成器复制进仓库。
+`design-tokens.json` 是颜色、字体、间距、圆角、尺寸、阴影和动效的唯一 token 真源。Python 标准库生成器保留 JSON 顺序，输出 `Sources/YubaiDesignSystem/Tokens/` 下的 `DSTheme.swift` 与 `DSMotion.swift`（全部 public，App 直接使用）；OpenArtifacts 原生设计系统「余白 · Yubai Design System」（`tokens.json` / `tokens.css`）也应与这份 JSON 对齐，不再维护另一组数值或依赖旧 Claude 链接。本次只实现原生生成物，没有把外部旧版网页生成器复制进仓库。
 
 ```bash
 python3 scripts/generate-design-tokens.py

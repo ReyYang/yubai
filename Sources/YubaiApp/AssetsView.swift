@@ -19,7 +19,7 @@ struct AssetsView: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier("assetsPage")
     }
 
-    /// OpenDesign yhu-8-design.html: 流动现金 grouping card making 存着 / 这个月要攒 / 还能花
+    /// canvas yhu-8/yhu8-Specs.dc.html: 流动现金 grouping card making 存着 / 这个月要攒 / 还能花
     /// visibly subsets of liquid cash rather than additive totals.
     private func cash(_ ownership: OverviewAssetsSnapshot.CashOwnership) -> some View {
         let over = ownership.spendableRaw < 0
