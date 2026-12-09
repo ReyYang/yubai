@@ -6,12 +6,11 @@ import YubaiDesignSystem
 struct AmountKeypadOverlay<Accessory: View>: View {
     let title: String
     let initial: Int64
-    /// `budgetKeypad` → budgetKeypad, cancelBudgetKeypad, deleteBudgetKeypad, budgetKeypadAmount.
+    /// `budgetKeypad` → budgetKeypad, cancelBudgetKeypad, budgetKeypadAmount.
     let identifier: String
-    var deletable = false
     let canSaveAmount: ((Int64) -> Bool)?
     let close: () -> Void
-    let commit: (Int64?) -> Bool
+    let commit: (Int64) -> Bool
     @ViewBuilder let accessory: (Int64) -> Accessory
     @Environment(\.dsReduceMotion) private var reduced
     @State private var motion = EntrySheetMotion(settled: false)
@@ -19,14 +18,13 @@ struct AmountKeypadOverlay<Accessory: View>: View {
     @State private var replaceAmount = true
     @State private var saves = 0
 
-    init(title: String, initial: Int64, identifier: String, deletable: Bool = false,
+    init(title: String, initial: Int64, identifier: String,
          canSaveAmount: ((Int64) -> Bool)? = nil,
-         close: @escaping () -> Void, commit: @escaping (Int64?) -> Bool,
+         close: @escaping () -> Void, commit: @escaping (Int64) -> Bool,
          @ViewBuilder accessory: @escaping (Int64) -> Accessory) {
         self.title = title
         self.initial = initial
         self.identifier = identifier
-        self.deletable = deletable
         self.canSaveAmount = canSaveAmount
         self.close = close
         self.commit = commit
@@ -71,14 +69,7 @@ struct AmountKeypadOverlay<Accessory: View>: View {
                             .frame(width: DS.Size.tapMin, height: DS.Size.tapMin).contentShape(Rectangle())
                     }.dsPressStyle().accessibilityLabel("取消").accessibilityIdentifier("cancel" + suffix)
                     Text(title).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink).frame(maxWidth: .infinity)
-                    if deletable {
-                        Button { save(nil) } label: {
-                            Text("删除").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.warnInk)
-                                .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin).contentShape(Rectangle())
-                        }.dsPressStyle().accessibilityIdentifier("delete" + suffix)
-                    } else {
-                        Color.clear.frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
-                    }
+                    Color.clear.frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
                 }
                 Text(SettingsDisplay.typed(expression.formattedDisplay)).dsText(DS.Font.nDetail)
                     .foregroundStyle(currentCents > 0 && !saveEnabled ? DS.Color.warnInk : DS.Color.ink)
@@ -96,9 +87,9 @@ struct AmountKeypadOverlay<Accessory: View>: View {
 
     private func cancel() { motion.close(reduced: reduced, onClose: close) }
 
-    private func save(_ amount: Int64?) {
+    private func save(_ amount: Int64) {
         guard !motion.closing, commit(amount) else { return }
-        if amount != nil { saves += 1 }
+        saves += 1
         motion.close(reduced: reduced, sealed: true, onClose: close)
     }
 
@@ -110,9 +101,9 @@ struct AmountKeypadOverlay<Accessory: View>: View {
 }
 
 extension AmountKeypadOverlay where Accessory == EmptyView {
-    init(title: String, initial: Int64, identifier: String, deletable: Bool = false,
-         close: @escaping () -> Void, commit: @escaping (Int64?) -> Bool) {
-        self.init(title: title, initial: initial, identifier: identifier, deletable: deletable,
+    init(title: String, initial: Int64, identifier: String,
+         close: @escaping () -> Void, commit: @escaping (Int64) -> Bool) {
+        self.init(title: title, initial: initial, identifier: identifier,
                   canSaveAmount: nil, close: close, commit: commit) { _ in EmptyView() }
     }
 }

@@ -87,7 +87,7 @@ class YubaiUITestCase: XCTestCase {
             ["fundsFormula", "openSaving", "openSettings", "toggleAmountVisibility", "openLedgerSearch", "openLedgerFilters", "entriesMonth", "entriesSearchCancel",
              "expandButlerHeadline", "butlerAIAccept", "butlerAIIncorrect", "butlerAIEvidence", "openIntelligencePrivacy", "ledgerJumpYear",
              "coverFromReserve", "deficitKeep", "saveMemory", "addEntry", "manageQuickRepeats", "takeSavings", "putBackSavings",
-             "confirmSavingsTransfer", "cancelBudgetKeypad", "deleteBudgetKeypad",
+             "confirmSavingsTransfer", "cancelBudgetKeypad",
              "openAssistantHub", "openButlerInbox", "butlerAICorrectionSave"].contains(identifier) {
             query = app.buttons
         } else if ["butlerAIText", "ledgerStatus"].contains(identifier) { query = app.staticTexts }

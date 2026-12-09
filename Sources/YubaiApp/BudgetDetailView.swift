@@ -31,7 +31,7 @@ struct BudgetDetailView: View {
                 .accessibilityHidden(target != nil)
                 .allowsHitTesting(target == nil)
             if let target {
-                AmountKeypadOverlay(title: target.title, initial: target.amount, identifier: "budgetKeypad", deletable: target.id != nil,
+                AmountKeypadOverlay(title: target.title, initial: target.amount, identifier: "budgetKeypad",
                                     close: { self.target = nil }, commit: { commit($0, target: target) })
                     .id(target)
             }
@@ -88,13 +88,8 @@ struct BudgetDetailView: View {
         }
     }
 
-    private func commit(_ amount: Int64?, target: BudgetAmountTarget) -> Bool {
-        if amount == nil {
-            return store.update("删除预算", entryMotion: false, toast: "已删「\(target.title)」预算") {
-                try HomeBudgets.set(nil, id: target.id, category: target.category, in: &$0, now: store.ledger.financialNow)
-            }
-        }
-        return store.update("调整预算", entryMotion: false, showToast: false) {
+    private func commit(_ amount: Int64, target: BudgetAmountTarget) -> Bool {
+        store.update("调整预算", entryMotion: false, showToast: false) {
             try HomeBudgets.set(amount, id: target.id, category: target.category, in: &$0, now: store.ledger.financialNow)
         }
     }
@@ -331,8 +326,8 @@ private struct BudgetPage: View {
             .accessibilityIdentifier(fact == .income ? "formulaFact_income" : "formulaFact_spent")
     }
 
-    /// OpenDesign yhu-8-design.html (3A): single List supporting fluid drag reorder across
-    /// the top-3「首页显示 / 不在首页」boundary, leading soft「−」delete, and native swipe delete.
+    /// OpenDesign yhu-8-design.html (3B): single List supporting fluid drag reorder across
+    /// the top-3「首页显示 / 不在首页」boundary and native swipe delete as the sole delete entry.
     private var editorList: some View {
         let items = editorItems
         let totalCount = budgets.ordered.count
@@ -443,17 +438,6 @@ private struct BudgetEditorItemRow: View {
                 let isHome = index < HomeBudgets.homeCount
                 let isLastInGroup = index == HomeBudgets.homeCount - 1 || index == totalCount - 1
                 HStack(spacing: DS.Space.s8) {
-                    Button { deleteBudget(row) } label: {
-                        DSIconView(icon: .minus, size: HomeSpec.budgetDeleteIcon, color: DS.Color.warnStrong)
-                            .frame(width: HomeSpec.budgetDeleteDot, height: HomeSpec.budgetDeleteDot)
-                            .background(DS.Color.warnSoft, in: Circle())
-                            .frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(EntryTactileButtonStyle())
-                    .accessibilityLabel("删除" + row.name + "预算")
-                    .accessibilityIdentifier("deleteBudget_" + row.name)
-
                     VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
                         Text(row.name).dsText(isHome ? HomeSpec.doneText : DS.Font.tLabelStrong)
                             .foregroundStyle(DS.Color.ink).lineLimit(1)
@@ -482,7 +466,7 @@ private struct BudgetEditorItemRow: View {
                         .accessibilityLabel("拖动" + row.name)
                         .accessibilityIdentifier("dragBudget_" + row.name)
                 }
-                .padding(.leading, DS.Space.s12)
+                .padding(.leading, DS.Space.s20)
                 .padding(.trailing, DS.Space.s12)
                 .frame(minHeight: HomeSpec.budgetRow)
                 .overlay(alignment: .bottom) {
