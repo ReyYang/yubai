@@ -449,12 +449,12 @@ struct SubscriptionCalendar: View {
     }
 
     private func cell(_ day: Int, date: Date, marks: [Mark], inCycle: Bool, isToday: Bool) -> some View {
-        let hasDue = marks.contains(\.due)
+        let hasDue = marks.contains(where: \.due)
         let fill: Color = hasDue ? DS.Color.warnSoft : (marks.isEmpty ? Color.clear : DS.Color.surface)
         let tileSize = marks.count == 1 ? SettingsSpec.calendarMarkSingle : DS.Size.brandTile
         return Button { selectDay(date) } label: {
             VStack(spacing: SettingsSpec.markGap) {
-                HStack(spacing: DS.Space.s2) {
+                HStack(spacing: DS.Space.s4) {
                     Text("\(day)").dsText(marks.isEmpty && !isToday ? DS.Font.tSub : DS.Font.tSubStrong).monospacedDigit()
                         .foregroundStyle(isToday ? DS.Color.accentInk : (inCycle ? DS.Color.ink : DS.Color.ink3))
                     if hasDue {
