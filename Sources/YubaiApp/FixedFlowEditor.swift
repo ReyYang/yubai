@@ -517,7 +517,7 @@ struct FixedFlowEditor: View {
     }
 
     private var categoryIcon: DS.Icon {
-        store.ledger.current.categories.first { $0.name == form.category && $0.income == form.inflow }?.entryIcon ?? .catOther
+        DSBrandCatalog.categoryIcon(form.category, inflow: form.inflow, in: store.ledger.current)
     }
 
     // MARK: Schedule

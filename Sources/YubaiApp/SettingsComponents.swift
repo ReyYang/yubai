@@ -57,7 +57,7 @@ struct DSSettingsCard<Content: View>: View {
 
 // MARK: Brand tile
 
-/// A brand's glyph on its own colour, or a monogram on a stable chart colour.
+/// A brand's glyph on its own colour, else the category's icon on a neutral tile (YHU-17: never a monogram).
 struct DSBrandTile: View {
     enum Shape { case square, circle }
     let name: String
@@ -65,23 +65,22 @@ struct DSBrandTile: View {
     var size: CGFloat = SettingsSpec.rowTile
     var shape: Shape = .square
     var ring: Color? = nil
+    /// Shown when neither the pick nor the name finds a brand or everyday icon: the flow's category icon.
+    var fallback: DS.Icon = .catOther
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let brand = DSBrandCatalog.resolve(name: name, slug: slug)
-        let fill = brand.map { $0.color } ?? DSBrandCatalog.fallback(for: name)
-        let glyphColor = (brand?.light ?? false) ? DS.Color.ink : DS.Color.onBrand
         ZStack {
-            tileShape.fill(fill)
             if let brand {
+                tileShape.fill(brand.color)
                 Image("Brand-" + brand.slug).renderingMode(.template).resizable().scaledToFit()
-                    .foregroundStyle(glyphColor)
+                    .foregroundStyle(brand.light ? DS.Color.ink : DS.Color.onBrand)
                     .frame(width: size * SettingsSpec.glyphShare, height: size * SettingsSpec.glyphShare)
             } else {
-                Text(DSBrandCatalog.monogram(name))
-                    .font(.system(size: max(SettingsSpec.monogramMinimum, size * SettingsSpec.monogramShare), weight: .semibold))
-                    .foregroundStyle(DS.Color.onBrand)
-                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                // track sits darker than raised rows, surface and warnSoft calendar cells in both schemes.
+                tileShape.fill(DS.Color.track)
+                DSIconView(icon: fallback, size: size * SettingsSpec.glyphShare, color: DS.Color.ink2)
             }
         }
         .frame(width: size, height: size)
@@ -174,14 +173,14 @@ struct AnyInsettableShape: InsettableShape {
         BrandIcons.search(query.trimmingCharacters(in: .whitespacesAndNewlines), life: true).map(\.slug)
     }
 
-    static func monogram(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespaces).first.map { String($0).uppercased() } ?? ""
+    /// A fixed flow's category icon (YHU-17), the same lookup the editor's name tile and the icon picker's 自动 use.
+    static func categoryIcon(_ category: String, inflow: Bool, in ledger: Ledger) -> DS.Icon {
+        ledger.categories.first { $0.name == category && $0.income == inflow }?.entryIcon ?? .catOther
     }
 
-    static func fallback(for name: String) -> Color {
-        let palette = [DS.Color.chart1, DS.Color.chart2, DS.Color.chart3, DS.Color.chart4, DS.Color.chart5]
-        let hash = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 65_521 }
-        return palette[hash % palette.count]
+    /// The fallback icon for a fixed-flow row: its plan's category, a shared rent's 居住 / 其他收入.
+    static func categoryIcon(planID: UUID?, inflow: Bool, in ledger: Ledger) -> DS.Icon {
+        categoryIcon(FixedFlows.iconCategory(planID: planID, inflow: inflow, in: ledger), inflow: inflow, in: ledger)
     }
 
     private static func rgb(_ hex: String?) -> (r: Double, g: Double, b: Double)? {
@@ -367,8 +366,8 @@ struct SettingsGallerySpecimen: View {
                     }
                 }
                 HStack(spacing: DS.Space.s12) {
-                    DSBrandTile(name: "Fit", size: SettingsSpec.rowTile)
-                    DSBrandTile(name: "工资", size: SettingsSpec.rowTile, shape: .circle)
+                    DSBrandTile(name: "健身", size: SettingsSpec.rowTile, fallback: .catSport)
+                    DSBrandTile(name: "工资", size: SettingsSpec.rowTile, shape: .circle, fallback: .incSalary)
                     DSBrandTile(name: "Spotify", slug: "spotify", size: SettingsSpec.rowTile)
                     DSBrandTile(name: "Apple", slug: "apple", size: SettingsSpec.rowTile)
                     DSBrandTile(name: "Notion", slug: "notion", size: SettingsSpec.rowTile)
