@@ -203,6 +203,56 @@ final class SettingsCoreTests: XCTestCase {
         XCTAssertNoThrow(try ledger.validate())
     }
 
+    func testArchivedAccountNameCanBeReusedByAddAndRename() throws {
+        let now = d("2026-11-23 12:00")
+        for kind in [AccountKind.investment, .bank, .credit, .cash] {
+            var ledger = Ledger()
+            let old = try Accounts.add(.init(name: "投资", kind: kind, balance: 0), in: &ledger, now: now)
+            let other = try Accounts.add(.init(name: "零钱", kind: .cash, balance: 0), in: &ledger, now: now)
+            try Accounts.archive(old, in: &ledger, now: now)
+            XCTAssertNil(AccountFormCheck.nameProblem("投资", in: ledger), "\(kind)")
+            let new = try Accounts.add(.init(name: " 投资 ", kind: kind, balance: 0), in: &ledger, now: now)
+            XCTAssertNotEqual(new, old)
+            XCTAssertEqual(ledger.accounts.filter { $0.name == "投资" }.count, 2)
+            XCTAssertNoThrow(try ledger.validate())
+            // Both 投资 in use now: neither a third account nor a rename may take it.
+            XCTAssertThrowsError(try Accounts.add(.init(name: "投资", kind: .bank, balance: 0), in: &ledger, now: now))
+            XCTAssertThrowsError(try Accounts.update(other, .init(name: "投资"), in: &ledger, now: now))
+            XCTAssertEqual(AccountFormCheck.nameProblem("投资", excluding: other, in: ledger)?.message, "已有同名账户")
+        }
+    }
+
+    func testRenameToAnArchivedAccountsName() throws {
+        var ledger = Ledger()
+        let now = d("2026-11-23 12:00")
+        let old = try Accounts.add(.init(name: "招行储蓄", kind: .bank, balance: 0), in: &ledger, now: now)
+        let current = try Accounts.add(.init(name: "工行储蓄", kind: .bank, balance: 0), in: &ledger, now: now)
+        try Accounts.archive(old, in: &ledger, now: now)
+        XCTAssertNil(AccountFormCheck.nameProblem("招行储蓄", excluding: current, in: ledger))
+        try Accounts.update(current, .init(name: "招行储蓄"), in: &ledger, now: now)
+        XCTAssertEqual(ledger.accounts.first { $0.id == current }?.name, "招行储蓄")
+        XCTAssertNoThrow(try ledger.validate())
+    }
+
+    func testSameNamedArchivedAndActiveAccountsKeepTheirOwnEntries() throws {
+        var ledger = Ledger()
+        let start = d("2026-11-01 12:00"), later = d("2026-11-20 12:00")
+        let old = try Accounts.add(.init(name: "投资", kind: .bank, balance: 1_000_00), in: &ledger, now: start)
+        ledger.entries.append(Entry(date: d("2026-11-05 12:00"), amount: 200_00, accountID: old, title: "旧账"))
+        try Accounts.archive(old, in: &ledger, now: d("2026-11-10 12:00"))
+        let new = try Accounts.add(.init(name: "投资", kind: .bank, balance: 500_00), in: &ledger, now: later)
+        ledger.entries.append(Entry(date: d("2026-11-21 12:00"), amount: 30_00, accountID: new, title: "新账"))
+        XCTAssertNoThrow(try ledger.validate())
+
+        let now = d("2026-11-23 12:00")
+        let oldAccount = try XCTUnwrap(ledger.accounts.first { $0.id == old })
+        let newAccount = try XCTUnwrap(ledger.accounts.first { $0.id == new })
+        XCTAssertEqual(Finance.balance(oldAccount, in: ledger, at: now), 800_00)
+        XCTAssertEqual(Finance.balance(newAccount, in: ledger, at: now), 470_00)
+        XCTAssertEqual(OverviewAnalytics.assets(in: ledger, now: now).accounts.map(\.account.id), [new])
+        XCTAssertEqual(EntrySaveMapper.selectableAccounts(in: ledger).map(\.id), [new])
+    }
+
     func testOnboardingWritesCycleSavingAndAccountsInOneSave() throws {
         var ledger = Ledger()
         let now = d("2026-11-23 12:00")
