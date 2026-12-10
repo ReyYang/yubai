@@ -39,6 +39,8 @@ struct FormPage<Content: View>: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+        // A container, so the action and the fields keep their own identifiers.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
     }
 }

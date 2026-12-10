@@ -178,7 +178,8 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
     func testKeyRowEditsInPlace() {
         launch(["-YubaiSettingsFixture", "ai"])
         XCTAssertTrue(element("aiSettingsScroll").waitForExistence(timeout: 5))
-        label("openCloudKey", contains: "sk-…3f2a")
+        let key = element("openCloudKey")
+        XCTAssertTrue(UIConditionWait.run(timeout: 8, read: { (key.value as? String)?.contains("sk-…3f2a") == true }), "\(String(describing: key.value))")
         tap("assistantTone_温和")
         XCTAssertTrue(element("assistantTone_温和").isSelected)
         // Tapping the row opens the field right there; no sheet slides up over the page.

@@ -353,7 +353,7 @@ struct FixedFlowEditor: View {
                     .padding(.bottom, bottom)
                     .background(DS.Color.tray)
                     .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                    .accessibilityIdentifier("keypadSlot")
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("keypadSlot")
             }
         }
         .modifier(KeyboardSlotMeasure())

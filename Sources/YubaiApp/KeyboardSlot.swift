@@ -83,7 +83,7 @@ struct KeypadSlot: ViewModifier {
                         .frame(minHeight: KeyboardSlot.heightAboveHomeIndicator, alignment: .top)
                         .background(DS.Color.tray.ignoresSafeArea(edges: .bottom))
                         .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                        .accessibilityIdentifier("keypadSlot")
+                        .accessibilityElement(children: .contain).accessibilityIdentifier("keypadSlot")
                 }
             }
             .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: active)

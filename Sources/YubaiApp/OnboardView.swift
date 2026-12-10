@@ -152,7 +152,7 @@ struct OnboardView: View {
                         .frame(height: draft.step == 2 ? OverviewSpec.valuationTrayHeight : KeyboardSlot.height, alignment: .top)
                         .background(DS.Color.tray)
                         .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                        .accessibilityIdentifier("keypadSlot")
+                        .accessibilityElement(children: .contain).accessibilityIdentifier("keypadSlot")
                 }
             }
             .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: draft.needsFirstCycleSavingChoice)
