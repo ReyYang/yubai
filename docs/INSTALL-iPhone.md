@@ -20,7 +20,7 @@
 3. **确认免费团队能力配置（默认即兼容）**
    - 无需创建 `Config/Local.xcconfig` 即可直接构建；默认 `YUBAI_ICLOUD = NO`，不引入付费 iCloud Capability。
    - 若本机已存在 `Config/Local.xcconfig`（已被 Git 忽略），保持 `YUBAI_ICLOUD = NO`，并移除可能残留的付费团队 `DEVELOPMENT_TEAM` 赋值。
-   - App Group 默认开启（`YUBAI_APP_GROUP = YES`，免费 Personal Team 支持，关联 `group.app.yubai.personal`）。若自动注册或签名失败，从 `Config/Local.xcconfig.example` 复制生成 `Config/Local.xcconfig` 并写入 `YUBAI_APP_GROUP = NO` 后重新构建，小组件会自动回退为快捷入口按钮（详见 [快速记账配置](QUICK-CAPTURE.md#app-group默认开启)）。
+   - App Group 默认开启（`YUBAI_APP_GROUP = YES`，免费 Personal Team 支持，关联 `group.app.yubai.personal`）。若自动注册或签名失败，从 `Config/Local.xcconfig.example` 复制生成 `Config/Local.xcconfig` 并写入 `YUBAI_APP_GROUP = NO` 后重新构建，小组件会自动回退为快捷入口按钮（详见 [本机签名、App Group 与版本](DEVELOPMENT.md#本机签名app-group-与版本)）。
 
 4. **构建并安装**
    在 Xcode 工具栏选择已连接的 iPhone、scheme 选 **Yubai**，点击 **Run** 安装。日常真机使用建议在 *Product → Scheme → Edit Scheme → Run → Build Configuration* 中切到 **Release**（Debug 运行会明显偏慢）。

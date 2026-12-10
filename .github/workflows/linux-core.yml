@@ -1,9 +1,13 @@
 name: Linux Core
 
-# 在 Linux 上编译 YubaiCore 并跑单元测试，同时确认 Xcode 工程与生成器一致。
-# 会消耗 GitHub 额度，只手动触发；平时在本地或 Claude 容器里用 scripts/install-linux-swift.sh 免费跑同样的检查。
+# 公开仓标准 Runner 免费；随 PR 自动运行 YubaiCore 编译/单测、工程一致性、静态与文档门禁。
+# 若仓库改为私有，先确认 Actions 额度策略。
 on:
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: linux-core-${{ github.ref }}
@@ -19,12 +23,14 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: Xcode 工程与生成器一致
+      - name: Xcode 工程、静态守卫与脚本单测
         run: |
           apt-get update -qq && apt-get install -y -qq python3 >/dev/null
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           python3 scripts/generate-project.py
           git diff --exit-code -- Yubai.xcodeproj
+          python3 scripts/ui_consistency.py --self-test
+          python3 -m unittest discover -s scripts/tests
       - name: 编译 YubaiCore
         run: swift build --target YubaiCore
       - name: 单元测试
@@ -37,3 +43,12 @@ jobs:
           name: linux-swift-test-log
           path: |
             swift-test.log
+          retention-days: 7
+
+  doc-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: 文档防漂移、断链、隐私与 Package.swift 排除检查
+        run: python3 scripts/check_docs.py
