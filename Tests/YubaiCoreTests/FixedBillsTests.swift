@@ -260,7 +260,7 @@ final class FixedBillsTests: XCTestCase {
         XCTAssertEqual(rows.map(\.id), [plan.id]); XCTAssertEqual(rows[0].stoppedAt, plan.endDate)
         XCTAssertEqual(rows[0].amount, 750_000); XCTAssertTrue(rows[0].inflow)
         XCTAssertFalse(FixedFlows.month(containing: now, in: ledger).occurrences.contains { $0.planID == plan.id })
-        XCTAssertEqual(rows[0].detail, "10月20日停掉 · 10日那期已记")
+        XCTAssertEqual(rows[0].detail, "10月20日停掉 · 10月10日那期已记")
     }
     func testLegacyInactiveArrangementsRemainQueryableWithUnknownStopDate() throws {
         var ledger = fixture(); var plan = salary(); plan.active = false
@@ -677,7 +677,7 @@ final class FixedBillsTests: XCTestCase {
                 let month = FixedFlows.month(containing: now, in: ledger)
                 let row = try XCTUnwrap(month.stopped.first)
                 XCTAssertEqual(month.stopped.count, 1); XCTAssertTrue(month.occurrences.isEmpty)
-                XCTAssertEqual(row.detail, "10月22日停掉 · 16日那期" + (inflow ? "还没收到" : "还没记"))
+                XCTAssertEqual(row.detail, "10月22日停掉 · 10月16日那期" + (inflow ? "还没收到" : "还没记"))
                 XCTAssertEqual(row.pending.map(\.date), [plan.dueDate]); XCTAssertEqual(row.pendingAmount, plan.amount)
                 XCTAssertEqual(month.remainingInflow, inflow ? row.pendingAmount : 0)
                 XCTAssertEqual(month.remainingOutflow, inflow ? 0 : row.pendingAmount)
@@ -695,7 +695,7 @@ final class FixedBillsTests: XCTestCase {
                 let stopped = try XCTUnwrap(after.stopped.first)
                 XCTAssertEqual(after.stopped.count, 1); XCTAssertTrue(after.occurrences.isEmpty)
                 XCTAssertTrue(stopped.pending.isEmpty); XCTAssertEqual(stopped.pendingAmount, 0)
-                XCTAssertEqual(stopped.detail, "10月22日停掉 · 16日那期" + (resolution == .settle ? "已记" : "没要"))
+                XCTAssertEqual(stopped.detail, "10月22日停掉 · 10月16日那期" + (resolution == .settle ? "已记" : "没要"))
                 XCTAssertEqual(stopped.stoppedAt, now)
                 XCTAssertEqual(after.remainingInflow, 0); XCTAssertEqual(after.remainingOutflow, 0); XCTAssertEqual(after.overdueOutflow, 0)
                 XCTAssertEqual(after.overdueInflow, 0)
@@ -743,7 +743,7 @@ final class FixedBillsTests: XCTestCase {
                 XCTAssertEqual(ledger.entries.count, resolution == .settle ? 6 : 2)
                 let after = FixedFlows.month(containing: now, in: ledger)
                 XCTAssertTrue(after.occurrences.isEmpty); XCTAssertTrue(after.stopped[0].pending.isEmpty)
-                XCTAssertEqual(after.stopped[0].detail, "10月22日停掉 · 22日那期" + (resolution == .settle ? "已记" : "没要"))
+                XCTAssertEqual(after.stopped[0].detail, "10月22日停掉 · 10月22日那期" + (resolution == .settle ? "已记" : "没要"))
                 XCTAssertEqual(after.remainingInflow, 0); XCTAssertEqual(after.remainingOutflow, 0); XCTAssertEqual(after.overdueOutflow, 0)
                 XCTAssertEqual(after.overdueInflow, 0)
                 let funds = Finance.funds(ledger, now: now)
@@ -765,7 +765,7 @@ final class FixedBillsTests: XCTestCase {
         ledger.plans += [active, income]
         let month = FixedFlows.month(containing: now, in: ledger)
         XCTAssertEqual(month.stopped[0].pending.map(\.date), [plan.dueDate])
-        XCTAssertEqual(month.stopped[0].detail, "10月22日停掉 · 16日那期还没收到")
+        XCTAssertEqual(month.stopped[0].detail, "10月22日停掉 · 9月16日那期还没收到")
         XCTAssertEqual(month.remainingInflow, month.occurrences.filter { $0.inflow && $0.state != .paid }.reduce(0) { $0 + $1.amount } + month.stopped[0].pendingAmount)
         XCTAssertEqual(month.remainingOutflow, 1000); XCTAssertEqual(month.overdueOutflow, 0)
         try FixedFlows.resolveStopped(planID: plan.id, resolution: .settle, in: ledger, now: now).apply(to: &ledger)
@@ -808,7 +808,7 @@ final class FixedBillsTests: XCTestCase {
                 XCTAssertTrue(month.occurrences.isEmpty); XCTAssertEqual(month.remainingOutflow, 0); XCTAssertEqual(month.remainingInflow, 0)
                 XCTAssertEqual(month.overdueOutflow, 0); XCTAssertTrue(Finance.occurrences(in: ledger, now: now).isEmpty)
                 let stopped = try XCTUnwrap(FixedFlowArrangement.stopped(in: ledger, now: now).first)
-                XCTAssertEqual(stopped.detail, "10月22日停掉 · 16日那期" + (settled ? "已记" : "没要"))
+                XCTAssertEqual(stopped.detail, "10月22日停掉 · 10月16日那期" + (settled ? "已记" : "没要"))
                 XCTAssertEqual(try change.apply(to: &ledger).count, change.items.count)
                 let restored = try LedgerCodec.decode(LedgerCodec.encode(before))
                 XCTAssertEqual(Finance.funds(restored, now: now).available, funds.available)
@@ -875,12 +875,49 @@ final class FixedBillsTests: XCTestCase {
         ledger.plans = [today, future]
         XCTAssertEqual(FixedFlows.unsettled(planID: today.id, in: ledger, now: now).count, 1)
         try FixedFlows.stop(planID: today.id, resolution: .skip, in: ledger, now: now).apply(to: &ledger)
-        XCTAssertEqual(FixedFlowArrangement.stopped(in: ledger, now: now).first?.detail, "10月22日停掉 · 22日那期没要")
+        XCTAssertEqual(FixedFlowArrangement.stopped(in: ledger, now: now).first?.detail, "10月22日停掉 · 10月22日那期没要")
         let change = try FixedFlows.stop(planID: future.id, in: ledger, now: now)
         XCTAssertEqual(change.items, [.endPlan(future.id, now)]); try change.apply(to: &ledger)
         XCTAssertFalse(ledger.plans[1].active); XCTAssertTrue(ledger.entries.isEmpty)
         XCTAssertThrowsError(try FixedFlows.stop(planID: future.id, in: ledger, now: now))
         var empty = Ledger(); empty.plans = [today]; let before = empty
         XCTAssertThrowsError(try FixedFlows.stop(planID: today.id, resolution: .settle, in: empty, now: now)); XCTAssertEqual(empty, before)
+    }
+    func testStoppedDetailNamesThePeriodsMonthAcrossMonths() throws {
+        let stopDay = date("2026-12-10 09:00:00")
+        func plan(inflow: Bool = false) -> Plan {
+            Plan(title: inflow ? "工资" : "会员订阅", amount: 2500, dueDate: date("2026-11-12"), frequency: .monthly, inflow: inflow, nature: inflow ? .income : .expense)
+        }
+        // Paid in November, stopped before December's period: the period is November's, never 「12日」.
+        var ledger = fixture(); let paid = plan(); ledger.plans = [paid]
+        ledger.entries = [payment(paid, on: date("2026-11-12"), in: ledger)]
+        try FixedFlows.stop(planID: paid.id, in: ledger, now: stopDay).apply(to: &ledger)
+        XCTAssertEqual(FixedFlowArrangement.stopped(in: ledger, now: stopDay).first?.detail, "12月10日停掉 · 11月12日那期已记")
+        for resolution in [FixedFlowStopResolution.settle, .skip] {
+            var ledger = fixture(); let open = plan(); ledger.plans = [open]
+            try FixedFlows.stop(planID: open.id, resolution: resolution, in: ledger, now: stopDay).apply(to: &ledger)
+            XCTAssertEqual(FixedFlowArrangement.stopped(in: ledger, now: stopDay).first?.detail,
+                           "12月10日停掉 · 11月12日那期" + (resolution == .settle ? "已记" : "没要"))
+        }
+        // Stopped with November still open: 还没记 / 还没收到 name November too.
+        for inflow in [false, true] {
+            var ledger = fixture(); let open = plan(inflow: inflow); ledger.plans = [open]
+            try ChangeSet(source: "旧版", reason: "停掉", items: [.endPlan(open.id, stopDay)]).apply(to: &ledger)
+            XCTAssertEqual(FixedFlowArrangement.stopped(in: ledger, now: stopDay).first?.detail,
+                           "12月10日停掉 · 11月12日那期" + (inflow ? "还没收到" : "还没记"))
+        }
+    }
+    func testStoppedDetailNamesTheYearWhenItIsNotThisYear() throws {
+        var ledger = fixture()
+        let plan = Plan(title: "会员订阅", amount: 2500, dueDate: date("2026-12-12"), frequency: .monthly)
+        ledger.plans = [plan]; ledger.entries = [payment(plan, on: date("2026-12-12"), in: ledger)]
+        try FixedFlows.stop(planID: plan.id, in: ledger, now: date("2027-01-05 09:00:00")).apply(to: &ledger)
+        XCTAssertEqual(FixedFlowArrangement.stopped(in: ledger, now: date("2027-01-10")).first?.detail, "1月5日停掉 · 2026年12月12日那期已记")
+        var late = fixture(); let old = Plan(title: "会员订阅", amount: 2500, dueDate: date("2026-11-12"), frequency: .monthly)
+        late.plans = [old]; late.entries = [payment(old, on: date("2026-11-12"), in: late)]
+        try FixedFlows.stop(planID: old.id, in: late, now: date("2026-12-10 09:00:00")).apply(to: &late)
+        XCTAssertEqual(FixedFlowArrangement.stopped(in: late, now: date("2027-03-01")).first?.detail, "2026年12月10日停掉 · 2026年11月12日那期已记")
+        XCTAssertEqual(Dates.monthDay(date("2026-11-12"), relativeTo: date("2026-12-10")), "11月12日")
+        XCTAssertEqual(Dates.monthDay(date("2026-12-12"), relativeTo: date("2027-01-10")), "2026年12月12日")
     }
 }

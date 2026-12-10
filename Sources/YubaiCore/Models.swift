@@ -53,6 +53,12 @@ public enum Dates {
         let parts = calendar.dateComponents([.month, .day], from: date)
         return "\(parts.month!)月\(parts.day!)日"
     }
+    /// 「11月12日」, with the year in front when it is not `now`'s year (「2026年12月12日」), so a period is never read as
+    /// a different month or year.
+    public static func monthDay(_ date: Date, relativeTo now: Date) -> String {
+        let year = calendar.component(.year, from: date)
+        return (year == calendar.component(.year, from: now) ? "" : "\(year)年") + monthDay(date)
+    }
     public static func day(_ d: Date) -> Date { calendar.startOfDay(for: d) }
     public static func addDays(_ n: Int, to date: Date) -> Date { calendar.date(byAdding: .day, value: n, to: date)! }
     public static func addMonths(_ n: Int, to date: Date) -> Date { calendar.date(byAdding: .month, value: n, to: date)! }
