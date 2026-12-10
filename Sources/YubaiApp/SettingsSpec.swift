@@ -50,8 +50,6 @@ extension SettingsSpec {
     static let rowTile: CGFloat = 36 // OpenDesign yhu-11-ux-fixes.html v4 (#5): aligns with DS.Size.iconTile
     static let tileRadius: CGFloat = 0.25 // canvas SettingsMore.dc.html: brand tile radius / size
     static let glyphShare: CGFloat = 0.56 // canvas SettingsMore.dc.html: glyph / tile
-    static let monogramShare: CGFloat = 0.44 // canvas Settings.dc.html: monogram on tile
-    static let monogramMinimum: CGFloat = 10 // canvas Settings.dc.html: monogram on an 18 pt mark
     static let darkBrandLuminance = 0.08 // canvas SettingsMore.dc.html: near-black brands get a separator ring
     static let lightBrandLuminance = 0.7 // SPEC §3.1: light brands use an ink glyph
 
@@ -139,7 +137,6 @@ extension SettingsSpec {
     // canvas Settings.dc.html: DeepSeek key field
     static let key = DS.TextStyle(size: 16, lineHeight: 22, weight: .regular, tracking: 1, family: .num, relativeTo: .body, monospacedDigit: true)
     // canvas SettingsMore.dc.html: HK$ symbol
-    // canvas SettingsMore.dc.html: icon picker monogram
     // canvas Onboard.dc.html: step titles
     static let onboardTitle = DS.TextStyle(size: 28, lineHeight: 36, weight: .semibold, tracking: -0.3, family: .text, relativeTo: .largeTitle, monospacedDigit: false)
     // canvas Onboard.dc.html: account tile name

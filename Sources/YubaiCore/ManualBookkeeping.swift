@@ -406,6 +406,13 @@ public enum EntryTimeline {
 }
 
 public enum FixedFlows {
+    /// The category whose icon a fixed flow shows when no picked, brand or everyday icon fits (YHU-17):
+    /// its plan's; a shared rent has no plan, so its bill is 居住 and the flatmates' share 其他收入.
+    public static func iconCategory(planID: UUID?, inflow: Bool, in ledger: Ledger) -> String {
+        if let planID, let plan = ledger.plans.first(where: { $0.id == planID }) { return plan.category }
+        return inflow ? "其他收入" : "居住"
+    }
+
     public static func occurrences(in ledger: Ledger, adding plan: Plan? = nil, now: Date = Dates.now) -> [Occurrence] {
         var preview = ledger
         if let plan { preview.plans.append(plan) }

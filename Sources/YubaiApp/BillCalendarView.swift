@@ -10,20 +10,10 @@ struct BillBrandIcon: View {
     var inflow = false
     var size: CGFloat = YubaiSize.headerIconMax
     @Environment(AppStore.self) private var store
-    @Environment(\.colorScheme) private var scheme
-    private var icon: DS.Icon {
-        store.ledger.current.categories.first { $0.name == category && $0.income == inflow }.map(\.entryIcon) ?? .catOther
-    }
     var body: some View {
-        Group {
-            // The same brand / everyday tile as 固定收支's rows; with none, the category's icon.
-            if DSBrandCatalog.resolve(name: title, slug: slug) != nil {
-                DSBrandTile(name: title, slug: slug, size: size)
-            } else {
-                DSIconView(icon: icon, size: YubaiFont.row.size, color: scheme == .dark ? YubaiColor.label : YubaiColor.iconInk)
-                    .frame(width: size, height: size).background(YubaiColor.raised, in: RoundedRectangle(cornerRadius: YubaiRadius.control, style: .continuous))
-            }
-        }.accessibilityHidden(true)
+        // The same tile as 固定收支's rows and calendar (YHU-17): picked > brand / everyday > the category's icon.
+        DSBrandTile(name: title, slug: slug, size: size, shape: inflow ? .circle : .square,
+                    fallback: DSBrandCatalog.categoryIcon(category, inflow: inflow, in: store.ledger.current))
     }
 }
 
@@ -66,7 +56,8 @@ struct BillCalendarRow: View {
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: YubaiSpace.space8)) : AnyLayout(HStackLayout(spacing: YubaiSpace.space12))
         return layout {
             HStack(spacing: YubaiSpace.space12) {
-                BillBrandIcon(title: row.title, slug: plan?.iconSlug, category: plan?.category ?? "居住", inflow: row.inflow)
+                BillBrandIcon(title: row.title, slug: plan?.iconSlug,
+                          category: FixedFlows.iconCategory(planID: row.planID, inflow: row.inflow, in: store.ledger.current), inflow: row.inflow)
                 VStack(alignment: .leading, spacing: YubaiSpace.space2) {
                     HStack {
                         Text(row.title).yubaiFont(YubaiFont.rowTitle).lineLimit(1)

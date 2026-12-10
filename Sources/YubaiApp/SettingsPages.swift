@@ -155,7 +155,8 @@ struct RecurringView: View {
                 if let planID = row.planID { store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: planID) }
             } label: {
                 HStack(spacing: DS.Space.s12) {
-                    DSBrandTile(name: row.title, slug: plan?.iconSlug, size: SettingsSpec.rowTile, shape: row.inflow ? .circle : .square)
+                    DSBrandTile(name: row.title, slug: plan?.iconSlug, size: SettingsSpec.rowTile, shape: row.inflow ? .circle : .square,
+                                fallback: DSBrandCatalog.categoryIcon(planID: row.planID, inflow: row.inflow, in: ledger))
                     VStack(alignment: .leading, spacing: .zero) {
                         Text(row.title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1)
                         Text(status).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.warnInk).lineLimit(1)
@@ -242,7 +243,8 @@ struct RecurringView: View {
 
             VStack(spacing: .zero) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    stoppedRow(row, slug: ledger.plans.first { $0.id == row.id }?.iconSlug, separator: index > 0)
+                    stoppedRow(row, slug: ledger.plans.first { $0.id == row.id }?.iconSlug,
+                               fallback: DSBrandCatalog.categoryIcon(planID: row.id, inflow: row.inflow, in: ledger), separator: index > 0)
                         .transition(appear)
                 }
             }
@@ -255,10 +257,10 @@ struct RecurringView: View {
         .accessibilityIdentifier("recurringStoppedSection")
     }
 
-    private func stoppedRow(_ row: FixedFlowArrangement, slug: String?, separator: Bool) -> some View {
+    private func stoppedRow(_ row: FixedFlowArrangement, slug: String?, fallback: DS.Icon, separator: Bool) -> some View {
         Button { stoppedChoice = row } label: {
             HStack(spacing: DS.Space.s12) {
-                DSBrandTile(name: row.title, slug: slug, size: SettingsSpec.rowTile, shape: row.inflow ? .circle : .square)
+                DSBrandTile(name: row.title, slug: slug, size: SettingsSpec.rowTile, shape: row.inflow ? .circle : .square, fallback: fallback)
                 VStack(alignment: .leading, spacing: .zero) {
                     Text(row.title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink3).lineLimit(1)
                     Text(row.detail).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3).lineLimit(1)
@@ -325,7 +327,8 @@ struct RecurringView: View {
         let trailingColor: Color = isPending ? DS.Color.warnInk : DS.Color.ink
         return Button { store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: plan.id) } label: {
             HStack(spacing: DS.Space.s12) {
-                DSBrandTile(name: plan.title, slug: plan.iconSlug, size: SettingsSpec.rowTile, shape: plan.inflow ? .circle : .square)
+                DSBrandTile(name: plan.title, slug: plan.iconSlug, size: SettingsSpec.rowTile, shape: plan.inflow ? .circle : .square,
+                            fallback: DSBrandCatalog.categoryIcon(plan.category, inflow: plan.inflow, in: store.ledger.current))
                 VStack(alignment: .leading, spacing: .zero) {
                     Text(plan.title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(1)
                     Text(detail).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3).lineLimit(1)
@@ -434,7 +437,8 @@ private struct RecurringDayDrawer: View {
             motion.close(reduced: reduced) { openPlan(planID) }
         } label: {
             HStack(spacing: DS.Space.s12) {
-                DSBrandTile(name: row.title, slug: plan?.iconSlug, size: SettingsSpec.rowTile, shape: row.inflow ? .circle : .square)
+                DSBrandTile(name: row.title, slug: plan?.iconSlug, size: SettingsSpec.rowTile, shape: row.inflow ? .circle : .square,
+                            fallback: DSBrandCatalog.categoryIcon(planID: row.planID, inflow: row.inflow, in: ledger))
                 VStack(alignment: .leading, spacing: .zero) {
                     Text(row.title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1)
                     Text(caption).dsText(DS.Font.tCaption).foregroundStyle(statusColor).lineLimit(1)
@@ -477,6 +481,7 @@ struct SubscriptionCalendar: View {
         let planID: UUID?
         let name: String
         let slug: String?
+        let fallback: DS.Icon
         let income: Bool
         let due: Bool
     }
@@ -539,7 +544,9 @@ struct SubscriptionCalendar: View {
             let day = Dates.calendar.component(.day, from: row.date)
             let plan = row.planID.flatMap { plansByID[$0] }
             result[day, default: []].append(Mark(id: row.id, planID: row.planID, name: row.title,
-                                                 slug: plan?.iconSlug, income: row.inflow, due: row.state == .due))
+                                                 slug: plan?.iconSlug,
+                                                 fallback: DSBrandCatalog.categoryIcon(planID: row.planID, inflow: row.inflow, in: ledger),
+                                                 income: row.inflow, due: row.state == .due))
         }
         return result
     }
@@ -563,7 +570,7 @@ struct SubscriptionCalendar: View {
                     HStack(spacing: marks.count > 1 ? -SettingsSpec.markOverlap : .zero) {
                         ForEach(Array(marks.prefix(2).enumerated()), id: \.offset) { index, mark in
                             DSBrandTile(name: mark.name, slug: mark.slug, size: tileSize, shape: mark.income ? .circle : .square,
-                                        ring: index > 0 ? fill : nil)
+                                        ring: index > 0 ? fill : nil, fallback: mark.fallback)
                         }
                         if marks.count > 2 {
                             Text("+\(marks.count - 2)").dsText(SettingsSpec.more).foregroundStyle(DS.Color.ink3).padding(.leading, SettingsSpec.markOverlap)
