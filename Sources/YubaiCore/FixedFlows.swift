@@ -387,7 +387,8 @@ extension FixedFlows {
         let entries = ledger.entries.filter { addedEntryIDs.contains($0.id) && $0.deletedAt == nil && $0.date <= now && $0.planID == nil && $0.rentID == nil && !$0.fromReserve }
         var candidates: [UUID: [FixedFlowPaymentKey]] = [:], owners: [FixedFlowPaymentKey: Set<UUID>] = [:]
         let end = Dates.addDays(4, to: Dates.day(now)).addingTimeInterval(-0.001)
-        for plan in ledger.plans where plan.active {
+        // A deleted plan's open periods no longer remind (YHU-13), so new bills do not attach to them either.
+        for plan in ledger.plans where plan.active && plan.deletedAt == nil {
             if Payday.isSalaryPlan(plan) {
                 for entry in entries where Payday.isSalary(entry) {
                     guard let day = Payday.receiptOccurrence(for: entry, plan: plan, in: ledger) else { continue }
