@@ -16,7 +16,7 @@ DS_MODULE = 'YubaiDesignSystem/'
 DS_HEX_FILES = {'Tokens/DSTheme.swift', 'Tokens/YubaiColor.swift', 'Tokens/YubaiShadow.swift'}
 # Design-system fields with their own native text input; every other module
 # input goes through RowTextInput / NativeRowInput.
-DS_INPUT_FILES = {'Components/DSAskField.swift', 'Components/DSFormTextField.swift', 'Components/DSHomeSearchField.swift', 'Components/DSInlineTextField.swift', 'Components/DSSearchField.swift'}
+DS_INPUT_FILES = {'Components/DSAskField.swift', 'Components/DSFormTextField.swift', 'Components/DSHomeSearchField.swift', 'Components/DSInlineTextField.swift', 'Components/DSRowField.swift', 'Components/DSSearchField.swift'}
 # Shared components that read AppStore or the root shell, so they stay in the
 # app. They keep the design-system rules they had inside DesignSystem.swift.
 SHARED_APP_FILES = {'AmountEntrySheet.swift', 'AppErrorPresenter.swift', 'ConfirmationSheet.swift', 'DestinationGlyph.swift',

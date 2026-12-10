@@ -189,16 +189,13 @@ struct QuickCardsView: View {
                     })
                 }
                 // A new card can be pointed at an account before its first Apple Pay bill.
-                Button { store.navigation.settingsSheet = .captureAddCard } label: {
-                    HStack(spacing: DS.Space.s12) {
-                        DSIconView(icon: .add, size: SettingsSpec.calendarArrow, color: DS.Color.accentInk)
-                        Text("添加卡").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.accentInk).dsFillWidth()
-                    }
-                    .padding(.trailing, DS.Space.s16).frame(minHeight: SettingsSpec.row)
-                    .overlay(alignment: .top) { if !cards.isEmpty { DS.Color.separator.frame(height: DS.Stroke.hairline) } }
-                    .contentShape(Rectangle())
+                // YHU-18: the card's name is written on this row; Return goes on to its account (no keyboard there).
+                InlineAddRow(title: "添加卡", placeholder: "卡名", identifier: "quickAddCard", separator: !cards.isEmpty,
+                             metrics: InlineRowMetrics(minHeight: SettingsSpec.row, trailing: DS.Space.s16),
+                             iconSize: SettingsSpec.calendarArrow, iconGap: DS.Space.s12, continues: false) { name in
+                    store.navigation.settingsSheet = .captureCard(name)
+                    return .saved
                 }
-                .dsPressStyle().accessibilityIdentifier("quickAddCard")
                 .padding(.leading, DS.Space.s16)
                 .dsCardRow(first: cards.isEmpty, last: true)
                 Color.clear.frame(height: DS.Space.s28).dsPlainRow()
@@ -206,6 +203,7 @@ struct QuickCardsView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .environment(\.defaultMinListRowHeight, .zero)
         }
         .background(DS.Color.bg.ignoresSafeArea())
@@ -321,21 +319,16 @@ struct QuickMerchantRule: Identifiable {
 }
 
 /// 卡对应的账户 · 选账户: the accounts in use; picking one saves and closes.
-/// With no card yet (添加卡) the name comes first; a name already on the list edits that card.
+/// A new card's name is written on the list's last row first (YHU-18), so this sheet never raises the keyboard.
 struct CaptureCardSheet: View {
-    let card: String?
+    let card: String
     @Environment(AppStore.self) private var store
-    @State private var name = ""
 
     var body: some View {
         let ledger = store.ledger.current
-        let typed = card ?? name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typed = card
         let current = QuickCapture.account(forCard: typed, in: ledger)
-        SettingsSheetFrame(title: card ?? "添加卡", identifier: "captureCardSheet") { close in
-            if card == nil {
-                DSInlineTextField(title: "卡名", text: $name).padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4)
-                    .accessibilityIdentifier("captureCardName")
-            }
+        SettingsSheetFrame(title: card, identifier: "captureCardSheet") { close in
             DSPeriodOptionGroup(options: ledger.visibleAccounts.filter { !$0.archived }.map { .init(id: $0.id.uuidString, title: $0.name) },
                                 selection: current?.uuidString ?? "", rowHeight: SettingsSpec.row, identifierPrefix: "captureCardAccount_") { value in
                 guard let id = UUID(uuidString: value), !typed.isEmpty else { return }

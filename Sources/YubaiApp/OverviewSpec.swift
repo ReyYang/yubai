@@ -31,6 +31,7 @@ extension OverviewSpec {
     static let recoveryPersonHeight: CGFloat = 56 // canvas Q-Recover: AA 每人一行 56
     static let recoveryReceive: CGFloat = 36 // canvas Q-Recover: 「收到了」按钮高 36
     static let recoveryListTop: CGFloat = 24 // canvas Q-Recover: 总数到列表 24
+    static let recoveryAmountBox: CGFloat = 64 // canvas YHU-18 K08: 行内展开里的金额框高 64
     static let recoveriesEmptyTop: CGFloat = 120 // canvas Q-Recover: 「都收回了」离总数 120
     static let disabledOpacity = 0.4 // canvas Account-Reconcile.dc.html: zero difference apply state
 
