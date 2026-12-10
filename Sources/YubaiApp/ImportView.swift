@@ -143,7 +143,7 @@ struct ImportView: View {
             guard !selection.isEmpty else { return }
             enqueue(selection.enumerated().map { ImportQueueFile(input: .photo($0.element), name: "截图 \($0.offset + 1)") }); photos = []
         }
-        .onChange(of: showAccount) { _, show in if show { showAccount = false; store.navigation.settingsSheet = .accountAdd(nil, onboarding: false) } }
+        .navigationDestination(isPresented: $showAccount) { AccountAddPage() }
         .overlay {
             // 拍小票 opens as its own reveal sheet over this page (导入 is itself in a sheet, above the root's).
             // Registered as `navigation.importReceipt` (one stable request) so a shortcut asks before replacing it.
@@ -162,15 +162,13 @@ struct ImportView: View {
             }.environment(store).yubaiSheetBackground()
         }
         .dsDrawerSheet(isPresented: $showScreenshot, style: .tall) { NavigationStack { screenshotOriginal }.environment(store).yubaiSheetBackground() }
-        .dsDrawerSheet(item: $editingScreenshotRow, style: .tall) { row in
-            if let entry = row.entry {
-                NavigationStack {
-                    ImportScreenshotEntryEditor(entry: entry) { edited in
-                        rowEdits[row.line] = edited
-                        if let index = preview?.rows.firstIndex(where: { $0.id == row.id }) { preview?.rows[index].entry = edited }
-                        screenshotConfirmed = false
-                    }
-                }.environment(store).yubaiSheetBackground()
+        .navigationDestination(isPresented: Binding(get: { editingScreenshotRow != nil }, set: { if !$0 { editingScreenshotRow = nil } })) {
+            if let row = editingScreenshotRow, let entry = row.entry {
+                ImportScreenshotEntryEditor(entry: entry) { edited in
+                    rowEdits[row.line] = edited
+                    if let index = preview?.rows.firstIndex(where: { $0.id == row.id }) { preview?.rows[index].entry = edited }
+                    screenshotConfirmed = false
+                }.pushedForm()
             }
         }
         .onChange(of: store.ledger.accounts.count) { _, _ in

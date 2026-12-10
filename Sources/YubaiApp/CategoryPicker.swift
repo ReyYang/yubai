@@ -9,6 +9,7 @@ struct CategoryPicker: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.surfacePresentations) private var presentations
+    @Environment(\.surfaceNavigation) private var navigation
     let income: Bool
     var selected: CategoryAssignment? = nil
     var suggested: String? = nil
@@ -37,6 +38,15 @@ struct CategoryPicker: View {
     }
     private func add(parent: String?) {
         if let addInline { addInline(parent); return }
+        // YHU-18: naming a category types text, so it is pushed on this surface's stack where there is one.
+        if navigation.available {
+            navigation.push {
+                CategoryAdditionSheet(income: income, parent: parent, applyingCount: applyingCount) { addition in
+                    choose(addition.assignment, addition)
+                }.pushedForm()
+            }
+            return
+        }
         presentations.presentSheet {
             NavigationStack {
                 CategoryAdditionSheet(income: income, parent: parent, applyingCount: applyingCount) { addition in

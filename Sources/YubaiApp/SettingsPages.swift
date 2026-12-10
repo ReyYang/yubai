@@ -606,6 +606,8 @@ struct CategorySettingsView: View {
     @State private var open: String?
     @State private var menu: (category: String, sub: String)?
     @State private var renaming: (category: String, sub: String)?
+    /// YHU-18: 添加 / 编辑分类 is a pushed page; nil name adds one.
+    @State private var editingCategory: (name: String?, income: Bool)?
     @FocusState private var renameFocused: Bool
     @Environment(\.dsReduceMotion) private var reduced
 
@@ -615,7 +617,7 @@ struct CategorySettingsView: View {
         let _ = SettingsRenderCounts.hit("categoriesBody")
         let categories = store.ledger.current.orderedCategories(income: income)
         VStack(spacing: .zero) {
-            OverviewNavigationBar(title: "分类", add: { store.navigation.settingsSheet = .addCategory(income: income) }, addLabel: "添加分类")
+            OverviewNavigationBar(title: "分类", add: { editingCategory = (nil, income) }, addLabel: "添加分类")
             DSSegmented(options: ["支出", "收入"], selection: $segment, width: SettingsSpec.segmentWidth, identifierPrefix: "categoriesDirection_")
                 .padding(.top, SettingsSpec.headerTop)
             ScrollView {
@@ -646,6 +648,9 @@ struct CategorySettingsView: View {
                 .transition((reduced ? AnyTransition.opacity : .scale(scale: DSInteraction.floatScale).combined(with: .opacity))
                     .animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
             }
+        }
+        .navigationDestination(isPresented: Binding(get: { editingCategory != nil }, set: { if !$0 { editingCategory = nil } })) {
+            if let editingCategory { CategoryEditorPage(existingName: editingCategory.name, income: editingCategory.income) }
         }
         .onChange(of: segment) { open = nil; renaming = nil }
         .onAppear { if open == nil, let fixture = store.settingsFixture?.openCategory { open = fixture } }
@@ -716,7 +721,7 @@ struct CategorySettingsView: View {
                         }
                         Spacer(minLength: DS.Space.s8)
                         if !category.isCatchAll {
-                            Button { store.navigation.settingsSheet = .editCategory(name: category.name, income: income) } label: {
+                            Button { editingCategory = (category.name, income) } label: {
                                 Text("编辑").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.ink2)
                                     .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.rowSub, alignment: .trailing)
                                     .contentShape(Rectangle())

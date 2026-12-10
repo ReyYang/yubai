@@ -8,9 +8,7 @@ import UIKit
 /// Every settings, account and first-open sheet. One stable root host presents them.
 enum SettingsSheet: Hashable, Identifiable {
     case cycle, saving, appearance, export, weeklyTime
-    case addCategory(income: Bool), editCategory(name: String, income: Bool)
     case captureCard(String), captureMerchant(String)
-    case accountAdd(AccountType?, onboarding: Bool)
     case accountType(UUID), accountLimit(UUID), accountDay(UUID, statement: Bool)
     var id: Self { self }
 }
@@ -71,11 +69,8 @@ struct SettingsSheetHost: View {
         case .appearance: AppearanceSheet()
         case .export: ExportSheet()
         case .weeklyTime: WeeklyTimeSheet()
-        case .addCategory(let income): CategoryEditorSheet(existingName: nil, income: income)
-        case let .editCategory(name, income): CategoryEditorSheet(existingName: name, income: income)
         case .captureCard(let card): CaptureCardSheet(card: card)
         case .captureMerchant(let key): CaptureMerchantSheet(key: key)
-        case let .accountAdd(type, onboarding): AccountAddSheet(type: type ?? .debit, onboarding: onboarding)
         case .accountType(let id): AccountTypeSheet(accountID: id)
         case .accountLimit(let id): CreditLimitSheet(accountID: id)
         case let .accountDay(id, statement): AccountDaySheet(accountID: id, statement: statement)
@@ -520,89 +515,6 @@ enum ExportFailure {
     }
 }
 
-/// Add or edit a category (name + 48 expense / 18 income icons) from Settings (YHU-11 #9 / 6A).
-struct CategoryEditorSheet: View {
-    let existingName: String?
-    let income: Bool
-    @Environment(AppStore.self) private var store
-    @State private var text = ""
-    @State private var pickedIcon: DS.Icon?
-    @State private var loaded = false
-
-    private var existing: YubaiCore.Category? {
-        guard let existingName else { return nil }
-        return store.ledger.current.categories.first { $0.name == existingName && $0.income == income }
-    }
-
-    private var title: String {
-        if existingName != nil { return "编辑分类" }
-        return income ? "添加收入分类" : "添加支出分类"
-    }
-
-    private var displayedIcon: DS.Icon {
-        if let pickedIcon { return pickedIcon }
-        if let existing { return existing.entryIcon }
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !clean.isEmpty {
-            return DS.Icon(ledgerCategory: YubaiCore.Category(clean, income: income))
-        }
-        return income ? .incSalary : .catTag
-    }
-
-    private var canSave: Bool {
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return false }
-        if let existingName {
-            let iconChanged = pickedIcon != nil && pickedIcon != existing?.entryIcon
-            return clean != existingName || iconChanged
-        }
-        return true
-    }
-
-    var body: some View {
-        SettingsSheetFrame(title: title, identifier: "categoryNameSheet") { close in
-            VStack(spacing: DS.Space.s16) {
-                displayedIcon.view(size: EntrySpec.editIcon, color: DS.Color.accentInk)
-                    .frame(width: EntrySpec.editCircle, height: EntrySpec.editCircle)
-                    .background(DS.Color.accentSoft, in: Circle())
-                    .accessibilityHidden(true)
-                DSInlineTextField(title: "名称", text: $text, autoFocus: false, onSubmit: { commit(close) })
-                    .accessibilityIdentifier("categoryName")
-                CategoryIconGrid(income: income, selected: displayedIcon) { icon in
-                    pickedIcon = icon
-                }
-                .padding(.vertical, DS.Space.s12)
-                .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
-                DSButton("完成", enabled: canSave) { commit(close) }
-                    .accessibilityIdentifier("categoryNameDone")
-            }
-            .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s4).padding(.bottom, DS.Space.s20)
-        }
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            if let existingName { text = existingName }
-        }
-    }
-
-    private func commit(_ close: @escaping () -> Void) {
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        let income = income, existingName = existingName, picked = pickedIcon
-        let ok = store.update(title, entryMotion: false, showToast: false) { ledger in
-            if let old = existingName {
-                if clean != old { try CategoryModel.rename(old, to: clean, income: income, in: &ledger) }
-                if let picked { try CategoryModel.setIcon(picked.rawValue, category: clean, income: income, in: &ledger) }
-            } else {
-                var added = YubaiCore.Category(clean, income: income)
-                added.icon = picked?.rawValue
-                try CategoryModel.add(added, in: &ledger)
-            }
-        }
-        if ok { close() }
-    }
-}
-
 struct WeeklyTimeSheet: View {
     @Environment(AppStore.self) private var store
     @State private var time = WeeklyReviewTime.standard
@@ -667,126 +579,6 @@ struct WeeklyTimeSheet: View {
 }
 
 // MARK: Accounts
-
-struct AccountAddSheet: View {
-    let onboarding: Bool
-    @Environment(AppStore.self) private var store
-    @State private var type: AccountType
-    @State private var name: String
-    @State private var keypad = EntryKeypad()
-    @State private var replace = false
-    @State private var loaded = false
-    @FocusState private var nameFocused: Bool
-    @State private var problem: AccountFormCheck.Problem?
-    @State private var pulse = 0
-    @AccessibilityFocusState private var problemFocus: AccountFormCheck.Field?
-
-    init(type: AccountType, onboarding: Bool) {
-        self.onboarding = onboarding
-        _type = State(initialValue: type)
-        _name = State(initialValue: type.defaultName)
-    }
-
-    var body: some View {
-        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        SettingsSheetFrame(title: "添加账户", identifier: "accountAddSheet") { close in
-            VStack(spacing: .zero) {
-                VStack(spacing: .zero) {
-                    DSTypeGrid(items: AccountType.gridItems, selection: type.rawValue) { id in
-                        guard let next = AccountType(rawValue: id) else { return }
-                        if name.isEmpty || AccountType.allCases.contains(where: { $0.defaultName == name }) { name = next.defaultName }
-                        type = next
-                    }
-                    DSInlineTextField(title: "名称", text: $name, autoFocus: false, embedded: true)
-                        .focused($nameFocused)
-                        .accessibilityIdentifier("accountName")
-                        .accessibilityFocused($problemFocus, equals: .name)
-                        .padding(.horizontal, SettingsSpec.cardInset).frame(minHeight: SettingsSpec.nameField)
-                        .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
-                                .strokeBorder(nameFocused ? DS.Color.accent : DS.Color.separator, lineWidth: nameFocused ? DS.Stroke.focus : DS.Stroke.hairline)
-                        }
-                        .fieldProblem(problem?.field == .name ? problem?.message : nil, trigger: problem?.field == .name ? pulse : 0)
-                        .padding(.top, SettingsSpec.chipsTop)
-                    VStack(alignment: .leading, spacing: OverviewSpec.headingGap) {
-                        Text(type.balanceLabel).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
-                        Text(SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText))
-                            .dsText(DS.Font.nSpineLg).foregroundStyle(DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-                            .accessibilityIdentifier("accountBalance")
-                    }
-                    .padding(.horizontal, SettingsSpec.cardInset).padding(.vertical, SettingsSpec.balanceTop)
-                    .frame(maxWidth: .infinity, minHeight: SettingsSpec.balanceBox, alignment: .leading)
-                    .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
-                            .strokeBorder(nameFocused ? DS.Color.separator : DS.Color.accent, lineWidth: nameFocused ? DS.Stroke.hairline : DS.Stroke.focus)
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture { nameFocused = false }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityFocused($problemFocus, equals: .balance)
-                    .fieldProblem(problem?.field == .balance ? problem?.message : nil, trigger: problem?.field == .balance ? pulse : 0)
-                    .padding(.top, SettingsSpec.balanceTop)
-                }.padding(.top, DS.Space.s4)
-                DSButton("添加", enabled: problem == nil && !clean.isEmpty) { save(close) }.accessibilityIdentifier("saveAccount")
-                    .opacity(problem == nil ? 1 : SettingsSpec.problemDimmed)
-                    .padding(.top, OverviewSpec.valuationApplyTop)
-            }.padding(.horizontal, DS.Space.s20).padding(.bottom, OverviewSpec.valuationApplyTop)
-            if !nameFocused {
-                DSKeypad(onKey: press, variant: .digits)
-                    .frame(height: OverviewSpec.valuationTrayHeight, alignment: .top)
-                    .background(DS.Color.tray)
-            }
-        }
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            if onboarding, let draft = store.navigation.onboarding.accounts.first(where: { $0.type == type }) {
-                name = draft.name; keypad = EntryKeypad(amount: draft.amount ?? 0); replace = true
-            }
-            if let fixture = store.settingsFixture?.accountAdd { name = fixture.name; keypad = EntryKeypad(amount: fixture.amount); replace = true }
-        }
-        // Changing the marked row clears it at once; leaving the name row checks it.
-        .onChange(of: name) { _, _ in if problem?.field == .name { problem = nil } }
-        .onChange(of: keypad) { _, _ in if problem?.field == .balance { problem = nil } }
-        .onChange(of: nameFocused) { _, focused in
-            guard !focused, problem == nil, let found = nameProblem(name) else { return }
-            mark(found)
-        }
-    }
-
-    private func press(_ key: String) {
-        if replace { keypad.reset(); replace = false }
-        keypad.press(key)
-    }
-
-    /// 首次打开 checks against the other cards (picked or not; this card's own when editing it), the rest against the ledger.
-    private func nameProblem(_ name: String) -> AccountFormCheck.Problem? {
-        onboarding ? AccountFormCheck.nameProblem(name, among: store.navigation.onboarding.names(except: store.navigation.onboarding.editing))
-                   : AccountFormCheck.nameProblem(name, in: store.ledger.current)
-    }
-
-    /// Marks the topmost problem row: border, reason, one shake, VoiceOver lands on it.
-    private func mark(_ found: AccountFormCheck.Problem) {
-        problem = found; pulse &+= 1; problemFocus = found.field
-        #if os(iOS)
-        AccessibilityNotification.Announcement((found.field == .name ? "名称，" : type.balanceLabel + "，") + found.message).post()
-        #endif
-    }
-
-    private func save(_ close: @escaping () -> Void) {
-        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines), amount = keypad.amount ?? 0
-        guard !clean.isEmpty else { return }
-        if let found = nameProblem(clean) ?? AccountFormCheck.balanceProblem(amount) { mark(found); return }
-        if onboarding {
-            store.navigation.onboarding.upsert(OnboardingAccount(type: type, name: clean, amount: amount, selected: true))
-            close(); return
-        }
-        let draft = Accounts.Draft(name: clean, kind: type.kind, balance: type == .credit ? -amount : amount)
-        if store.update("添加账户", entryMotion: false, { try Accounts.add(draft, in: &$0, now: store.ledger.financialNow) }) { close() }
-    }
-}
 
 struct AccountTypeSheet: View {
     let accountID: UUID

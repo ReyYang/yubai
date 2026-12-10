@@ -37,17 +37,19 @@ struct FrequentEntriesView: View {
                 }
             }
             .background(DS.Color.bg.ignoresSafeArea())
-            .accessibilityHidden(editorDraft != nil)
-            .allowsHitTesting(editorDraft == nil)
 
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("frequentEntriesPage")
+        // YHU-18: 新建 / 编辑常用 types a purpose, so it is a pushed page; its amount takes the slot's 3×4 keypad.
+        .navigationDestination(isPresented: Binding(get: { editorDraft != nil }, set: { if !$0 { editorDraft = nil } })) {
             if let draft = editorDraft {
-                FrequentEntryEditorOverlay(
+                FrequentEntryEditorPage(
                     initial: draft,
                     suggestions: draft.editingID == nil ? suggestions : [],
                     expenseCategories: expenseCategories,
                     incomeCategories: incomeCategories,
                     accounts: usableAccounts,
-                    close: { editorDraft = nil },
                     save: { saveDraft($0) },
                     delete: { id, purpose in
                         editorDraft = nil
@@ -57,8 +59,6 @@ struct FrequentEntriesView: View {
                 .id(draft.token)
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("frequentEntriesPage")
         .dsEdgeSwipeBack()
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
@@ -319,33 +319,36 @@ private struct FrequentDraft: Equatable {
 }
 
 /// Self-drawn drawer for creating or editing a manual「常用」template across expense, income, and transfer.
-private struct FrequentEntryEditorOverlay: View {
+private struct FrequentEntryEditorPage: View {
     let suggestions: [EntryHistory.Repeat]
     let expenseCategories: [YubaiCore.Category]
     let incomeCategories: [YubaiCore.Category]
     let accounts: [Account]
-    let close: () -> Void
     let save: (FrequentDraft) -> Bool
     let delete: (String, String) -> Void
 
     @Environment(\.dsReduceMotion) private var reduced
-    @State private var motion = EntrySheetMotion(settled: false)
+    @Environment(\.dismiss) private var dismiss
     @State private var draft: FrequentDraft
+    private let initial: FrequentDraft
+    @State private var amount: SlotAmount
+    @State private var amountActive = false
+    @FocusState private var purposeFocused: Bool
 
     init(initial: FrequentDraft, suggestions: [EntryHistory.Repeat],
          expenseCategories: [YubaiCore.Category], incomeCategories: [YubaiCore.Category],
          accounts: [Account],
-         close: @escaping () -> Void,
          save: @escaping (FrequentDraft) -> Bool,
          delete: @escaping (String, String) -> Void) {
         self.suggestions = suggestions
         self.expenseCategories = expenseCategories
         self.incomeCategories = incomeCategories
         self.accounts = accounts
-        self.close = close
         self.save = save
         self.delete = delete
+        self.initial = initial
         _draft = State(initialValue: initial)
+        _amount = State(initialValue: SlotAmount(try? Money.parse(initial.amountText)))
     }
 
     private var isEditing: Bool { draft.editingID != nil }
@@ -373,96 +376,52 @@ private struct FrequentEntryEditorOverlay: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismissDrawer).ignoresSafeArea()
-                VStack(spacing: .zero) {
-                    VStack(spacing: .zero) {
-                        EntryGrabber()
-                        HStack {
-                            Button(action: dismissDrawer) {
-                                DSIconView(icon: .close, size: DS.Size.icon, color: DS.Color.ink3)
-                                    .frame(width: DS.Size.tapMin, height: DS.Size.tapMin).contentShape(Rectangle())
-                            }.dsPressStyle().accessibilityLabel("关闭").accessibilityIdentifier("closeFrequentEditor")
-                            Spacer(minLength: .zero)
-                            Text(isEditing ? "编辑常用" : "新建常用")
-                                .dsText(DS.Font.tTitle).foregroundStyle(DS.Color.ink)
-                                .accessibilityAddTraits(.isHeader)
-                            Spacer(minLength: .zero)
-                            Button(action: commit) {
-                                Text(isEditing ? "保存" : "加上")
-                                    .dsText(DS.Font.tLabelStrong)
-                                    .foregroundStyle(DS.Color.accentInk)
-                                    .opacity(canSave ? 1 : DSInteraction.reducedPressOpacity)
-                                    .padding(.horizontal, DS.Space.s8)
-                                    .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin)
-                                    .contentShape(Rectangle())
-                            }
-                            .dsPressStyle()
-                            .disabled(!canSave)
-                            .accessibilityIdentifier("saveFrequentEntry")
-                        }
-                        .padding(.horizontal, DS.Space.s12)
-                    }
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
-                        .onChanged { motion.drag($0) }
-                        .onEnded { motion.release($0, reduced: reduced, onClose: close) })
-
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DS.Space.s16) {
-                            natureSegment
-                            if !isEditing && !suggestions.isEmpty {
-                                suggestionsSection
-                            }
-                            purposeAndAmountCard
-                            if draft.nature != .transfer && !activeCategories.isEmpty {
-                                categorySection
-                            }
-                            if !accounts.isEmpty {
-                                if draft.nature == .transfer {
-                                    transferAccountsSection
-                                } else {
-                                    accountCard(title: draft.nature == .income ? "收款账户" : "账户",
-                                                selectedID: draft.accountID, excludedID: nil,
-                                                identifierPrefix: "frequentAccount_") { id in
-                                        draft.accountID = id
-                                    }
-                                }
-                            }
-                            if let editingID = draft.editingID {
-                                Button {
-                                    motion.close(reduced: reduced) { delete(editingID, draft.purpose) }
-                                } label: {
-                                    Text("删除常用").dsText(DS.Font.tBody).fontWeight(.semibold)
-                                        .foregroundStyle(DS.Color.warnStrong)
-                                        .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
-                                        .dsPill(DS.Color.warnSoft)
-                                        .contentShape(Capsule(style: .continuous))
-                                }
-                                .dsPressStyle()
-                                .accessibilityIdentifier("deleteFrequentInEditor")
-                            }
-                        }
-                        .padding(.horizontal, DS.Space.s20)
-                        .padding(.top, DS.Space.s8)
-                        .padding(.bottom, max(DS.Space.s20, geo.safeAreaInsets.bottom + DS.Space.s12))
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollIndicators(.hidden)
-                    .scrollDismissesKeyboard(.interactively)
+        FormPage(title: isEditing ? "编辑常用" : "新建常用", action: isEditing ? "保存" : "加上", enabled: canSave,
+                 dirty: draft.purpose != initial.purpose || draft.amountText != initial.amountText,
+                 identifier: "frequentEditorSheet", actionIdentifier: "saveFrequentEntry", save: commit) {
+            VStack(alignment: .leading, spacing: DS.Space.s16) {
+                natureSegment
+                if !isEditing && !suggestions.isEmpty {
+                    suggestionsSection
                 }
-                .frame(maxHeight: geo.size.height, alignment: .bottom)
-                .fixedSize(horizontal: false, vertical: true)
-                .background(DS.Color.bg)
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
-                .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close, fill: DS.Color.bg))
-                .accessibilityElement(children: .contain)
-                .accessibilityAddTraits(.isModal)
-                .accessibilityAction(.escape, dismissDrawer)
-                .accessibilityIdentifier("frequentEditorSheet")
+                purposeAndAmountCard
+                if draft.nature != .transfer && !activeCategories.isEmpty {
+                    categorySection
+                }
+                if !accounts.isEmpty {
+                    if draft.nature == .transfer {
+                        transferAccountsSection
+                    } else {
+                        accountCard(title: draft.nature == .income ? "收款账户" : "账户",
+                                    selectedID: draft.accountID, excludedID: nil,
+                                    identifierPrefix: "frequentAccount_") { id in
+                            draft.accountID = id
+                        }
+                    }
+                }
+                if let editingID = draft.editingID {
+                    Button {
+                        delete(editingID, draft.purpose)
+                    } label: {
+                        Text("删除常用").dsText(DS.Font.tBody).fontWeight(.semibold)
+                            .foregroundStyle(DS.Color.warnStrong)
+                            .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
+                            .dsPill(DS.Color.warnSoft)
+                            .contentShape(Capsule(style: .continuous))
+                    }
+                    .dsPressStyle()
+                    .accessibilityIdentifier("deleteFrequentInEditor")
+                }
             }
-            .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .keypadSlot(active: amountActive && !purposeFocused) { key in
+            amount.press(key)
+            draft.amountText = amount.amount.map { Money.input($0) } ?? ""
+        }
+        .onChange(of: purposeFocused) { _, focused in if focused { amountActive = false } }
+        .onChange(of: draft.amountText) { _, text in
+            // A suggestion fills the amount: the keypad starts from it.
+            if (try? Money.parse(text)) != amount.amount { amount = SlotAmount(try? Money.parse(text)) }
         }
     }
 
@@ -522,8 +481,11 @@ private struct FrequentEntryEditorOverlay: View {
             HStack(spacing: DS.Space.s8) {
                 Text("用途").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink3)
                     .frame(width: HomeSpec.frequentLabelWidth, alignment: .leading)
-                DSInlineTextField(title: "写用途", text: $draft.purpose, autoFocus: false, embedded: true, font: DS.Font.tBody) {}
+                DSInlineTextField(title: "写用途", text: $draft.purpose, autoFocus: false, embedded: true, font: DS.Font.tBody) {
+                    purposeFocused = false; amountActive = true
+                }
                     .submitLabel(.next)
+                    .focused($purposeFocused)
                     .accessibilityIdentifier("frequentEntryPurpose")
             }
             .padding(.horizontal, DS.Space.s16)
@@ -532,8 +494,16 @@ private struct FrequentEntryEditorOverlay: View {
             HStack(spacing: DS.Space.s8) {
                 Text("金额").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink3)
                     .frame(width: HomeSpec.frequentLabelWidth, alignment: .leading)
-                DSFormTextField(label: "金额", prompt: "0.00", text: $draft.amountText, font: DS.Font.nSpine,
-                                amount: true, identifier: "frequentEntryAmount")
+                Button { purposeFocused = false; amountActive = true } label: {
+                    Text(amount.text).dsText(DS.Font.nSpine).monospacedDigit()
+                        .foregroundStyle(amountActive && !purposeFocused ? DS.Color.accentInk : DS.Color.ink)
+                        .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .dsPressStyle()
+                .accessibilityLabel("金额")
+                .accessibilityValue(amount.text)
+                .accessibilityIdentifier("frequentEntryAmount")
             }
             .padding(.horizontal, DS.Space.s16)
             .frame(minHeight: DS.Size.rowBill)
@@ -666,12 +636,8 @@ private struct FrequentEntryEditorOverlay: View {
         }
     }
 
-    private func dismissDrawer() {
-        motion.close(reduced: reduced, onClose: close)
-    }
-
     private func commit() {
-        guard !motion.closing, save(draft) else { return }
-        motion.close(reduced: reduced, sealed: true, onClose: close)
+        guard save(draft) else { return }
+        dismiss()
     }
 }

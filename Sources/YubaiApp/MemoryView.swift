@@ -27,8 +27,8 @@ struct MemoryView: View {
                 }
             }
         }.navigationTitle("余白记得的").yubaiNavigation()
-            .dsDrawerSheet(item: $editing, style: .tall) { note in
-                NavigationStack { MemoryEditor(note: note) }.environment(store).appErrors().yubaiSheetBackground()
+            .navigationDestination(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+                if let editing { MemoryEditor(note: editing).pushedForm() }
             }
             .toolbar { ToolbarItem(placement: .primaryAction) { Text("\(notes.count) 条").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary) } }
     }

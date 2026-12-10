@@ -44,6 +44,8 @@ enum TabRoute: Hashable {
     case filteredBills(categories: Set<String> = [], interval: DateInterval? = nil, entryIDs: Set<UUID>)
     case cycleBills
     case recurring, categorySettings, aiSettings, accountEdit(UUID), wishesHub
+    /// YHU-18 推页面: forms that type text.
+    case accountAdd
 }
 
 struct TabNavigationLink<Content: View, Label: View>: View {
@@ -484,6 +486,7 @@ struct RootView: View {
         case .aiSettings: AISettingsView()
         case .wishesHub: WishesHubView()
         case .accountEdit(let id): AccountEditView(accountID: id)
+        case .accountAdd: AccountAddPage()
         case .savingRule: SavingsView()
         case .reserve: ReserveView()
         case .weekly(let id): weeklyDestination(id)

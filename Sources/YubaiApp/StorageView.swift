@@ -7,6 +7,7 @@ struct StorageView: View {
     @State private var usage: StorageUsage?
     @State private var clearing = false
     @State private var sheet: StorageSheetDestination?
+    @State private var erasing = false
     private var attachments: StorageAttachments.Classification { StorageAttachments.classify(in: store.ledger.current) }
     private var attachmentSummary: String {
         var parts: [String] = []
@@ -55,7 +56,7 @@ struct StorageView: View {
             }
         }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("storagePage")
             .fixedBottomBar() {
-                Button { sheet = .erase } label: {
+                Button { erasing = true } label: {
                     Text("抹掉全部数据").yubaiFont(YubaiFont.row).foregroundStyle(YubaiColor.amberInk)
                         .frame(maxWidth: .infinity, minHeight: YubaiSize.headerHeight)
                         .background(YubaiColor.card, in: Capsule()).contentShape(Capsule())
@@ -73,12 +74,13 @@ struct StorageView: View {
                     }.buttonStyle(DestructiveButtonStyle())
                 }.environment(store)
             }
+            .navigationDestination(isPresented: $erasing) { StorageEraseSheet(recoveryCount: usage?.recoveryCount).pushedForm() }
+            .onChange(of: erasing) { _, open in if !open { Task { await refreshUsage() } } }
             .dsDrawerSheet(item: $sheet, style: .tall, onDismiss: { Task { await refreshUsage() } }) { destination in
                 // Both destinations share the stationary page light.
                 Group {
                     switch destination {
                     case .photos: StoragePhotosSheet()
-                    case .erase: StorageEraseSheet(recoveryCount: usage?.recoveryCount)
                     }
                 }.environment(store).environment(\.yubaiSheetSurface, true).appErrors()
             }
@@ -134,14 +136,8 @@ struct StorageView: View {
 
 /// 备份页最底下的「清空所有数据」，走和存储空间一样的二次确认。
 struct EraseAllDataButton: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.surfacePresentations) private var presentations
     var body: some View {
-        Button {
-            presentations.presentSheet {
-                StorageEraseSheet(recoveryCount: nil).environment(store).environment(\.yubaiSheetSurface, true).appErrors()
-            }
-        } label: {
+        NavigationLink { StorageEraseSheet(recoveryCount: nil).pushedForm() } label: {
             Text("清空所有数据").yubaiFont(YubaiFont.row).foregroundStyle(YubaiColor.amberInk)
                 .frame(maxWidth: .infinity, minHeight: YubaiSize.tapMin).contentShape(Rectangle())
         }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("openBackupErase")
@@ -149,7 +145,7 @@ struct EraseAllDataButton: View {
 }
 
 private enum StorageSheetDestination: String, Identifiable {
-    case photos, erase
+    case photos
     var id: Self { self }
 }
 
@@ -212,7 +208,7 @@ private struct StorageEraseSheet: View {
         }.count
     }
     var body: some View {
-        StorageSheet(title: "抹掉全部数据") {
+        StorageSheet(title: "抹掉全部数据", pushed: true) {
             StorageSummaryCard(rows: [
                 ("账目", "\(store.ledger.current.activeEntries.count.formatted()) 笔"),
                 ("账户", "\(store.ledger.current.visibleAccounts.count) 个"),
@@ -242,10 +238,7 @@ private struct StorageEraseSheet: View {
             let repository = store.sync.localRepository
             do { currentRecoveryCount = try await Task.detached(priority: .utility) { try repository.storageUsage().recoveryCount }.value }
             catch { currentRecoveryCount = nil; store.navigation.error = error.localizedDescription }
-        }.dsDrawerSheet(isPresented: $backingUp, style: .tall) {
-            NavigationStack { BackupView() }.environment(store).environment(\.yubaiSheetSurface, true).appErrors()
-                .yubaiSheetBackground()
-        }
+        }.navigationDestination(isPresented: $backingUp) { BackupView().pushedForm() }
     }
     @ViewBuilder private var backupStatus: some View {
         Pill(text: backupDays.map { "上次备份 \($0) 天前" } ?? "还没备份过", variant: .amber, showsDot: false)
@@ -278,6 +271,8 @@ private struct StorageSummaryCard: View {
 
 private struct StorageSheet<Content: View>: View {
     let title: String
+    /// YHU-18: 抹掉全部数据 types a word, so it is pushed; its header then says 返回.
+    var pushed = false
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView {
@@ -285,7 +280,7 @@ private struct StorageSheet<Content: View>: View {
                 content
             }.padding(.horizontal, YubaiSpace.insetPage).padding(.top, YubaiSpace.gapGroup).padding(.bottom, YubaiSpace.gapSection)
         }.scrollDismissesKeyboard(.interactively).foregroundStyle(YubaiColor.label).paperBackground()
-            .manualSheetHeader(title, cancelTitle: "关闭", showsAction: false)
+            .manualSheetHeader(title, cancelTitle: pushed ? "返回" : "关闭", showsAction: false)
             .yubaiSheetBackground()
     }
 }

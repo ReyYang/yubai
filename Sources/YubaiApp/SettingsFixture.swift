@@ -159,7 +159,7 @@ enum SettingsFixture: Equatable {
         case .categories: seed.route = [.settings, .categorySettings]
         case .ai: seed.route = [.settings, .aiSettings]
         case .aiKey, .aiKeySaved, .aiKeyDelete: seed.route = [.settings, .aiSettings]
-        case .accountAdd: seed.route = []; seed.sheet = .accountAdd(.debit, onboarding: false)
+        case .accountAdd: seed.route = [.accountAdd]
         case .accountEdit: seed.route = [.accountDetail(credit.id), .accountEdit(credit.id)]
         case .saving: seed.route = [.settings]; seed.sheet = .saving
         case .quick: seed.route = [.settings, .quickCapture]

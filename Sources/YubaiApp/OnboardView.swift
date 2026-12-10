@@ -31,6 +31,8 @@ struct OnboardingAccount: Identifiable, Equatable {
     var balanceInput = SlotAmount()
     /// The balance has the slot; false while the name has the system keyboard.
     var balanceKeypad = false
+    /// 其他账户: 添加账户 pushed over this step (YHU-18 K10).
+    var addingAccount = false
     /// M42: shut while one step crossfades into the next.
     let gate = CrossfadeGate()
     var editing: UUID?
@@ -87,9 +89,20 @@ struct OnboardView: View {
     @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
+        @Bindable var draft = store.navigation.onboarding
+        NavigationStack {
+            steps
+                #if os(iOS)
+                .toolbar(.hidden, for: .navigationBar)
+                #endif
+                .navigationDestination(isPresented: $draft.addingAccount) { AccountAddPage(onboarding: true) }
+        }
+    }
+
+    private var steps: some View {
         let _ = SettingsRenderCounts.hit("onboardBody")
         let draft = store.navigation.onboarding
-        ZStack(alignment: .bottom) {
+        return ZStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: .zero) {
                 topBar(step: draft.step)
                 Text(["哪天发工资？", "每月先攒多少？", "钱都放在哪？"][max(0, min(2, draft.step - 1))])
@@ -396,7 +409,7 @@ private struct OnboardAccounts: View {
         Button {
                     guard draft.gate.isOpen else { return }
                     draft.editing = nil
-                    store.navigation.settingsSheet = .accountAdd(.debit, onboarding: true)
+                    draft.addingAccount = true
                 } label: {
                     VStack(alignment: .leading, spacing: .zero) {
                         DSIconView(icon: .add, size: SettingsSpec.typeIcon, color: DS.Color.accentInk)
