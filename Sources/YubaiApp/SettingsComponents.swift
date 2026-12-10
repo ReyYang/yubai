@@ -367,7 +367,7 @@ struct SettingsGallerySpecimen: View {
                 }
                 HStack(spacing: DS.Space.s12) {
                     DSBrandTile(name: "健身", size: SettingsSpec.rowTile, fallback: .catSport)
-                    DSBrandTile(name: "工资", size: SettingsSpec.rowTile, shape: .circle, fallback: .acctWallet)
+                    DSBrandTile(name: "工资", size: SettingsSpec.rowTile, shape: .circle, fallback: .incSalary)
                     DSBrandTile(name: "Spotify", slug: "spotify", size: SettingsSpec.rowTile)
                     DSBrandTile(name: "Apple", slug: "apple", size: SettingsSpec.rowTile)
                     DSBrandTile(name: "Notion", slug: "notion", size: SettingsSpec.rowTile)

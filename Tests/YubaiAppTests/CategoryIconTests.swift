@@ -100,8 +100,8 @@ final class CategoryIconTests: XCTestCase {
         let salary = Plan(title: "工资", amount: 1_000_000, dueDate: Dates.now, frequency: .monthly, inflow: true, category: "工资奖金", nature: .income)
         ledger.plans = [salary]
         XCTAssertNil(DSBrandCatalog.resolve(name: "工资", slug: nil), "工资 matches no brand or everyday icon")
-        XCTAssertEqual(DSBrandCatalog.categoryIcon(planID: salary.id, inflow: true, in: ledger), .acctWallet)
-        XCTAssertEqual(DSBrandCatalog.categoryIcon("工资奖金", inflow: true, in: ledger), .acctWallet, "the editor and picker use the same lookup")
+        XCTAssertEqual(DSBrandCatalog.categoryIcon(planID: salary.id, inflow: true, in: ledger), .incSalary)
+        XCTAssertEqual(DSBrandCatalog.categoryIcon("工资奖金", inflow: true, in: ledger), .incSalary, "the editor and picker use the same lookup")
         XCTAssertEqual(DSBrandCatalog.categoryIcon(planID: nil, inflow: false, in: ledger), .catHousing, "a shared rent's bill")
         XCTAssertEqual(DSBrandCatalog.categoryIcon("已删掉的分类", inflow: false, in: ledger), .catOther)
         XCTAssertNotNil(DSBrandCatalog.resolve(name: "Netflix", slug: nil), "a brand name still wins over the category")
