@@ -175,31 +175,29 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         label("settingsCycle", contains: "每月 15 日")
     }
 
-    func testCloudSwitchWithoutKeyOpensKeySheet() {
+    func testKeyRowEditsInPlace() {
         launch(["-YubaiSettingsFixture", "ai"])
         XCTAssertTrue(element("aiSettingsScroll").waitForExistence(timeout: 5))
         label("openCloudKey", contains: "sk-…3f2a")
         tap("assistantTone_温和")
         XCTAssertTrue(element("assistantTone_温和").isSelected)
+        // Tapping the row opens the field right there; no sheet slides up over the page.
         tap("openCloudKey")
-        XCTAssertTrue(element("apiKeySheet").waitForExistence(timeout: 5))
-        XCTAssertTrue(element("apiKeyCard").exists)
-        XCTAssertTrue(element("apiKeyTest").exists)
-        XCTAssertTrue(element("apiKeyDelete").exists)
-        tap("apiKeyReplace")
         XCTAssertTrue(element("apiKeyField").waitForExistence(timeout: 5))
-        XCTAssertFalse(element("apiKeySave").isEnabled)
+        XCTAssertTrue(element("aiSettingsScroll").exists)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "apiKeyInline"; shot.lifetime = .keepAlways; add(shot)
     }
 
     func testAddAccountFromAssetsAndArchiveFromEdit() {
         launch(["-YubaiAssetsFixture"])
         tap("overviewAddAccount")
-        XCTAssertTrue(element("accountAddSheet").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("accountAddPage").waitForExistence(timeout: 5))
         tap("accountType_credit")
         keys("1200")
         label("accountBalance", contains: "1,200")
         tap("saveAccount")
-        XCTAssertTrue(waitForDisappearance(element("accountAddSheet")))
+        XCTAssertTrue(waitForDisappearance(element("accountAddPage")))
         XCTAssertTrue(element("overviewAccount_信用卡").waitForExistence(timeout: 5))
         label("overviewAccount_信用卡", contains: "−1,200.00")
         tap("overviewAccount_信用卡")
@@ -247,9 +245,9 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         tap("onboardNext")
         waitForStepCrossfade()
         tap("onboardAccount_储蓄卡"); tap("onboardAccount_储蓄卡")
-        XCTAssertTrue(element("accountAddSheet").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("accountAddPage").waitForExistence(timeout: 5))
         keys("32180"); tap("saveAccount")
-        XCTAssertTrue(waitForDisappearance(element("accountAddSheet")))
+        XCTAssertTrue(waitForDisappearance(element("accountAddPage")))
         label("onboardLiquidCash", contains: "32,180.00")
         tap("onboardNext")
         XCTAssertTrue(waitForDisappearance(element("onboardScene")))
