@@ -131,14 +131,16 @@ final class SavingsModelTests: YubaiUITestCase {
         tap("onboardNext")
         waitForStepCrossfade()
         // Step 3: cash 3,000 - credit 1,000 = 2,000 <= 3,700 -> cold-start choice appears.
+        // The balance opens in place under the tile and takes the keypad; tapping the tile again folds it.
         tap("onboardAccount_储蓄卡"); tap("onboardAccount_储蓄卡")
-        XCTAssertTrue(element("accountAddPage").waitForExistence(timeout: 5))
-        keys("3000"); tap("saveAccount")
-        XCTAssertTrue(waitForDisappearance(element("accountAddPage")))
+        XCTAssertTrue(element("onboardBalancePanel").waitForExistence(timeout: 5))
+        keys("3000"); tap("onboardAccount_储蓄卡")
+        XCTAssertTrue(waitForDisappearance(element("onboardBalancePanel")))
+        // The balance opens in place under the tile and takes the keypad; tapping the tile again folds it.
         tap("onboardAccount_信用卡"); tap("onboardAccount_信用卡")
-        XCTAssertTrue(element("accountAddPage").waitForExistence(timeout: 5))
-        keys("1000"); tap("saveAccount")
-        XCTAssertTrue(waitForDisappearance(element("accountAddPage")))
+        XCTAssertTrue(element("onboardBalancePanel").waitForExistence(timeout: 5))
+        keys("1000"); tap("onboardAccount_信用卡")
+        XCTAssertTrue(waitForDisappearance(element("onboardBalancePanel")))
 
         label("onboardNetLiquidCash", contains: "2,000.00")
         XCTAssertTrue(element("onboardStartNextPayday").waitForExistence(timeout: 5))
