@@ -120,48 +120,7 @@ struct FrequentEntriesView: View {
         return List {
             Color.clear.frame(height: DS.Space.s12).dsPlainRow()
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                let icon = rowIcon(for: item, expenseByName: expenseByName, incomeByName: incomeByName)
-                let detail = rowDetail(for: item, accountsByID: accountsByID)
-                let amountString = (item.nature == .income ? "+" : "") + Money.text(item.amount, currency: false)
-                let amountColor: Color = item.nature == .income ? DS.Color.accentInk : (item.nature == .transfer ? DS.Color.ink2 : DS.Color.ink)
-                Button { openEdit(item) } label: {
-                    HStack(spacing: DS.Space.s12) {
-                        DSIconView(icon: icon, size: DS.Size.icon, color: DS.Color.iconQuiet)
-                        VStack(alignment: .leading, spacing: .zero) {
-                            Text(item.purpose).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1)
-                            Text(detail).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3).lineLimit(1)
-                        }.dsFillWidth()
-                        Text(amountString)
-                            .dsText(DS.Font.nSpine).foregroundStyle(amountColor)
-                            .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-                        DSIconView(icon: .drag, size: HomeSpec.frequentDragIcon, color: DS.Color.chevron)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.leading, DS.Space.s16)
-                    .padding(.trailing, DS.Space.s12)
-                    .frame(minHeight: DS.Size.rowBill2)
-                    .overlay(alignment: .top) {
-                        if index > 0 {
-                            DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(EntryTactileButtonStyle())
-                .accessibilityLabel(item.purpose + "，" + detail + "，" + amountString)
-                .accessibilityHint("点击编辑，左滑删除，按住拖动排序")
-                .accessibilityIdentifier("frequentEntry_\(index)")
-                .dsCardRow(first: index == 0, last: index == items.count - 1, inset: DS.Space.s20)
-                .nativeSwipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button(role: .destructive) { deleteItem(id: item.id, purpose: item.purpose) } label: {
-                        Label { Text("删除") } icon: { DS.Icon.delete.templateImage(size: HomeSpec.swipeIcon, scale: displayScale) }
-                    }.tint(DS.Color.warnStrong)
-                }
-                .accessibilityActions {
-                    if index > 0 { Button("上移") { moveItem(from: index, to: index - 1) } }
-                    if index + 1 < items.count { Button("下移") { moveItem(from: index, to: index + 2) } }
-                    Button("删除") { deleteItem(id: item.id, purpose: item.purpose) }
-                }
+                frequentRow(item, index: index, expenseByName: expenseByName, incomeByName: incomeByName, accountsByID: accountsByID)
             }
             .onMove { from, to in reorder(from: from, to: to) }
             Color.clear.frame(height: DS.Space.s28).dsPlainRow()
@@ -170,6 +129,59 @@ struct FrequentEntriesView: View {
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, .zero)
         .sensoryFeedback(DSMotion.Haptic.toggle, trigger: items.map(\.id))
+    }
+
+    /// One row, split out of `listBody` (and its label split again) so the type checker stays fast.
+    private func frequentRow(_ item: EntryHistory.Repeat, index: Int,
+                             expenseByName: [String: YubaiCore.Category],
+                             incomeByName: [String: YubaiCore.Category],
+                             accountsByID: [UUID: Account]) -> some View {
+        let icon = rowIcon(for: item, expenseByName: expenseByName, incomeByName: incomeByName)
+        let detail = rowDetail(for: item, accountsByID: accountsByID)
+        let amountString = (item.nature == .income ? "+" : "") + Money.text(item.amount, currency: false)
+        return Button { openEdit(item) } label: {
+            rowLabel(item, index: index, icon: icon, detail: detail, amountString: amountString)
+        }
+        .buttonStyle(EntryTactileButtonStyle())
+        .accessibilityLabel(item.purpose + "，" + detail + "，" + amountString)
+        .accessibilityHint("点击编辑，左滑删除，按住拖动排序")
+        .accessibilityIdentifier("frequentEntry_\(index)")
+        .dsCardRow(first: index == 0, last: index == items.count - 1, inset: DS.Space.s20)
+        .nativeSwipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) { deleteItem(id: item.id, purpose: item.purpose) } label: {
+                Label { Text("删除") } icon: { DS.Icon.delete.templateImage(size: HomeSpec.swipeIcon, scale: displayScale) }
+            }.tint(DS.Color.warnStrong)
+        }
+        .accessibilityActions {
+            if index > 0 { Button("上移") { moveItem(from: index, to: index - 1) } }
+            if index + 1 < items.count { Button("下移") { moveItem(from: index, to: index + 2) } }
+            Button("删除") { deleteItem(id: item.id, purpose: item.purpose) }
+        }
+    }
+
+    private func rowLabel(_ item: EntryHistory.Repeat, index: Int, icon: DS.Icon, detail: String, amountString: String) -> some View {
+        let amountColor: Color = item.nature == .income ? DS.Color.accentInk : (item.nature == .transfer ? DS.Color.ink2 : DS.Color.ink)
+        return HStack(spacing: DS.Space.s12) {
+            DSIconView(icon: icon, size: DS.Size.icon, color: DS.Color.iconQuiet)
+            VStack(alignment: .leading, spacing: .zero) {
+                Text(item.purpose).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1)
+                Text(detail).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3).lineLimit(1)
+            }.dsFillWidth()
+            Text(amountString)
+                .dsText(DS.Font.nSpine).foregroundStyle(amountColor)
+                .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+            DSIconView(icon: .drag, size: HomeSpec.frequentDragIcon, color: DS.Color.chevron)
+                .accessibilityHidden(true)
+        }
+        .padding(.leading, DS.Space.s16)
+        .padding(.trailing, DS.Space.s12)
+        .frame(minHeight: DS.Size.rowBill2)
+        .overlay(alignment: .top) {
+            if index > 0 {
+                DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Space.s16)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     private func rowIcon(for item: EntryHistory.Repeat,
