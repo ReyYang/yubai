@@ -101,7 +101,7 @@ struct RecurringView: View {
                 .id(row.id)
             }
             if let row = deleting {
-                RevealChoiceSheet(title: "删除「\(row.title)」？", consequence: "删除后不能恢复，已记的账单保留。", choices: [
+                RevealChoiceSheet(title: "删除「\(row.title)」？", consequence: deleteConsequence(row), choices: [
                     .init(title: "删除", warn: true, identifier: "stoppedFixedDeleteConfirm") { delete(row) },
                 ], identifier: "stoppedFixedDeleteSheet", cancel: { deleting = nil })
                 .id(row.id)
@@ -236,7 +236,6 @@ struct RecurringView: View {
         VStack(alignment: .leading, spacing: DS.Space.s8) {
             HStack(spacing: DS.Space.s8) {
                 Text("已停掉").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink3)
-                Text("\(rows.count.formatted()) 项").dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3)
             }
             .padding(.horizontal, DS.Space.s4)
             .accessibilityAddTraits(.isHeader)
@@ -288,6 +287,16 @@ struct RecurringView: View {
         _ = store.update("恢复固定收支", entryMotion: false, toast: "已恢复「\(row.title)」") { ledger in
             try FixedFlows.resume(id: row.id, in: ledger, now: now).apply(to: &ledger)
         }
+    }
+
+    /// Facts only: how many recorded bills stay, and which unsettled periods stop reminding.
+    private func deleteConsequence(_ row: FixedFlowArrangement) -> String? {
+        let kept = store.ledger.current.entries.count(where: { $0.planID == row.id && $0.deletedAt == nil })
+        var parts: [String] = []
+        if kept > 0 { parts.append("已记的 \(kept.formatted()) 笔账单保留") }
+        if row.pending.count > 1 { parts.append("\(row.pending.count.formatted()) 期不再提醒") }
+        else if let period = row.pending.first { parts.append("\(SettingsDisplay.monthDay(period.date))那期不再提醒") }
+        return parts.isEmpty ? nil : parts.joined(separator: "，") + "。"
     }
 
     private func delete(_ row: FixedFlowArrangement) {

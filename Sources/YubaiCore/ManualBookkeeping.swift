@@ -425,7 +425,7 @@ public struct FixedFlowArrangement: Identifiable, Sendable {
         let pendingByPlan = Dictionary(grouping: Finance.occurrences(in: ledger, now: now, days: 1).filter { $0.planID != nil && Dates.day($0.date) <= Dates.day(now) }, by: { $0.planID! })
         var rows = ledger.plans.compactMap { plan -> Self? in
             let date = plan.stoppedAt ?? plan.endDate
-            guard date.map({ $0 <= now }) ?? !plan.active else { return nil }
+            guard plan.deletedAt == nil, date.map({ $0 <= now }) ?? !plan.active else { return nil }
             var detail = date.map { "\(Dates.calendar.component(.month, from: $0))月\(Dates.calendar.component(.day, from: $0))日停掉" } ?? "已停掉"
             let pending = pendingByPlan[plan.id] ?? []
             if pending.count > 1 { detail += " · 还有 \(pending.count) 期没记" }

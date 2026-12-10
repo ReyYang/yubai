@@ -118,7 +118,7 @@ extension FixedFlows {
         var preview = ledger; try change.apply(to: &preview)
         return change
     }
-    /// Deletes a stopped plan for good. Entries it recorded stay in the ledger, unlinked.
+    /// Deletes a stopped plan: it leaves every list, its entries keep their link.
     public static func delete(planID: UUID, in ledger: Ledger, now: Date = Dates.now) throws -> ChangeSet {
         guard let plan = ledger.plans.first(where: { $0.id == planID }) else { throw YubaiError.invalid("找不到要删除的安排。") }
         var change = ChangeSet(source: "用户操作", reason: "删除「\(plan.title)」", items: [.deletePlan(planID)])
@@ -267,7 +267,7 @@ extension FixedFlows {
                                             installment: installment, estimated: estimated))
         }
         var later: [FixedFlowUpcoming] = []
-        for plan in ledger.plans where plan.active {
+        for plan in ledger.plans where plan.active && plan.deletedAt == nil {
             let schedule = plan.schedule(through: end)
             // Paid or skipped periods still count as a period in this month.
             if !stoppedIDs.contains(plan.id), plan.stoppedAt == nil, !schedule.contains(where: { $0.date >= interval.start }) {

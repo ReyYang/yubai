@@ -121,7 +121,7 @@ public enum Finance {
         func month(_ date: Date) -> Date { calendar.date(from: calendar.dateComponents([.year, .month], from: date))! }
         let payments = FixedFlowPayments(in: ledger, now: now)
         var result: [Occurrence] = []
-        for p in ledger.plans where p.active {
+        for p in ledger.plans where p.active && p.deletedAt == nil {
             // Always derive from the original day (Jan 31 → Feb 28 → Mar 31), never chained dates.
             for item in p.schedule(through: end) {
                 let date = item.date; let day = Dates.day(date); let remaining = payments.remaining(for: p, on: date)

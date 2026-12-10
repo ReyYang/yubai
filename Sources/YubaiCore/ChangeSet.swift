@@ -370,7 +370,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
             case .resumePlan(let id):
                 if let i = next.plans.firstIndex(where: { $0.id == id }) {
                     let plan = next.plans[i]
-                    guard (plan.stoppedAt ?? plan.endDate).map({ $0 <= createdAt }) ?? !plan.active else { skip(position); continue }
+                    guard plan.deletedAt == nil, (plan.stoppedAt ?? plan.endDate).map({ $0 <= createdAt }) ?? !plan.active else { skip(position); continue }
                     for j in next.stoppedSubscriptions.indices where next.stoppedSubscriptions[j].plan.id == id && next.stoppedSubscriptions[j].resumedAt == nil { next.stoppedSubscriptions[j].resumedAt = createdAt }
                     next.plans[i].active = true; next.plans[i].endDate = nil; next.plans[i].stoppedAt = nil
                 } else if let i = next.rents.firstIndex(where: { $0.id == id }) {
@@ -379,17 +379,13 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                     next.rents[i].active = true; next.rents[i].endDate = nil; next.rents[i].stoppedAt = nil
                 } else { skip(position); continue }
             case .deletePlan(let id):
-                guard let i = next.plans.firstIndex(where: { $0.id == id }) else { skip(position); continue }
+                guard let i = next.plans.firstIndex(where: { $0.id == id }), next.plans[i].deletedAt == nil else { skip(position); continue }
                 let plan = next.plans[i]
                 guard (plan.stoppedAt ?? plan.endDate).map({ $0 <= createdAt }) ?? !plan.active else {
                     throw YubaiError.invalid("先停掉「\(plan.title)」，再删除。")
                 }
-                // Every entry keeps its amount, account and date; trashed ones too, so restoring one stays valid.
-                for j in next.entries.indices where next.entries[j].planID == id {
-                    next.entries[j].planID = nil; next.entries[j].occurrence = nil
-                }
-                next.plans.remove(at: i)
-                next.stoppedSubscriptions.removeAll { $0.plan.id == id }
+                // Soft delete: entries keep their planID, so fixed totals, savings and history read the same.
+                next.plans[i].deletedAt = createdAt
             case .addRent(let r):
                 guard !next.rents.contains(where: { $0.id == r.id }) else { skip(position); continue }
                 guard r.accountID == nil || next.accounts.contains(where: { $0.id == r.accountID }) else { throw YubaiError.invalid("房租安排的账户不存在。") }

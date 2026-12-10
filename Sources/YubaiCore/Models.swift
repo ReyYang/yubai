@@ -306,6 +306,8 @@ public struct Plan: Codable, Identifiable, Equatable, Sendable {
     public var intoFixedSavings = false { didSet { if nature != .income || !inflow { intoFixedSavings = false } } }
     public var active = true
     public var endDate: Date?; public var stoppedAt: Date?; public var note = ""
+    /// Set when the person deletes a stopped arrangement. The plan stays so its recorded entries keep their link and every total stays the same.
+    public var deletedAt: Date?
     public var autoPay = false; public var autoPaySince: Date?
     public var installments: Int?; public var estimated = false
     // Preserve a detected payday when the first due date is clamped to a short month.
@@ -327,7 +329,7 @@ public struct Plan: Codable, Identifiable, Equatable, Sendable {
         self.intoFixedSavings = nature == .income && inflow && intoFixedSavings
         if frequency == .yearly { yearlyReserveSince = Dates.day(Dates.now) }
     }
-    private enum CodingKeys: String, CodingKey { case iconSlug, currency, yearlyReserveSince, occurrenceDateOverrides, intoFixedSavings, id, title, amount, dueDate, frequency, inflow, accountID, otherAccountID, category, nature, active, endDate, stoppedAt, note, autoPay, autoPaySince, installments, estimated, skippedOccurrences, monthlyDay, previousOccurrences, settledOccurrences, estimatedAmountSince }
+    private enum CodingKeys: String, CodingKey { case iconSlug, deletedAt, currency, yearlyReserveSince, occurrenceDateOverrides, intoFixedSavings, id, title, amount, dueDate, frequency, inflow, accountID, otherAccountID, category, nature, active, endDate, stoppedAt, note, autoPay, autoPaySince, installments, estimated, skippedOccurrences, monthlyDay, previousOccurrences, settledOccurrences, estimatedAmountSince }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id); title = try c.decode(String.self, forKey: .title)
@@ -342,6 +344,7 @@ public struct Plan: Codable, Identifiable, Equatable, Sendable {
         intoFixedSavings = nature == .income && inflow && intoFixed
         active = try c.decodeIfPresent(Bool.self, forKey: .active) ?? true; endDate = try c.decodeIfPresent(Date.self, forKey: .endDate)
         stoppedAt = try c.decodeIfPresent(Date.self, forKey: .stoppedAt)
+        deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
         note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
         autoPay = try c.decodeIfPresent(Bool.self, forKey: .autoPay) ?? false
         autoPaySince = try c.decodeIfPresent(Date.self, forKey: .autoPaySince)
@@ -362,7 +365,7 @@ public struct Plan: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(yearlyReserveSince, forKey: .yearlyReserveSince)
         try c.encodeIfPresent(accountID, forKey: .accountID); try c.encodeIfPresent(otherAccountID, forKey: .otherAccountID); try c.encode(category, forKey: .category); try c.encode(nature, forKey: .nature)
         try c.encode(intoFixedSavings, forKey: .intoFixedSavings); try c.encode(active, forKey: .active)
-        try c.encodeIfPresent(endDate, forKey: .endDate); try c.encodeIfPresent(stoppedAt, forKey: .stoppedAt); try c.encode(note, forKey: .note)
+        try c.encodeIfPresent(endDate, forKey: .endDate); try c.encodeIfPresent(stoppedAt, forKey: .stoppedAt); try c.encodeIfPresent(deletedAt, forKey: .deletedAt); try c.encode(note, forKey: .note)
         try c.encode(autoPay, forKey: .autoPay); try c.encodeIfPresent(autoPaySince, forKey: .autoPaySince)
         try c.encodeIfPresent(installments, forKey: .installments); try c.encode(estimated, forKey: .estimated)
         try c.encodeIfPresent(monthlyDay, forKey: .monthlyDay); try c.encode(skippedOccurrences, forKey: .skippedOccurrences)

@@ -1,7 +1,7 @@
 import XCTest
 @testable import YubaiCore
 
-/// 固定收支：停掉后删除（YHU-13）。删掉的只是安排本身，记过的账单全部保留、只解除关联。
+/// 固定收支：停掉后删除（YHU-13，owner 选 A 软删除）。安排只是从列表里消失，记过的账单和各项读数都不变。
 final class FixedFlowDeleteTests: XCTestCase {
     private let now = Dates.parse("2026-10-22 14:00:00")!
     private func date(_ text: String) -> Date { Dates.parse(text)! }
@@ -14,7 +14,7 @@ final class FixedFlowDeleteTests: XCTestCase {
         entry.planID = plan.id; entry.occurrence = Dates.day(day); return entry
     }
 
-    func testDeletingStoppedExpenseKeepsEntriesAndBalanceAndUnlinksTrashedOnes() throws {
+    func testDeletingStoppedExpenseHidesPlanButKeepsEntriesLinkedAndReadingsUnchanged() throws {
         var ledger = fixture()
         var plan = Plan(title: "视频会员", amount: 2_500, dueDate: date("2026-08-05"), frequency: .monthly)
         plan.accountID = ledger.accounts[0].id
@@ -25,8 +25,10 @@ final class FixedFlowDeleteTests: XCTestCase {
         ledger.entries = [august, september, trashed]
         try FixedFlows.stop(planID: plan.id, resolution: .skip, in: ledger, now: now).apply(to: &ledger)
         XCTAssertEqual(SettingsSummary.stoppedFixedPlans(in: ledger, now: now).map(\.id), [plan.id])
-        XCTAssertFalse(ledger.stoppedSubscriptions.isEmpty)
+        let entries = ledger.entries, subscriptions = ledger.stoppedSubscriptions
+        XCTAssertFalse(subscriptions.isEmpty)
         let cash = Finance.funds(ledger, now: now).cash
+        let paid = FixedFlowPayments(in: ledger, now: now).amount(for: ledger.plans[0])
 
         let change = try FixedFlows.delete(planID: plan.id, in: ledger, now: now)
         XCTAssertEqual(change.reason, "删除「视频会员」")
@@ -35,29 +37,49 @@ final class FixedFlowDeleteTests: XCTestCase {
         XCTAssertEqual(decoded, change)
         XCTAssertTrue(try change.apply(to: &ledger).isEmpty)
 
-        XCTAssertTrue(ledger.plans.isEmpty)
-        XCTAssertTrue(ledger.stoppedSubscriptions.isEmpty)
-        XCTAssertEqual(ledger.entries.map(\.id), [august.id, september.id, trashed.id])
-        XCTAssertTrue(ledger.entries.allSatisfy { $0.planID == nil && $0.occurrence == nil })
-        XCTAssertEqual(ledger.entries.map(\.amount), [2_500, 2_500, 2_500])
-        XCTAssertEqual(ledger.entries.map(\.date), [august.date, september.date, trashed.date])
+        XCTAssertEqual(ledger.plans.map(\.id), [plan.id])
+        XCTAssertEqual(ledger.plans[0].deletedAt, now)
+        XCTAssertEqual(ledger.entries, entries)
+        XCTAssertEqual(ledger.stoppedSubscriptions, subscriptions)
         XCTAssertEqual(Finance.funds(ledger, now: now).cash, cash)
+        XCTAssertEqual(FixedFlowPayments(in: ledger, now: now).amount(for: ledger.plans[0]), paid)
         XCTAssertTrue(SettingsSummary.stoppedFixedPlans(in: ledger, now: now).isEmpty)
+        XCTAssertTrue(FixedFlowArrangement.stopped(in: ledger, now: now).isEmpty)
         XCTAssertNoThrow(try ledger.validate())
 
-        // Restoring the trashed payment later stays valid: it no longer points at a missing plan.
+        // Restoring the trashed payment stays valid: the plan it points at is still there.
         ledger.entries[2].deletedAt = nil
         XCTAssertNoThrow(try ledger.validate())
         ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))
-        XCTAssertEqual(ledger.entries.count, 3)
+        XCTAssertEqual(ledger.plans[0].deletedAt, now)
 
-        // Applying it again finds nothing to delete.
+        // Applying it again changes nothing; a deleted plan cannot be resumed or deleted again.
         var again = ledger
         XCTAssertEqual(try change.apply(to: &again).count, 1)
-        XCTAssertThrowsError(try FixedFlows.delete(planID: plan.id, in: ledger, now: now))
+        XCTAssertThrowsError(try FixedFlows.resume(id: plan.id, in: ledger, now: now))
+        var resumed = ledger
+        XCTAssertEqual(try ChangeSet(source: "用户操作", reason: "恢复", items: [.resumePlan(plan.id)]).apply(to: &resumed).count, 1)
+        XCTAssertNotNil(resumed.plans[0].deletedAt)
     }
 
-    func testDeletingStoppedSalaryKeepsIncomeEntries() throws {
+    func testDeletingStoppedPlanWithUnsettledPeriodStopsReminding() throws {
+        var ledger = fixture()
+        var plan = Plan(title: "房租", amount: 300_000, dueDate: date("2026-10-10"), frequency: .monthly)
+        plan.accountID = ledger.accounts[0].id
+        ledger.plans = [plan]
+        // Stopped without settling: the 10/10 period is still waiting.
+        try ChangeSet(source: "用户操作", reason: "停掉", items: [.endPlan(plan.id, now)]).apply(to: &ledger)
+        XCTAssertEqual(FixedFlowArrangement.stopped(in: ledger, now: now).first?.pending.count, 1)
+        XCTAssertTrue(Finance.occurrences(in: ledger, now: now, days: 1).contains { $0.planID == plan.id })
+
+        try FixedFlows.delete(planID: plan.id, in: ledger, now: now).apply(to: &ledger)
+        XCTAssertFalse(Finance.occurrences(in: ledger, now: now, days: 1).contains { $0.planID == plan.id })
+        let month = FixedFlows.month(containing: now, in: ledger, asOf: now)
+        XCTAssertTrue(month.occurrences.isEmpty)
+        XCTAssertEqual(month.remainingOutflow, 0); XCTAssertEqual(month.overdueOutflow, 0)
+    }
+
+    func testDeletingStoppedSalaryKeepsIncomeEntriesLinked() throws {
         var ledger = fixture()
         let salary = Plan(title: "工资", amount: 800_000, dueDate: date("2026-09-10 18:00:00"), frequency: .monthly, inflow: true, category: "工资", nature: .income)
         ledger.plans = [salary]
@@ -65,13 +87,14 @@ final class FixedFlowDeleteTests: XCTestCase {
         try FixedFlows.stop(planID: salary.id, in: ledger, now: now).apply(to: &ledger)
         XCTAssertEqual(SettingsSummary.stoppedFixedPlans(in: ledger, now: now).map(\.id), [salary.id])
         XCTAssertTrue(SettingsSummary.fixedPlans(in: ledger, now: now).isEmpty)
-        let cash = Finance.funds(ledger, now: now).cash
+        let cash = Finance.funds(ledger, now: now).cash, entries = ledger.entries
 
         try FixedFlows.delete(planID: salary.id, in: ledger, now: now).apply(to: &ledger)
-        XCTAssertTrue(ledger.plans.isEmpty)
-        XCTAssertEqual(ledger.entries.count, 2)
-        XCTAssertTrue(ledger.entries.allSatisfy { $0.planID == nil && $0.nature == .income })
+        XCTAssertEqual(ledger.entries, entries)
+        XCTAssertTrue(ledger.entries.allSatisfy { $0.planID == salary.id && $0.nature == .income })
         XCTAssertEqual(Finance.funds(ledger, now: now).cash, cash)
+        XCTAssertTrue(SettingsSummary.stoppedFixedPlans(in: ledger, now: now).isEmpty)
+        XCTAssertTrue(SettingsSummary.fixedPlans(in: ledger, now: now).isEmpty)
     }
 
     func testRunningPlanCannotBeDeletedAndNothingChanges() throws {
