@@ -11,6 +11,9 @@ struct RecurringView: View {
     @Environment(AppStore.self) private var store
     @State private var month: Date?
     @State private var selectedDay: Date?
+    /// The stopped row whose 恢复 / 删除 choice is up, then the one whose 删除 is being confirmed (YHU-13).
+    @State private var stoppedChoice: FixedFlowArrangement?
+    @State private var deleting: FixedFlowArrangement?
     @Environment(\.dsReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -21,6 +24,7 @@ struct RecurringView: View {
         let subscriptions = SettingsSummary.fixedPlans(in: ledger, now: now)
         let pending = store.ledger.pendingFixedOccurrences
         let pendingPlanIDs = Set(pending.compactMap(\.planID))
+        let stopped = SettingsSummary.stoppedFixedPlans(in: ledger, now: now)
         let shown = month ?? store.settingsFixture?.calendarMonth ?? Dates.calendar.dateInterval(of: .month, for: now)!.start
         ZStack {
             VStack(spacing: .zero) {
@@ -61,12 +65,18 @@ struct RecurringView: View {
                             .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: subscriptions.map(\.plan.id))
                             .transition(appear)
                         }
+
+                        if !stopped.isEmpty {
+                            stoppedSection(stopped, ledger: ledger)
+                                .padding(.horizontal, DS.Space.s16).padding(.top, SettingsSpec.cardTop)
+                                .transition(appear)
+                        }
                     }
                     .padding(.bottom, DS.Space.s28)
                 }.scrollIndicators(.hidden).accessibilityIdentifier("recurringScroll")
             }
             .background(DS.Color.bg.ignoresSafeArea())
-            .accessibilityHidden(selectedDay != nil)
+            .accessibilityHidden(selectedDay != nil || stoppedChoice != nil || deleting != nil)
 
             if let day = selectedDay {
                 RecurringDayDrawer(
@@ -81,6 +91,20 @@ struct RecurringView: View {
                     close: { selectedDay = nil }
                 )
                 .id(day)
+            }
+
+            if let row = stoppedChoice {
+                RevealChoiceSheet(title: row.title, choices: [
+                    .init(title: "恢复", identifier: "stoppedFixedResume") { resume(row) },
+                    .init(title: "删除", warn: true, identifier: "stoppedFixedDelete") { stoppedChoice = nil; deleting = row },
+                ], identifier: "stoppedFixedSheet", cancel: { stoppedChoice = nil })
+                .id(row.id)
+            }
+            if let row = deleting {
+                RevealChoiceSheet(title: "删除「\(row.title)」？", consequence: deleteConsequence(row), choices: [
+                    .init(title: "删除", warn: true, identifier: "stoppedFixedDeleteConfirm") { delete(row) },
+                ], identifier: "stoppedFixedDeleteSheet", cancel: { deleting = nil })
+                .id(row.id)
             }
         }
         .dsEdgeSwipeBack()
@@ -203,6 +227,83 @@ struct RecurringView: View {
         _ = store.update("跳过固定收支", entryMotion: false, toast: "已跳过「\(row.title)」") { ledger in
             let change = try FixedFlows.skip(planID: planID, occurrence: row.date, in: ledger, now: now)
             try change.apply(to: &ledger)
+        }
+    }
+
+    // MARK: 已停掉 (YHU-13)
+
+    private func stoppedSection(_ rows: [FixedFlowArrangement], ledger: Ledger) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.s8) {
+            HStack(spacing: DS.Space.s8) {
+                Text("已停掉").dsText(DS.Font.tSubStrong).foregroundStyle(DS.Color.ink3)
+            }
+            .padding(.horizontal, DS.Space.s4)
+            .accessibilityAddTraits(.isHeader)
+
+            VStack(spacing: .zero) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    stoppedRow(row, slug: ledger.plans.first { $0.id == row.id }?.iconSlug, separator: index > 0)
+                        .transition(appear)
+                }
+            }
+            .padding(.horizontal, SettingsSpec.cardInset)
+            .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+            // Scoped like the running list: only these rows move when one is resumed or deleted.
+            .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion), value: rows.map(\.id))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("recurringStoppedSection")
+    }
+
+    private func stoppedRow(_ row: FixedFlowArrangement, slug: String?, separator: Bool) -> some View {
+        Button { stoppedChoice = row } label: {
+            HStack(spacing: DS.Space.s12) {
+                DSBrandTile(name: row.title, slug: slug, size: SettingsSpec.rowTile, shape: row.inflow ? .circle : .square)
+                VStack(alignment: .leading, spacing: .zero) {
+                    Text(row.title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink3).lineLimit(1)
+                    Text(row.detail).dsText(DS.Font.tCaption).monospacedDigit().foregroundStyle(DS.Color.ink3).lineLimit(1)
+                }
+                Spacer(minLength: DS.Space.s8)
+                Text((row.inflow ? "+" : "") + OverviewDisplay.money(row.amount)).dsText(DS.Font.nSpine).foregroundStyle(DS.Color.ink3)
+                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+            }
+            .frame(minHeight: SettingsSpec.subRow)
+            .overlay(alignment: .topTrailing) {
+                if separator {
+                    DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, SettingsSpec.rowTile + DS.Space.s12)
+                }
+            }
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .dsPressStyle()
+        .accessibilityHint("恢复或删除")
+        .accessibilityIdentifier("stoppedFixed_" + row.title)
+    }
+
+    private func resume(_ row: FixedFlowArrangement) {
+        stoppedChoice = nil
+        let now = store.ledger.financialNow
+        _ = store.update("恢复固定收支", entryMotion: false, toast: "已恢复「\(row.title)」") { ledger in
+            try FixedFlows.resume(id: row.id, in: ledger, now: now).apply(to: &ledger)
+        }
+    }
+
+    /// Facts only: how many recorded bills stay, and which unsettled periods stop reminding.
+    private func deleteConsequence(_ row: FixedFlowArrangement) -> String? {
+        let kept = store.ledger.current.entries.count(where: { $0.planID == row.id && $0.deletedAt == nil })
+        var parts: [String] = []
+        if kept > 0 { parts.append("已记的 \(kept.formatted()) 笔账单保留") }
+        if row.pending.count > 1 { parts.append("\(row.pending.count.formatted()) 期不再提醒") }
+        else if let period = row.pending.first { parts.append("\(SettingsDisplay.monthDay(period.date))那期不再提醒") }
+        return parts.isEmpty ? nil : parts.joined(separator: "，") + "。"
+    }
+
+    private func delete(_ row: FixedFlowArrangement) {
+        deleting = nil
+        let now = store.ledger.financialNow
+        _ = store.update("删除固定收支", entryMotion: false, toast: "已删除「\(row.title)」") { ledger in
+            try FixedFlows.delete(planID: row.id, in: ledger, now: now).apply(to: &ledger)
         }
     }
 
@@ -384,16 +485,10 @@ struct SubscriptionCalendar: View {
         let _ = SettingsRenderCounts.hit("subscriptionCalendar")
         let calendar = Dates.calendar
         let interval = calendar.dateInterval(of: .month, for: month)!
-        let count = calendar.range(of: .day, in: .month, for: month)?.count ?? 30
-        let leading = (calendar.component(.weekday, from: interval.start) + 5) % DSLayout.weekdays
         let marks = marksByDay(in: interval)
         let cycle = Finance.cycle(in: ledger, now: now)
-        let cells: [Int?] = Array(repeating: nil, count: leading) + (1...count).map(Optional.some)
-        let trailing = (DSLayout.weekdays - (cells.count % DSLayout.weekdays)) % DSLayout.weekdays
-        let padded = cells + Array(repeating: nil, count: trailing)
-        let weeks = stride(from: 0, to: padded.count, by: DSLayout.weekdays).map { start in
-            Array(padded[start..<(start + DSLayout.weekdays)])
-        }
+        // Sunday first, as every calendar in the app.
+        let weeks = MonthGrid.weeks(of: interval.start, calendar: calendar)
         VStack(spacing: .zero) {
             HStack(spacing: .zero) {
                 arrow(.back, label: "上个月") { step(-1) }
@@ -403,7 +498,7 @@ struct SubscriptionCalendar: View {
                 arrow(.chevron, label: "下个月") { step(1) }
             }.frame(height: SettingsSpec.monthHeader)
             HStack(spacing: .zero) {
-                ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { Text($0).frame(maxWidth: .infinity) }
+                ForEach(MonthGrid.weekdaySymbols, id: \.self) { Text($0).frame(maxWidth: .infinity) }
             }.dsText(OverviewSpec.tiny).foregroundStyle(DS.Color.ink3).frame(height: SettingsSpec.weekdayRow)
             Grid(horizontalSpacing: .zero, verticalSpacing: SettingsSpec.calendarRowGap) {
                 ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
@@ -415,7 +510,8 @@ struct SubscriptionCalendar: View {
                                      inCycle: date >= Dates.day(cycle.start) && date <= Dates.day(cycle.end),
                                      isToday: calendar.isDate(date, inSameDayAs: now))
                             } else {
-                                Color.clear.frame(maxWidth: .infinity, minHeight: SettingsSpec.calendarCell)
+                                // Fixed, not a minimum: a greedy blank would stretch its week to the offered height.
+                                Color.clear.frame(maxWidth: .infinity).frame(height: SettingsSpec.calendarCell)
                                     .accessibilityHidden(true)
                             }
                         }

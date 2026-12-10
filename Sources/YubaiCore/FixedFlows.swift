@@ -100,7 +100,28 @@ extension FixedFlows {
     }
     public static func resume(id: UUID, in ledger: Ledger, now: Date = Dates.now) throws -> ChangeSet {
         guard let row = FixedFlowArrangement.stopped(in: ledger, now: now).first(where: { $0.id == id }) else { throw YubaiError.invalid("找不到已停掉的安排。") }
-        var change = ChangeSet(source: "用户操作", reason: "恢复「\(row.title)」", items: [.resumePlan(id)])
+        // Periods that fell due while it was stopped were never owed: skip them, so resuming
+        // does not turn the gap into overdue rows (still owing, and saved at the same time). Today on runs as usual.
+        var items: [ChangeItem] = [.resumePlan(id)]
+        if let plan = ledger.plans.first(where: { $0.id == id }), let stop = plan.stoppedAt ?? plan.endDate {
+            var running = plan; running.active = true; running.endDate = nil; running.stoppedAt = nil
+            let payments = FixedFlowPayments(in: ledger, now: now)
+            let today = Dates.day(now), stopDay = Dates.day(stop)
+            for item in running.schedule(through: today.addingTimeInterval(-0.001)) {
+                let day = Dates.day(item.date)
+                guard day > stopDay, day < today, !running.isSkipped(on: day), payments.remaining(for: running, on: day) > 0 else { continue }
+                items.append(.skipOccurrence(id, day))
+            }
+        }
+        var change = ChangeSet(source: "用户操作", reason: "恢复「\(row.title)」", items: items)
+        change.createdAt = now
+        var preview = ledger; try change.apply(to: &preview)
+        return change
+    }
+    /// Deletes a stopped plan: it leaves every list, its entries keep their link.
+    public static func delete(planID: UUID, in ledger: Ledger, now: Date = Dates.now) throws -> ChangeSet {
+        guard let plan = ledger.plans.first(where: { $0.id == planID }) else { throw YubaiError.invalid("找不到要删除的安排。") }
+        var change = ChangeSet(source: "用户操作", reason: "删除「\(plan.title)」", items: [.deletePlan(planID)])
         change.createdAt = now
         var preview = ledger; try change.apply(to: &preview)
         return change
@@ -246,7 +267,7 @@ extension FixedFlows {
                                             installment: installment, estimated: estimated))
         }
         var later: [FixedFlowUpcoming] = []
-        for plan in ledger.plans where plan.active {
+        for plan in ledger.plans where plan.active && plan.deletedAt == nil {
             let schedule = plan.schedule(through: end)
             // Paid or skipped periods still count as a period in this month.
             if !stoppedIDs.contains(plan.id), plan.stoppedAt == nil, !schedule.contains(where: { $0.date >= interval.start }) {
@@ -366,7 +387,8 @@ extension FixedFlows {
         let entries = ledger.entries.filter { addedEntryIDs.contains($0.id) && $0.deletedAt == nil && $0.date <= now && $0.planID == nil && $0.rentID == nil && !$0.fromReserve }
         var candidates: [UUID: [FixedFlowPaymentKey]] = [:], owners: [FixedFlowPaymentKey: Set<UUID>] = [:]
         let end = Dates.addDays(4, to: Dates.day(now)).addingTimeInterval(-0.001)
-        for plan in ledger.plans where plan.active {
+        // A deleted plan's open periods no longer remind (YHU-13), so new bills do not attach to them either.
+        for plan in ledger.plans where plan.active && plan.deletedAt == nil {
             if Payday.isSalaryPlan(plan) {
                 for entry in entries where Payday.isSalary(entry) {
                     guard let day = Payday.receiptOccurrence(for: entry, plan: plan, in: ledger) else { continue }

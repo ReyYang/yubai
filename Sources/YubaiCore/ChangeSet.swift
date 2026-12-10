@@ -99,6 +99,8 @@ public enum ChangeItem: Codable, Equatable, Sendable {
     case markDuplicate(entry: UUID, of: UUID)
     case addPlan(Plan), updatePlan(Plan), endPlan(UUID, Date), resumePlan(UUID), addRent(Rent), addEntry(EntryDraft)
     case skipOccurrence(UUID, Date)
+    /// Soft-deletes a stopped plan (`Plan.deletedAt`): it leaves every list, its recorded entries keep `planID` / `occurrence`.
+    case deletePlan(UUID)
     case profile(ProfileChange)
 
     public var entryIDs: [UUID] {
@@ -158,6 +160,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
             case .updatePlan(let p): return FixedFlows.describeUpdate(p, in: ledger)
             case .endPlan(let id, let date): return "将「\(ledger.plans.first { $0.id == id }?.title ?? ledger.rents.first { $0.id == id }?.title ?? "资金安排")」在 \(Dates.text(date)) 之后的安排结束，已到期付款保留"
             case .resumePlan(let id): return "恢复「\(ledger.plans.first { $0.id == id }?.title ?? ledger.rents.first { $0.id == id }?.title ?? "资金安排")」"
+            case .deletePlan(let id): return "删除「\(ledger.plans.first { $0.id == id }?.title ?? "资金安排")」，已记的账单保留"
             case .skipOccurrence(let id, let date): return "跳过「\(ledger.plans.first { $0.id == id }?.title ?? "资金安排")」\(Dates.text(date))这期"
             case .addRent(let r): return "新增「\(r.title)」，月租 \(Money.text(r.monthlyTotal))，个人承担 \(Money.text(r.personalShare))，每 \(r.monthsPerPayment) 月支付，从 \(Dates.text(r.startDate)) 起，首付 \(Dates.text(r.nextDueDate))，每月 \(r.receiveDay) 日收分摊" + (r.accountID.map { "，使用\(ledger.accountName($0))" } ?? "")
             case .addEntry(let d):
@@ -367,7 +370,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
             case .resumePlan(let id):
                 if let i = next.plans.firstIndex(where: { $0.id == id }) {
                     let plan = next.plans[i]
-                    guard (plan.stoppedAt ?? plan.endDate).map({ $0 <= createdAt }) ?? !plan.active else { skip(position); continue }
+                    guard plan.deletedAt == nil, (plan.stoppedAt ?? plan.endDate).map({ $0 <= createdAt }) ?? !plan.active else { skip(position); continue }
                     for j in next.stoppedSubscriptions.indices where next.stoppedSubscriptions[j].plan.id == id && next.stoppedSubscriptions[j].resumedAt == nil { next.stoppedSubscriptions[j].resumedAt = createdAt }
                     next.plans[i].active = true; next.plans[i].endDate = nil; next.plans[i].stoppedAt = nil
                 } else if let i = next.rents.firstIndex(where: { $0.id == id }) {
@@ -375,6 +378,14 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                     guard (rent.stoppedAt ?? rent.endDate).map({ $0 <= createdAt }) ?? !rent.active else { skip(position); continue }
                     next.rents[i].active = true; next.rents[i].endDate = nil; next.rents[i].stoppedAt = nil
                 } else { skip(position); continue }
+            case .deletePlan(let id):
+                guard let i = next.plans.firstIndex(where: { $0.id == id }), next.plans[i].deletedAt == nil else { skip(position); continue }
+                let plan = next.plans[i]
+                guard (plan.stoppedAt ?? plan.endDate).map({ $0 <= createdAt }) ?? !plan.active else {
+                    throw YubaiError.invalid("先停掉「\(plan.title)」，再删除。")
+                }
+                // Soft delete: entries keep their planID, so fixed totals, savings and history read the same.
+                next.plans[i].deletedAt = createdAt
             case .addRent(let r):
                 guard !next.rents.contains(where: { $0.id == r.id }) else { skip(position); continue }
                 guard r.accountID == nil || next.accounts.contains(where: { $0.id == r.accountID }) else { throw YubaiError.invalid("房租安排的账户不存在。") }

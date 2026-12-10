@@ -23,7 +23,7 @@ public struct EntryCalendarView: View {
         "\(Dates.calendar.component(.year, from: month))年\(Dates.calendar.component(.month, from: month))月"
     }
     /// Unified Sunday-first week across the app.
-    private static let weekdays = ["日", "一", "二", "三", "四", "五", "六"]
+    private static let weekdays = MonthGrid.weekdaySymbols
     private var leading: Int { (Dates.calendar.component(.weekday, from: month) - 1) % 7 }
     private var count: Int { Dates.calendar.range(of: .day, in: .month, for: month)?.count ?? 0 }
     private var cell: CGFloat { max(dayWidth, YubaiSize.tapMin) }
@@ -76,11 +76,19 @@ public struct EntryCalendarView: View {
             monthButton(1, icon: .chevron, label: "下个月")
         }
     }
+    /// A month with no day inside `bounds` cannot be paged to (导入核对 cannot go past today).
+    private func reachable(_ offset: Int) -> Bool {
+        guard let bounds else { return true }
+        let target = Dates.addMonths(offset, to: month)
+        guard let interval = Dates.calendar.dateInterval(of: .month, for: target) else { return true }
+        return interval.start <= Dates.day(bounds.upperBound) && interval.end > Dates.day(bounds.lowerBound)
+    }
     private func monthButton(_ offset: Int, icon: DS.Icon, label: String) -> some View {
-        Button { month = Dates.addMonths(offset, to: month) } label: {
-            DSIconView(icon: icon, size: YubaiFont.callout.size)
+        let enabled = reachable(offset)
+        return Button { month = Dates.addMonths(offset, to: month) } label: {
+            DSIconView(icon: icon, size: YubaiFont.callout.size, color: enabled ? nil : YubaiColor.labelSecondary)
                 .frame(width: YubaiSize.tapMin, height: YubaiSize.tapMin).contentShape(Rectangle())
-        }.buttonStyle(PressButtonStyle()).accessibilityLabel(label)
+        }.buttonStyle(PressButtonStyle()).disabled(!enabled).accessibilityLabel(label)
             .accessibilityIdentifier(identifier + (offset < 0 ? "Previous" : "Next"))
     }
     private func dayButton(_ day: Date) -> some View {

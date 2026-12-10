@@ -65,17 +65,10 @@ public struct DSCalendarPopover: View {
     }
 
     private var calendarGrid: some View {
-        let leading = calendar.component(.weekday, from: month) - 1
-        let days = Array(calendar.range(of: .day, in: .month, for: month) ?? (1..<1))
-        let cells: [Int?] = Array(repeating: nil, count: leading) + days.map(Optional.some)
-        let trailing = (DSLayout.weekdays - (cells.count % DSLayout.weekdays)) % DSLayout.weekdays
-        let padded = cells + Array(repeating: nil, count: trailing)
-        let weeks = stride(from: 0, to: padded.count, by: DSLayout.weekdays).map { start in
-            Array(padded[start..<(start + DSLayout.weekdays)])
-        }
+        let weeks = MonthGrid.weeks(of: month, calendar: calendar)
         return Grid(horizontalSpacing: .zero, verticalSpacing: .zero) {
             GridRow {
-                ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { label in
+                ForEach(MonthGrid.weekdaySymbols, id: \.self) { label in
                     Text(label).dsText(DS.Font.tTag).fontWeight(.regular)
                         .foregroundStyle(DS.Color.ink3)
                         .frame(maxWidth: .infinity, minHeight: DS.Space.s20)
@@ -87,7 +80,8 @@ public struct DSCalendarPopover: View {
                         if let day {
                             dayCell(day, date: Dates.addDays(day - 1, to: month))
                         } else {
-                            Color.clear.frame(maxWidth: .infinity, minHeight: EntrySpec.calendarDay).accessibilityHidden(true)
+                            // A fixed height: a greedy blank would take whatever height the host offers and stretch its week (YHU-13).
+                            Color.clear.frame(maxWidth: .infinity).frame(height: EntrySpec.calendarDay).accessibilityHidden(true)
                         }
                     }
                 }

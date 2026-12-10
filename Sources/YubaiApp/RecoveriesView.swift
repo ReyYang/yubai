@@ -55,44 +55,55 @@ struct RecoveriesView: View {
     private func list(_ items: [PendingRecoveries.Item], now: Date) -> some View {
         VStack(spacing: .zero) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                let text = RecoveryText(item)
-                let amount = Text(OverviewDisplay.money(item.outstanding)).dsText(DS.Font.tLabelStrong)
-                    .monospacedDigit().foregroundStyle(DS.Color.ink)
-                    .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
-                    .contentTransition(reduced ? .identity : .numericText())
-                Button { openID = item.id } label: {
-                    HStack(spacing: DS.Space.s12) {
-                        DSIconView(icon: text.icon, size: DS.Size.icon, color: DS.Color.iconQuiet)
-                        VStack(alignment: .leading, spacing: .zero) {
-                            Text(text.title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink)
-                                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                            Text(text.detail).dsText(DS.Font.tCaption).monospacedDigit()
-                                .foregroundStyle(text.overdue ? DS.Color.warnInk : DS.Color.ink3)
-                                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                            // Large type: the amount goes under the words, so the date never truncates.
-                            if typeSize.isAccessibilitySize { amount }
-                        }.dsFillWidth()
-                        if !typeSize.isAccessibilitySize { amount }
-                        DSIconView(icon: .chevron, size: DS.Space.s16, color: DS.Color.chevron)
-                    }
-                    .padding(.vertical, HomeSpec.gap6)
-                    .frame(minHeight: OverviewSpec.recoveryRowHeight)
-                    .overlay(alignment: .bottom) {
-                        if index < items.count - 1 {
-                            DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Size.icon + DS.Space.s12)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .dsPressStyle()
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(text.title + "，" + text.detail + "，" + Money.text(item.outstanding, currency: false) + " 元")
-                .accessibilityIdentifier("recovery_" + text.title)
-                .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                row(item, separator: index < items.count - 1)
             }
         }
         .padding(.horizontal, DS.Space.s16)
         .dsSurface(DS.Color.raised, radius: DS.Radius.m)
+    }
+
+    /// One row, split out of `list` (and its label split again) so the type checker stays fast.
+    private func row(_ item: PendingRecoveries.Item, separator: Bool) -> some View {
+        let text = RecoveryText(item)
+        return Button { openID = item.id } label: { rowLabel(item, text: text, separator: separator) }
+            .dsPressStyle()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text.title + "，" + text.detail + "，" + Money.text(item.outstanding, currency: false) + " 元")
+            .accessibilityIdentifier("recovery_" + text.title)
+            .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+    }
+
+    private func amount(_ item: PendingRecoveries.Item) -> some View {
+        Text(OverviewDisplay.money(item.outstanding)).dsText(DS.Font.tLabelStrong)
+            .monospacedDigit().foregroundStyle(DS.Color.ink)
+            .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale).layoutPriority(1)
+            .contentTransition(reduced ? .identity : .numericText())
+    }
+
+    private func rowLabel(_ item: PendingRecoveries.Item, text: RecoveryText, separator: Bool) -> some View {
+        let large = typeSize.isAccessibilitySize
+        return HStack(spacing: DS.Space.s12) {
+            DSIconView(icon: text.icon, size: DS.Size.icon, color: DS.Color.iconQuiet)
+            VStack(alignment: .leading, spacing: .zero) {
+                Text(text.title).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink)
+                    .lineLimit(large ? nil : 1)
+                Text(text.detail).dsText(DS.Font.tCaption).monospacedDigit()
+                    .foregroundStyle(text.overdue ? DS.Color.warnInk : DS.Color.ink3)
+                    .lineLimit(large ? nil : 1)
+                // Large type: the amount goes under the words, so the date never truncates.
+                if large { amount(item) }
+            }.dsFillWidth()
+            if !large { amount(item) }
+            DSIconView(icon: .chevron, size: DS.Space.s16, color: DS.Color.chevron)
+        }
+        .padding(.vertical, HomeSpec.gap6)
+        .frame(minHeight: OverviewSpec.recoveryRowHeight)
+        .overlay(alignment: .bottom) {
+            if separator {
+                DS.Color.separator.frame(height: DS.Stroke.hairline).padding(.leading, DS.Size.icon + DS.Space.s12)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 

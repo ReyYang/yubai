@@ -108,6 +108,12 @@ public enum SettingsSummary {
             .sorted { $0.due == $1.due ? $0.plan.title < $1.plan.title : $0.due < $1.due }
     }
 
+    /// Stopped repeating fixed flows of the kinds `fixedPlans` lists, most recently stopped first (YHU-13).
+    public static func stoppedFixedPlans(in ledger: Ledger, now: Date) -> [FixedFlowArrangement] {
+        let kinds = Set(ledger.plans.filter { $0.frequency != .once && (!$0.inflow || $0.nature == .income) }.map(\.id))
+        return FixedFlowArrangement.stopped(in: ledger, now: now).filter { kinds.contains($0.id) }
+    }
+
     /// The plan's scheduled days inside `interval` (skipped days left out).
     public static func occurrences(of plan: Plan, in interval: DateInterval) -> [Date] {
         var days: [Date] = []

@@ -95,6 +95,38 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         XCTAssertTrue(element("planIcon_spotify").isSelected, "the saved icon is selected")
     }
 
+    /// 改固定收支「停掉」with a period due offers settle or skip; the plan moves to 已停掉, where 删除 (confirmed) removes it.
+    func testStopFixedFlowThenDeleteFromStoppedList() {
+        launch(["-YubaiSettingsFixture", "recurring"])
+        XCTAssertTrue(element("recurringScroll").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("recurringStoppedSection").exists)
+        let row = element("subscription_超级猩猩")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        tapControl(row, in: app)
+        XCTAssertTrue(element("fixedFlowEditor").waitForExistence(timeout: 5))
+        tap("fixedFlowStop")
+        XCTAssertTrue(element("fixedFlowStopSheet").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("fixedFlowStopSettle").exists, "a due period offers 记一笔再停")
+        tap("fixedFlowStopSkip")
+        XCTAssertTrue(waitForDisappearance(element("fixedFlowEditor")))
+        XCTAssertTrue(waitForDisappearance(row))
+        label("toastMessage", contains: "已停掉「超级猩猩」")
+        let stopped = element("stoppedFixed_超级猩猩")
+        XCTAssertTrue(stopped.waitForExistence(timeout: 5))
+        // The undo toast sits over the last row of the page until it goes.
+        XCTAssertTrue(waitForDisappearance(element("toastMessage")))
+        tapControl(stopped, in: app)
+        XCTAssertTrue(element("stoppedFixedSheet").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("stoppedFixedResume").exists)
+        tap("stoppedFixedDelete")
+        XCTAssertTrue(element("stoppedFixedDeleteSheet").waitForExistence(timeout: 5))
+        tap("stoppedFixedDeleteConfirm")
+        XCTAssertTrue(waitForDisappearance(stopped))
+        label("toastMessage", contains: "已删除「超级猩猩」")
+        XCTAssertFalse(element("recurringStoppedSection").exists)
+        XCTAssertFalse(element("subscription_超级猩猩").exists)
+    }
+
     /// The keyboard never covers 加上: with the amount focused it sits above the keyboard and still adds.
     func testKeyboardKeepsAddAboveIt() {
         // The on-screen keyboard even if the simulator has a hardware keyboard connected.
