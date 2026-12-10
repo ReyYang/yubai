@@ -13,7 +13,14 @@ public enum AccountFormCheck {
 
     /// `excluding` is the account being edited, so keeping its own name is fine.
     public static func nameProblem(_ name: String, excluding id: UUID? = nil, in ledger: Ledger) -> Problem? {
-        nameProblem(name, among: ledger.accounts.filter { $0.id != id }.map(\.name))
+        nameProblem(name, among: takenNames(excluding: id, in: ledger))
+    }
+
+    /// Names an account can't take: those of the other accounts still in use. Archived accounts
+    /// and the hidden 借出待收 ones keep their names on old entries but free them for reuse;
+    /// entries point at accounts by id, so two accounts sharing a name never mix.
+    public static func takenNames(excluding id: UUID? = nil, in ledger: Ledger) -> [String] {
+        ledger.visibleAccounts.filter { !$0.archived && $0.id != id }.map(\.name)
     }
 
     /// The same rule against names that are not in a ledger yet (首次打开's picked accounts).

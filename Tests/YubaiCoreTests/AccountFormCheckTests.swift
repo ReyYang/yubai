@@ -33,6 +33,20 @@ final class AccountFormCheckTests: XCTestCase {
         XCTAssertThrowsError(try Accounts.add(.init(name: "招行储蓄", kind: .bank, balance: 0), in: &ledger, now: Date()))
     }
 
+    func testArchivedAccountFreesItsName() throws {
+        var (ledger, account) = ledger()
+        try Accounts.archive(account.id, in: &ledger, now: Date(timeIntervalSinceReferenceDate: 0))
+        XCTAssertNil(AccountFormCheck.nameProblem("招行储蓄", in: ledger))
+        XCTAssertNil(AccountFormCheck.nameProblem(" 招行储蓄 ", in: ledger))
+    }
+
+    /// 借出待收 accounts are hidden, so their names never block a visible account.
+    func testHiddenReceivableDoesNotHoldAName() {
+        var (ledger, _) = ledger()
+        ledger.accounts.append(Account(name: "张三", kind: .receivable, at: Date(timeIntervalSinceReferenceDate: 0)))
+        XCTAssertNil(AccountFormCheck.nameProblem("张三", in: ledger))
+    }
+
     /// 首次打开: the picked accounts are not in the ledger yet, so the check runs on their names.
     func testNamesNotYetInALedger() {
         XCTAssertEqual(AccountFormCheck.nameProblem(" 支付宝 ", among: ["储蓄卡", "支付宝"])?.message, "已有同名账户")

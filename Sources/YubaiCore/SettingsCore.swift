@@ -289,7 +289,7 @@ public enum Accounts {
     public static func add(_ draft: Draft, in ledger: inout Ledger, now: Date) throws -> UUID {
         let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw YubaiError.invalid("请给账户起一个名称。") }
-        guard !ledger.accounts.contains(where: { $0.name == name }) else { throw YubaiError.invalid("已有同名账户，换一个名称。") }
+        guard !AccountFormCheck.takenNames(in: ledger).contains(name) else { throw YubaiError.invalid("已有同名账户，换一个名称。") }
         guard abs(draft.balance) <= Money.limit else { throw YubaiError.invalid("金额超出范围。") }
         var next = ledger
         let account = Account(name: name, kind: draft.kind, balance: draft.balance, at: now)
@@ -320,7 +320,7 @@ public enum Accounts {
         var account = next.accounts[index]
         if let name = change.name?.trimmingCharacters(in: .whitespacesAndNewlines) {
             guard !name.isEmpty else { throw YubaiError.invalid("请给账户起一个名称。") }
-            guard !next.accounts.contains(where: { $0.name == name && $0.id != id }) else { throw YubaiError.invalid("已有同名账户，换一个名称。") }
+            guard !AccountFormCheck.takenNames(excluding: id, in: next).contains(name) else { throw YubaiError.invalid("已有同名账户，换一个名称。") }
             account.name = name
         }
         if let kind = change.kind { account.kind = kind }
