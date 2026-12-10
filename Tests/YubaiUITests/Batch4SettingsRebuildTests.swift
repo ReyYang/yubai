@@ -58,8 +58,11 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap(); name.typeText("Netflix")
         label("fixedFlowIcon", contains: "Netflix")
-        let amount = app.textFields["fixedFlowAmount"]
-        amount.tap(); amount.typeText("68")
+        // 金额 takes the slot's keypad; the system keyboard steps down for it.
+        tap("fixedFlowAmount")
+        keys("68")
+        let amount = element("fixedFlowAmount")
+        XCTAssertTrue(UIConditionWait.run(timeout: 8, read: { (amount.value as? String)?.contains("68") == true }))
         // The tile takes the keyboard down as it opens 图标.
         tap("fixedFlowIcon")
         XCTAssertTrue(element("planIconSheet").waitForExistence(timeout: 5))
@@ -141,14 +144,19 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         let name = app.textFields["fixedFlowTitle"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap(); name.typeText("房租")
-        let amount = app.textFields["fixedFlowAmount"]
-        amount.tap(); amount.typeText("3000")
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         // The editor's own identifier covers its children's, so 加上 is found by label.
         let add = app.buttons["加上"]
         XCTAssertTrue(waitForStableFrame(add))
         XCTAssertLessThanOrEqual(add.frame.maxY, keyboard.frame.minY, "加上 \(add.frame) under the keyboard \(keyboard.frame)")
+        // The amount swaps the keyboard for the keypad in the same slot; 加上 stays above it.
+        tap("fixedFlowAmount")
+        keys("3000")
+        let keypad = element("keypadSlot")
+        XCTAssertTrue(keypad.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForStableFrame(add))
+        XCTAssertLessThanOrEqual(add.frame.maxY, keypad.frame.minY, "加上 \(add.frame) under the keypad \(keypad.frame)")
         XCTAssertTrue(add.isHittable)
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "fixedFlowKeyboard"; shot.lifetime = .keepAlways; self.add(shot)
         add.tap()

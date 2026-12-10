@@ -301,6 +301,8 @@ struct PlanIconSheet: View {
     @State private var query = ""
     @State private var choice: String?
     @State private var position = ScrollPosition(idType: String.self)
+    /// How far the system keyboard reaches above the sheet's bottom edge.
+    @State private var keyboard: CGFloat = .zero
     /// The browse list, built once: the icon the plan had when the sheet opened leads 常用 (right after 自动) and
     /// leaves its own section, so a pick never moves a tile mid-close.
     private let sections: [DSBrandCatalog.Section]
@@ -345,7 +347,10 @@ struct PlanIconSheet: View {
                 .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: close))
             }
         }
-        // Above the keyboard while searching: the sheet gives up height, so the list and 完成 stay in reach.
+        // Spec K16: the sheet keeps its height while searching; the keyboard rises over the list's foot and
+        // 完成 rides on it, so nothing behind the sheet shows.
+        .ignoresSafeArea(.keyboard)
+        .modifier(KeyboardCover(height: $keyboard))
         .accessibilityIdentifier("planIconSheet")
     }
 
@@ -365,6 +370,7 @@ struct PlanIconSheet: View {
             DSButton("完成") { done(choice); motion.close(reduced: reduced, onClose: close) }
                 .accessibilityIdentifier("planIconDone")
                 .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s12)
+                .padding(.bottom, keyboard > .zero ? keyboard + DS.Space.s8 : .zero)
         }
         .padding(.top, DS.Space.s4)
     }

@@ -43,6 +43,31 @@ struct KeyboardSlotMeasure: ViewModifier {
     }
 }
 
+/// How far the system keyboard covers a view that ignores it, above the home indicator; zero while it is down.
+/// For a sheet that keeps its height while the keyboard rises over its foot.
+struct KeyboardCover: ViewModifier {
+    @Binding var height: CGFloat
+    @Environment(\.dsReduceMotion) private var reduced
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.height }.first ?? frame.maxY
+                let covered = max(.zero, screen - frame.minY - KeyboardSlot.bottomInset)
+                withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { height = covered }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { height = .zero }
+            }
+            .modifier(KeyboardSlotMeasure())
+        #else
+        content
+        #endif
+    }
+}
+
 /// The digits keypad in the slot, on the page's bottom edge. While a text field has the system keyboard,
 /// `active` is false: the keypad sinks as the keyboard rises into the same height, and the page stays put.
 struct KeypadSlot: ViewModifier {

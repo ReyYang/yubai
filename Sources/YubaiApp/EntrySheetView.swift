@@ -46,13 +46,6 @@ struct EntrySheetOverlay: View {
             ZStack(alignment: .bottom) {
                 EntryScrimView(motion: motion, color: DS.Color.scrim, close: cancel)
                     .ignoresSafeArea()
-                if model.drawer == .purpose || model.drawer == .subcategory {
-                    // Spec-Redlines 写用途 / 添加小类: the sheet's color runs on behind the system keyboard, no seam at its corners.
-                    DS.Color.bg.frame(height: DS.Radius.sheet)
-                        .offset(y: DS.Radius.sheet)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
                 if model.categoryOnly {
                     EntryCategoryPanelView(model: model, safeBottom: bottom, maxHeight: maxHeight, confirm: save, titleFocus: $firstFocus)
                         .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, fill: DS.Color.bg))
@@ -431,8 +424,8 @@ struct EntrySheetView: View {
                 }
             }
         }
-        .background(DS.Color.bg)
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
+        .clipShape(EntrySheetShape.top)
+        .background { EntrySheetShape.paper }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: model.draft.tab)
@@ -1240,8 +1233,17 @@ private struct EntryExpandedPanelView: View {
                     }
                     HStack {
                         Text("个人实付").dsText(DS.Font.tPill)
-                        DSInlineTextField(title: "个人实付", text: $model.draft.personalShare, decimal: true,
-                                          autoFocus: false) { model.drawer = nil }
+                        // Spec K15: the 4×4 keypad below types here while the panel is open.
+                        Text(model.shareText.isEmpty ? "0.00" : model.shareText)
+                            .dsText(DS.Font.tLabelStrong).monospacedDigit()
+                            .foregroundStyle(model.shareText.isEmpty ? DS.Color.ink3 : DS.Color.ink)
+                            .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin, alignment: .trailing)
+                            .padding(.horizontal, DS.Space.s12)
+                            .overlay(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).strokeBorder(DS.Color.accent, lineWidth: DS.Stroke.focus))
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("个人实付")
+                            .accessibilityValue(model.shareText.isEmpty ? "未填" : model.shareText)
+                            .accessibilityIdentifier("entryPersonalShare")
                         EntryPill(title: nil, icon: .done, label: "完成分摊", hint: "保留个人实付") { model.drawer = nil }
                     }
                 }
@@ -1595,8 +1597,8 @@ struct EntryCategoryPanelView: View {
             }
         }
         .frame(maxHeight: min(maxHeight, EntrySpec.categoryPanelHeight), alignment: .top)
-        .background(DS.Color.bg)
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
+        .clipShape(EntrySheetShape.top)
+        .background { EntrySheetShape.paper }
         .animation(DSMotion.animation(.accordion, reduceMotion: reduced), value: model.expandedCategory)
         .onChange(of: scroll) { _, value in onScrollChange(value) }
         .onAppear {
@@ -1700,5 +1702,14 @@ private struct OptionalAccessibilityFocus: ViewModifier {
 
     func body(content: Content) -> some View {
         if let binding { content.accessibilityFocused(binding) } else { content }
+    }
+}
+
+/// The sheet's paper. While the system keyboard is up the paper runs on behind it to the screen's bottom edge,
+/// so the keyboard's rounded corners show the sheet, not the scrim.
+enum EntrySheetShape {
+    static let top = UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous)
+    static var paper: some View {
+        top.fill(DS.Color.bg).ignoresSafeArea(.keyboard, edges: .bottom)
     }
 }
