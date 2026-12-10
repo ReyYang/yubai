@@ -1,6 +1,6 @@
 # 开发与验证
 
-Xcode 26 / Apple SDK，Swift 5 语言模式；最低 iOS 26，只做 iPhone。Package.swift 仍声明 macOS 14 并保留 `#if os(iOS)` 外壳，只为在 Mac 上用 `swift test` 编译和测试 App 逻辑；App 本身不再有 Mac 版。Linux 的 Core 构建与单元测试使用下方 SwiftPM 路径；Apple 应用与 UI 仍须在 Xcode 验证，历史 1.0 的验证报告不覆盖 2.0。
+Xcode 26 / Apple SDK，Swift 5 语言模式；最低 iOS 26，只做 iPhone。Package.swift 仍声明 macOS 15（`ScrollPosition` 要 15） 并保留 `#if os(iOS)` 外壳，只为在 Mac 上用 `swift test` 编译和测试 App 逻辑；App 本身不再有 Mac 版。Linux 的 Core 构建与单元测试使用下方 SwiftPM 路径；Apple 应用与 UI 仍须在 Xcode 验证，历史 1.0 的验证报告不覆盖 2.0。
 
 - `Sources/YubaiApp`：当前界面（2026-11 起按新设计从零重写，旧界面在新界面替换它的 PR 里删除）、读 `AppStore` 或根页面的共享组件、小组件与快捷入口支持。
 - `Sources/YubaiApp/State`：App 状态，按块拆成各自 `@Observable` 的对象（账本、同步、导航、记一笔、全景、导入整理、问余白），`AppStore` 只做组合与协调；各自管什么、谁能改见 [State/CLAUDE.md](../Sources/YubaiApp/State/CLAUDE.md)。

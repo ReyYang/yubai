@@ -322,7 +322,7 @@ private struct EntryFormScrollTop: ViewModifier {
                 formScroll.atTop = top
             }
         } else {
-            // macOS 14 cannot read the offset: never claim the top, so a drag always stays with the scroll.
+            // The Mac test build cannot read the offset: never claim the top, so a drag always stays with the scroll.
             content.onAppear { formScroll.atTop = false }
         }
     }

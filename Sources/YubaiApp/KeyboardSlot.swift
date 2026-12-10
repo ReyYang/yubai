@@ -110,7 +110,7 @@ struct SlotAmount: Equatable {
     var amount: Int64? { keypad.amount }
 
     /// What the box shows: the amount as it would be kept, or the digits as typed.
-    var text: String {
+    @MainActor var text: String {
         SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(keypad.amount ?? 0) : keypad.groupedText)
     }
 
