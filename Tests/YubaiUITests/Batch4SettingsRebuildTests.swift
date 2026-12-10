@@ -153,10 +153,11 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         // The amount swaps the keyboard for the keypad in the same slot; 加上 stays above it.
         tap("fixedFlowAmount")
         keys("3000")
-        let keypad = element("keypadSlot")
-        XCTAssertTrue(keypad.waitForExistence(timeout: 5))
+        // The editor's identifier covers the slot's, so the keypad's top row stands for it.
+        let topKey = element("keypad_1")
+        XCTAssertTrue(topKey.waitForExistence(timeout: 5))
         XCTAssertTrue(waitForStableFrame(add))
-        XCTAssertLessThanOrEqual(add.frame.maxY, keypad.frame.minY, "加上 \(add.frame) under the keypad \(keypad.frame)")
+        XCTAssertLessThanOrEqual(add.frame.maxY, topKey.frame.minY, "加上 \(add.frame) under the keypad \(topKey.frame)")
         XCTAssertTrue(add.isHittable)
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "fixedFlowKeyboard"; shot.lifetime = .keepAlways; self.add(shot)
         add.tap()

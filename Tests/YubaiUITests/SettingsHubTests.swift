@@ -58,9 +58,10 @@ final class SettingsHubTests: YubaiUITestCase {
         tap("BackButton")
         XCTAssertTrue(any("wishesHubPage").waitForExistence(timeout: 5))
         XCTAssertTrue(waitForDisappearance(any("profilePage")))
-        // Edge swipe still goes back too.
+        // Edge swipe still goes back too, once the push has landed (the swipe is refused mid-transition).
         openProfile()
         XCTAssertEqual(back.count, 1)
+        XCTAssertTrue(waitForStableFrame(back.firstMatch))
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 2, dy: 0))
         edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: app.frame.width * 0.7, dy: 0)))
         XCTAssertTrue(any("wishesHubPage").waitForExistence(timeout: 5))

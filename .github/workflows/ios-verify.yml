@@ -10,6 +10,10 @@ on:
         description: YubaiUITests to run (comma-separated class names, empty = all)
         type: string
         default: ""
+      ref:
+        description: Code to check out instead of the dispatched branch (e.g. main, to see whether a failure is already there)
+        type: string
+        default: ""
   pull_request:
     types: [labeled, synchronize]
 
@@ -27,6 +31,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - name: 选择 Xcode 26
         run: |
           xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
