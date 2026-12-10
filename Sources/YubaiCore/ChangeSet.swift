@@ -99,7 +99,7 @@ public enum ChangeItem: Codable, Equatable, Sendable {
     case markDuplicate(entry: UUID, of: UUID)
     case addPlan(Plan), updatePlan(Plan), endPlan(UUID, Date), resumePlan(UUID), addRent(Rent), addEntry(EntryDraft)
     case skipOccurrence(UUID, Date)
-    /// Removes a stopped plan. Its recorded entries stay and lose the link (`planID` / `occurrence`).
+    /// Soft-deletes a stopped plan (`Plan.deletedAt`): it leaves every list, its recorded entries keep `planID` / `occurrence`.
     case deletePlan(UUID)
     case profile(ProfileChange)
 
