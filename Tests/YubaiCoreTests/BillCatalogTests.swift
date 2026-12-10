@@ -34,6 +34,52 @@ final class BillCatalogTests: XCTestCase {
         XCTAssertEqual(BrandIcons.match("腾讯视频会员")?.slug, "tencent-video")
         XCTAssertEqual(BrandIcons.match("Apple Music")?.slug, "apple-music")
     }
+    func testCatalogCarriesChineseNamesCategoriesAndRegions() {
+        XCTAssertEqual(BrandIcons.categories.count, 9)
+        let groups = Set(BrandIcons.categories.map(\.id))
+        for icon in BrandIcons.catalog {
+            XCTAssertFalse(icon.nameZh.isEmpty, icon.slug)
+            XCTAssertTrue(groups.contains(icon.category), icon.slug)
+            XCTAssertTrue(["cn", "global"].contains(icon.region), icon.slug)
+        }
+        XCTAssertEqual(BrandIcons.catalog.filter { $0.region == "cn" }.count, 135)
+    }
+    func testMatcherReadsTheChineseFullName() {
+        XCTAssertEqual(BrandIcons.match("山姆会员商店年费")?.slug, "sams-club")
+        XCTAssertEqual(BrandIcons.match("Apple 播客")?.slug, "apple-podcasts")
+    }
+    func testSearchFindsChineseNamesKeywordsAndCategories() {
+        XCTAssertEqual(BrandIcons.search("山姆会员商店").first?.slug, "sams-club")
+        XCTAssertEqual(BrandIcons.search("铁路12306").first?.slug, "china-railway")
+        XCTAssertEqual(BrandIcons.search("铁路 12306").first?.slug, "china-railway")
+        XCTAssertEqual(BrandIcons.search("apple 播客").first?.slug, "apple-podcasts")
+        XCTAssertEqual(BrandIcons.search("ＮＥＴＦＬＩＸ").first?.slug, "netflix")
+        let banks = BrandIcons.search("银行")
+        XCTAssertGreaterThanOrEqual(banks.count, BrandIcons.catalog.filter { $0.category == "finance" }.count)
+        XCTAssertTrue(BrandIcons.search("   ").isEmpty)
+        // A name that starts with the query ranks before one that only holds it.
+        let music = BrandIcons.search("网易").map(\.slug)
+        XCTAssertEqual(music.first.map { $0.hasPrefix("netease") }, true)
+    }
+    func testEverydayIconsAreTilesButNeverBrands() {
+        XCTAssertEqual(BrandIcons.life.count, 15)
+        XCTAssertTrue(BrandIcons.life.allSatisfy { $0.slug.hasPrefix("life-") && $0.hex?.count == 7 })
+        XCTAssertTrue(Set(BrandIcons.life.map(\.slug)).isDisjoint(with: BrandIcons.catalog.map(\.slug)))
+        XCTAssertEqual(BrandIcons.tile(for: "三月房租")?.slug, "life-rent")
+        XCTAssertEqual(BrandIcons.tile(for: "燃气费")?.slug, "life-gas")
+        XCTAssertEqual(BrandIcons.tile(for: "城镇职工养老保险")?.slug, "life-social")
+        XCTAssertEqual(BrandIcons.tile(for: "Netflix")?.slug, "netflix")
+        // A brand still wins, and 房租 is never a brand, so the butler never reads it as a subscription.
+        XCTAssertEqual(BrandIcons.tile(for: "中国移动宽带")?.slug, "china-mobile")
+        XCTAssertNil(BrandIcons.match("三月房租"))
+        XCTAssertEqual(BrandIcons.icon("life-water")?.shortName, "水费")
+        XCTAssertEqual(BrandIcons.icon("bilibili")?.shortName, "哔哩哔哩")
+    }
+    func testSearchPutsEverydayIconsFirstOnlyWhenAsked() {
+        XCTAssertEqual(BrandIcons.search("房租", life: true).first?.slug, "life-rent")
+        XCTAssertTrue(BrandIcons.search("房租").isEmpty)
+        XCTAssertEqual(BrandIcons.search("宽带", life: true).first?.slug, "life-broadband")
+    }
     func testMatcherDoesNotUseAnInitialOrMatchLatinFragments() {
         XCTAssertNil(BrandIcons.match("")); XCTAssertNil(BrandIcons.match("房租"))
         XCTAssertNil(BrandIcons.match("capital letters"))

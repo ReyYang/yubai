@@ -9,6 +9,7 @@
 ## 目录结构
 
 - [`svg/`](svg/)：独立的标准 SVG 矢量图标（`<slug>.svg`），内置品牌代表色，可直接用于设计稿或客户端渲染。
+- App 内 `Sources/YubaiApp/Assets.xcassets/Brand-<slug>.imageset/` 用的是单色字形版：品牌方块按模板染色只看透明度，带底板或多色叠层的原稿会糊成实心块，由 [`scripts/brand-glyphs.py`](../../scripts/brand-glyphs.py) 压成一层镂空字形。
 - [`catalog.json`](catalog.json)：图标索引元数据，包含中英文名称、分类、地区（`cn` / `global`）、品牌主色（`hex`）以及用于账单名称自动匹配的关键词列表（`keywords`）。
 
 ## 分类统计

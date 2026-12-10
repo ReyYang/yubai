@@ -478,7 +478,7 @@ struct FixedFlowEditor: View {
 
     /// What VoiceOver reads after 图标: the brand's name, else the category.
     private var iconName: String {
-        tileBrand.flatMap { slug in BrandIcons.catalog.first { $0.slug == slug }?.name } ?? Classification.displayCategory(form.category)
+        tileBrand.flatMap { BrandIcons.icon($0)?.shortName } ?? Classification.displayCategory(form.category)
     }
 
     private func nameTile(filled: Bool) -> some View {

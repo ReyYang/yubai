@@ -125,14 +125,13 @@ struct AnyInsettableShape: InsettableShape {
         let found: String?
         if let slug { found = slug }
         else if let cached = byName[name] { found = cached }
-        else { found = BrandIcons.match(name)?.slug; byName[name] = found }
+        else { found = BrandIcons.tile(for: name)?.slug; byName[name] = found }
         return found.flatMap(brand)
     }
 
     static func brand(_ slug: String) -> Brand? {
         if let cached = bySlug[slug] { return cached }
-        guard let icon = BrandIcons.catalog.first(where: { $0.slug == slug }),
-              let rgb = rgb(icon.hex) else { return nil }
+        guard let icon = BrandIcons.icon(slug), let rgb = rgb(icon.hex) else { return nil }
         let luminance = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b
         let brand = Brand(slug: slug, color: Color(.sRGB, red: rgb.r, green: rgb.g, blue: rgb.b),
                           dark: luminance < SettingsSpec.darkBrandLuminance, light: luminance > SettingsSpec.lightBrandLuminance)
@@ -140,17 +139,39 @@ struct AnyInsettableShape: InsettableShape {
         return brand
     }
 
-    /// Default picker order, matching the canvas (C1-Plan-Icon).
-    static let featured = ["netflix", "spotify", "youtube", "bilibili", "apple", "icloud", "apple-music", "apple-tv",
-                           "netease-cloud-music", "notion", "github", "claude", "dropbox", "xiaohongshu"]
+    /// 常用: everyday Chinese fixed costs first (canvas YHU-14 S1).
+    static let featured = ["wechat-pay", "alipay", "taobao", "jd", "meituan", "pinduoduo", "tencent-video", "iqiyi", "bilibili",
+                           "netease-cloud-music", "qq-music", "china-mobile", "china-unicom", "china-telecom", "state-grid",
+                           "cmbchina", "icbc", "apple", "icloud"]
 
+    /// One group of the icon picker's browse list: 常用, 生活, then the catalog's categories (canvas YHU-14 S1).
+    struct Section: Identifiable {
+        let id: String
+        let title: String
+        let slugs: [String]
+    }
+
+    /// Browse order and short names of the catalog's categories (canvas YHU-14 chips).
+    private static let groups: [(id: String, title: String)] = [
+        ("finance", "金融"), ("utilities_mobility", "出行缴费"), ("media", "影音"), ("ecommerce", "购物"),
+        ("gaming_social", "社交游戏"), ("lifestyle", "餐饮消费"), ("productivity", "办公"), ("ai", "AI"), ("cloud_dev", "开发"),
+    ]
+
+    /// Every icon once: 常用, 生活, then each category without the ones already in 常用.
+    static let sections: [Section] = {
+        let common = featured.filter { brand($0) != nil }
+        let pinned = Set(common)
+        return [Section(id: "featured", title: "常用", slugs: common),
+                Section(id: "life", title: "生活", slugs: BrandIcons.life.map(\.slug))]
+            + groups.map { group in
+                Section(id: group.id, title: group.title,
+                        slugs: BrandIcons.catalog.filter { $0.category == group.id && !pinned.contains($0.slug) }.map(\.slug))
+            }
+    }()
+
+    /// Search results, everyday icons first; an empty query finds nothing (the picker browses `sections`).
     static func search(_ query: String) -> [String] {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return featured.filter { brand($0) != nil } }
-        let folded = text.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
-        return BrandIcons.catalog.filter { icon in
-            ([icon.name] + icon.keywords).contains { $0.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil).contains(folded) }
-        }.map(\.slug)
+        BrandIcons.search(query.trimmingCharacters(in: .whitespacesAndNewlines), life: true).map(\.slug)
     }
 
     static func monogram(_ name: String) -> String {

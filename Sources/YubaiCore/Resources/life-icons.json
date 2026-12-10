@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "count": 15,
+  "icons": [
+    {
+      "slug": "life-rent",
+      "name": "Rent",
+      "name_zh": "房租",
+      "category": "life",
+      "region": "cn",
+      "hex": "#8C6E4F",
+      "remix": "home-4-line",
+      "keywords": [
+        "房租",
+        "租金",
+        "租房"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-mortgage",
+      "name": "Mortgage",
+      "name_zh": "房贷",
+      "category": "life",
+      "region": "cn",
+      "hex": "#7A6A55",
+      "remix": "key-2-line",
+      "keywords": [
+        "房贷",
+        "按揭",
+        "月供"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-water",
+      "name": "Water",
+      "name_zh": "水费",
+      "category": "life",
+      "region": "cn",
+      "hex": "#4F7F9A",
+      "remix": "drop-line",
+      "keywords": [
+        "水费"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-power",
+      "name": "Electricity",
+      "name_zh": "电费",
+      "category": "life",
+      "region": "cn",
+      "hex": "#B08A3E",
+      "remix": "flashlight-line",
+      "keywords": [
+        "电费"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-gas",
+      "name": "Gas",
+      "name_zh": "燃气",
+      "category": "life",
+      "region": "cn",
+      "hex": "#B46A45",
+      "remix": "fire-line",
+      "keywords": [
+        "燃气",
+        "煤气",
+        "天然气"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-heating",
+      "name": "Heating",
+      "name_zh": "暖气",
+      "category": "life",
+      "region": "cn",
+      "hex": "#A0574B",
+      "remix": "temp-hot-line",
+      "keywords": [
+        "暖气",
+        "供暖",
+        "采暖"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-property",
+      "name": "Property fee",
+      "name_zh": "物业",
+      "category": "life",
+      "region": "cn",
+      "hex": "#6F7A5A",
+      "remix": "building-2-line",
+      "keywords": [
+        "物业"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-broadband",
+      "name": "Broadband",
+      "name_zh": "宽带",
+      "category": "life",
+      "region": "cn",
+      "hex": "#5C6F8F",
+      "remix": "wifi-line",
+      "keywords": [
+        "宽带"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-insurance",
+      "name": "Insurance",
+      "name_zh": "保险",
+      "category": "life",
+      "region": "cn",
+      "hex": "#557F53",
+      "remix": "shield-check-line",
+      "keywords": [
+        "保险",
+        "保费"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-social",
+      "name": "Social security",
+      "name_zh": "社保",
+      "category": "life",
+      "region": "cn",
+      "hex": "#6A7F6A",
+      "remix": "shield-user-line",
+      "keywords": [
+        "社保",
+        "医保",
+        "养老保险"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-fund",
+      "name": "Housing fund",
+      "name_zh": "公积金",
+      "category": "life",
+      "region": "cn",
+      "hex": "#7F6A8A",
+      "remix": "safe-2-line",
+      "keywords": [
+        "公积金"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-fitness",
+      "name": "Fitness",
+      "name_zh": "健身",
+      "category": "life",
+      "region": "cn",
+      "hex": "#4F8A74",
+      "remix": "run-line",
+      "keywords": [
+        "健身",
+        "瑜伽",
+        "游泳"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-car-loan",
+      "name": "Car loan",
+      "name_zh": "车贷",
+      "category": "life",
+      "region": "cn",
+      "hex": "#6B6F78",
+      "remix": "car-line",
+      "keywords": [
+        "车贷"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-parking",
+      "name": "Parking",
+      "name_zh": "停车",
+      "category": "life",
+      "region": "cn",
+      "hex": "#5A6670",
+      "remix": "parking-box-line",
+      "keywords": [
+        "停车",
+        "车位"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-tuition",
+      "name": "Tuition",
+      "name_zh": "学费",
+      "category": "life",
+      "region": "cn",
+      "hex": "#8A6F5A",
+      "remix": "graduation-cap-line",
+      "keywords": [
+        "学费",
+        "培训费"
+      ],
+      "license": "Remix Icon License v1.0"
+    }
+  ]
+}
