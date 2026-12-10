@@ -59,15 +59,34 @@ jobs:
           xcrun simctl boot "$udid" || true
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
+      # Xcode 26 sometimes crashes while it files freshly fetched packages into the workspace
+      # (IDEGroup insertGroupSubitems). Resolving first, and once more if it crashes, keeps the build itself clean.
+      - name: 解析依赖
+        run: |
+          mkdir -p build
+          for attempt in 1 2 3; do
+            xcodebuild -resolvePackageDependencies -project Yubai.xcodeproj -scheme Yubai \
+              -derivedDataPath build/DerivedData > build/resolve.log 2>&1 && break
+            tail -5 build/resolve.log
+            [ "$attempt" = 3 ] && exit 1
+          done
+          tail -3 build/resolve.log
       - name: 编译
         id: build
         run: |
           set -o pipefail
-          mkdir -p build
-          xcodebuild build-for-testing -project Yubai.xcodeproj -scheme Yubai -configuration Debug \
-            -destination "id=$SIM_UDID" -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
-            2>&1 | tee build/build.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" | head -200
+          for attempt in 1 2; do
+            if xcodebuild build-for-testing -project Yubai.xcodeproj -scheme Yubai -configuration Debug \
+              -destination "id=$SIM_UDID" -derivedDataPath build/DerivedData \
+              CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES > build/build.log 2>&1; then
+              grep -E "warning: unre|BUILD SUCCEEDED" build/build.log | head -50
+              exit 0
+            fi
+            grep -q "INTERNAL ERROR" build/build.log || break
+            echo "Xcode crashed; building again"
+          done
+          grep -E "error:|BUILD FAILED|INTERNAL ERROR" build/build.log | head -200
+          exit 1
       - name: 单元测试
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
