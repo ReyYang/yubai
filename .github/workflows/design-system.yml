@@ -55,16 +55,28 @@ jobs:
           xcrun simctl boot "$udid" || xcrun simctl list devices booted | grep "$udid"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
+      - name: 预解析 Swift 包（绕开 Xcode 并发 checkout 崩溃，最多 4 次）
+        run: |
+          mkdir -p build
+          set -o pipefail
+          for i in 1 2 3 4; do
+            if xcodebuild -resolvePackageDependencies -project Yubai.xcodeproj -scheme Yubai \
+                 -derivedDataPath build/DSDerivedData 2>&1 | tail -20; then
+              echo "resolved on attempt $i"; break
+            fi
+            echo "resolve attempt $i failed"; sleep 5
+          done
       - name: 编译验收产物
         id: build
         run: |
           set -o pipefail
           mkdir -p build
+          defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
           xcodebuild build-for-testing -project Yubai.xcodeproj -scheme Yubai -configuration Debug \
             -destination "id=$SIM_UDID" -derivedDataPath build/DSDerivedData \
-            -parallel-testing-enabled NO \
+            -parallel-testing-enabled NO -disableAutomaticPackageResolution -IDEBuildingContinueBuildingAfterErrors=YES \
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
-            2>&1 | tee build/ds-build.log | tail -80
+            2>&1 | tee build/ds-build.log | (grep -E 'error:|warning: .*(SettingsPages|FixedFlowEditor|RedrawSheets|DSCalendarPopover|EntryCalendarView|MonthGrid)|[*][*] ' || true) | tail -120
       - name: 记录或验证快照
         env:
           DS_RECORD_INPUT: ${{ inputs.record && '1' || '0' }}
