@@ -79,6 +79,26 @@ final class FixedFlowDeleteTests: XCTestCase {
         XCTAssertEqual(month.remainingOutflow, 0); XCTAssertEqual(month.overdueOutflow, 0)
     }
 
+    func testNewBillDoesNotAutoLinkToDeletedPlansOpenPeriod() throws {
+        var ledger = fixture()
+        var plan = Plan(title: "房租", amount: 300_000, dueDate: date("2026-10-10"), frequency: .monthly)
+        plan.accountID = ledger.accounts[0].id
+        ledger.plans = [plan]
+        try ChangeSet(source: "用户操作", reason: "停掉", items: [.endPlan(plan.id, now)]).apply(to: &ledger)
+        let bill = Entry(date: date("2026-10-11 09:00:00"), amount: 300_000, nature: .expense, accountID: ledger.accounts[0].id, title: "房租", category: plan.category)
+        ledger.entries = [bill]
+
+        // Stopped only: the open 10/10 period still takes a matching bill.
+        var stopped = ledger
+        XCTAssertEqual(FixedFlows.autoLink(&stopped, addedEntryIDs: [bill.id], now: now).map(\.planID), [plan.id])
+
+        // Deleted: 那期不再提醒, so the bill stays free.
+        try FixedFlows.delete(planID: plan.id, in: ledger, now: now).apply(to: &ledger)
+        XCTAssertTrue(FixedFlows.autoLink(&ledger, addedEntryIDs: [bill.id], now: now).isEmpty)
+        XCTAssertNil(ledger.entries[0].planID)
+        XCTAssertNoThrow(try ledger.validate())
+    }
+
     func testDeletingStoppedSalaryKeepsIncomeEntriesLinked() throws {
         var ledger = fixture()
         let salary = Plan(title: "工资", amount: 800_000, dueDate: date("2026-09-10 18:00:00"), frequency: .monthly, inflow: true, category: "工资", nature: .income)
