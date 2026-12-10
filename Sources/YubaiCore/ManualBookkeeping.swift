@@ -426,18 +426,18 @@ public struct FixedFlowArrangement: Identifiable, Sendable {
         var rows = ledger.plans.compactMap { plan -> Self? in
             let date = plan.stoppedAt ?? plan.endDate
             guard plan.deletedAt == nil, date.map({ $0 <= now }) ?? !plan.active else { return nil }
-            var detail = date.map { "\(Dates.calendar.component(.month, from: $0))月\(Dates.calendar.component(.day, from: $0))日停掉" } ?? "已停掉"
+            var detail = date.map { Dates.monthDay($0, relativeTo: now) + "停掉" } ?? "已停掉"
             let pending = pendingByPlan[plan.id] ?? []
             if pending.count > 1 { detail += " · 还有 \(pending.count) 期没记" }
             else if let row = pending.first {
-                detail += " · \(Dates.calendar.component(.day, from: row.date))日那期" + (plan.inflow ? "还没收到" : "还没记")
+                detail += " · " + Dates.monthDay(row.date, relativeTo: now) + "那期" + (plan.inflow ? "还没收到" : "还没记")
             } else if let date {
                 var original = plan; original.endDate = nil
                 let end = Dates.addDays(1, to: Dates.day(date)).addingTimeInterval(-0.001)
                 if let last = original.schedule(through: end).last {
                     let day = Dates.day(last.date)
                     let status = plan.isSkipped(on: day) ? "没要" : payments.remaining(for: plan, on: day) == 0 ? "已记" : "还没记"
-                    detail += " · \(Dates.calendar.component(.day, from: day))日那期" + status
+                    detail += " · " + Dates.monthDay(day, relativeTo: now) + "那期" + status
                 }
             }
             return Self(id: plan.id, title: plan.title, detail: detail,
@@ -447,7 +447,7 @@ public struct FixedFlowArrangement: Identifiable, Sendable {
         rows += ledger.rents.compactMap { rent -> Self? in
             let date = rent.stoppedAt ?? rent.endDate
             guard date.map({ $0 <= now }) ?? !rent.active else { return nil }
-            return Self(id: rent.id, title: rent.title, detail: date.map { "\(Dates.calendar.component(.month, from: $0))月\(Dates.calendar.component(.day, from: $0))日停掉" } ?? "已停掉", amount: rent.monthlyTotal * Int64(rent.monthsPerPayment),
+            return Self(id: rent.id, title: rent.title, detail: date.map { Dates.monthDay($0, relativeTo: now) + "停掉" } ?? "已停掉", amount: rent.monthlyTotal * Int64(rent.monthsPerPayment),
                         inflow: false, canEnd: false, stoppedAt: date)
         }
         return rows.sorted { $0.stoppedAt == $1.stoppedAt ? $0.id.uuidString < $1.id.uuidString : ($0.stoppedAt ?? .distantPast) > ($1.stoppedAt ?? .distantPast) }

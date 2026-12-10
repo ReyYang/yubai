@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "count": 15,
+  "count": 16,
   "icons": [
     {
       "slug": "life-rent",
@@ -209,6 +209,22 @@
       "keywords": [
         "学费",
         "培训费"
+      ],
+      "license": "Remix Icon License v1.0"
+    },
+    {
+      "slug": "life-membership",
+      "name": "Membership",
+      "name_zh": "会员订阅",
+      "category": "life",
+      "region": "cn",
+      "hex": "#93627A",
+      "remix": "vip-crown-2-line",
+      "keywords": [
+        "会员订阅",
+        "会员",
+        "订阅",
+        "包月"
       ],
       "license": "Remix Icon License v1.0"
     }

@@ -407,7 +407,7 @@ struct FixedFlowEditor: View {
             choices = [.init(title: "停掉", warn: true, identifier: "fixedFlowStopConfirm") { stop(nil) }]
         } else {
             let one = pending.count == 1
-            consequence = one ? SettingsDisplay.monthDay(pending[0].date) + (plan.inflow ? "那期还没收到" : "那期还没记")
+            consequence = one ? Dates.monthDay(pending[0].date, relativeTo: now) + (plan.inflow ? "那期还没收到" : "那期还没记")
                 : "还有 \(pending.count.formatted()) 期没记"
             choices = [
                 .init(title: one ? "这期记一笔再停" : "记下 \(pending.count.formatted()) 期再停", identifier: "fixedFlowStopSettle") { stop(.settle) },

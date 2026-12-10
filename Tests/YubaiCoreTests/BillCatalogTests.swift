@@ -62,7 +62,7 @@ final class BillCatalogTests: XCTestCase {
         XCTAssertEqual(music.first.map { $0.hasPrefix("netease") }, true)
     }
     func testEverydayIconsAreTilesButNeverBrands() {
-        XCTAssertEqual(BrandIcons.life.count, 15)
+        XCTAssertEqual(BrandIcons.life.count, 16)
         XCTAssertTrue(BrandIcons.life.allSatisfy { $0.slug.hasPrefix("life-") && $0.hex?.count == 7 })
         XCTAssertTrue(Set(BrandIcons.life.map(\.slug)).isDisjoint(with: BrandIcons.catalog.map(\.slug)))
         XCTAssertEqual(BrandIcons.tile(for: "三月房租")?.slug, "life-rent")
@@ -74,6 +74,33 @@ final class BillCatalogTests: XCTestCase {
         XCTAssertNil(BrandIcons.match("三月房租"))
         XCTAssertEqual(BrandIcons.icon("life-water")?.shortName, "水费")
         XCTAssertEqual(BrandIcons.icon("bilibili")?.shortName, "哔哩哔哩")
+    }
+    func testGenericMembershipIsAnEverydayIconButABrandStillWins() {
+        for name in ["会员订阅", "会员", "视频会员", "每月订阅"] {
+            XCTAssertEqual(BrandIcons.tile(for: name)?.slug, "life-membership", name)
+            XCTAssertNil(BrandIcons.match(name), name)
+        }
+        XCTAssertEqual(BrandIcons.tile(for: "网易云音乐会员")?.slug, "netease-cloud-music")
+        XCTAssertEqual(BrandIcons.tile(for: "剪映会员")?.slug, "capcut")
+        XCTAssertEqual(BrandIcons.tile(for: "B站大会员")?.slug, "bilibili")
+        XCTAssertEqual(BrandIcons.icon("life-membership")?.shortName, "会员订阅")
+        XCTAssertEqual(BrandIcons.search("会员", life: true).first?.slug, "life-membership")
+        XCTAssertEqual(BrandIcons.search("订阅", life: true).first?.slug, "life-membership")
+    }
+    /// Every everyday icon ships as a one-path template glyph inside the 24 grid, so the tile tints it like the rest.
+    func testEverydayIconsHaveATemplateGlyphInTheAssetCatalog() throws {
+        let assets = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/YubaiApp/Assets.xcassets")
+        for icon in BrandIcons.life {
+            let set = assets.appendingPathComponent("Brand-\(icon.slug).imageset")
+            let contents = try String(contentsOf: set.appendingPathComponent("Contents.json"), encoding: .utf8)
+            XCTAssertTrue(contents.contains("\"\(icon.slug).svg\"") && contents.contains("\"template\""), icon.slug)
+            let svg = try String(contentsOf: set.appendingPathComponent("\(icon.slug).svg"), encoding: .utf8)
+            let paths = svg.components(separatedBy: " d=\"").dropFirst().map { String($0.prefix { $0 != "\"" }) }
+            XCTAssertEqual(paths.count, 1, icon.slug)
+            let bounds = try XCTUnwrap(SVGPathParser.boundingBox(of: SVGPathParser.parse(try XCTUnwrap(paths.first))), icon.slug)
+            XCTAssertTrue(bounds.minX >= -0.05 && bounds.minY >= -0.05 && bounds.maxX <= 24.05 && bounds.maxY <= 24.05, icon.slug)
+        }
     }
     func testSearchPutsEverydayIconsFirstOnlyWhenAsked() {
         XCTAssertEqual(BrandIcons.search("房租", life: true).first?.slug, "life-rent")

@@ -295,7 +295,7 @@ struct RecurringView: View {
         var parts: [String] = []
         if kept > 0 { parts.append("已记的 \(kept.formatted()) 笔账单保留") }
         if row.pending.count > 1 { parts.append("\(row.pending.count.formatted()) 期不再提醒") }
-        else if let period = row.pending.first { parts.append("\(SettingsDisplay.monthDay(period.date))那期不再提醒") }
+        else if let period = row.pending.first { parts.append(Dates.monthDay(period.date, relativeTo: store.ledger.financialNow) + "那期不再提醒") }
         return parts.isEmpty ? nil : parts.joined(separator: "，") + "。"
     }
 
