@@ -66,6 +66,49 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         XCTAssertTrue(wait("fundsFormula", type: .button).exists)
     }
 
+    private func probeReorder(_ label: String, gesture: (XCUIElement, XCUIElement) -> Void) {
+        launch("-YubaiBudgetFixture", "view")
+        wait("toggleBudgetEditing", type: .button).tap()
+        let shopping = wait("editBudget_购物", type: .button)
+        let food = wait("editBudget_吃饭", type: .button)
+        gesture(wait("dragBudget_购物"), wait("dragBudget_吃饭"))
+        let moved = UIConditionWait.run(timeout: 6, read: { shopping.frame.minY < food.frame.minY })
+        print("REORDER-PROBE \(label) moved=\(moved)")
+        XCTAssertTrue(moved, label)
+    }
+
+    func testProbeA_HandleSlowHoldLong() {
+        probeReorder("A handle press1.5 slow hold1.5 top-of-food") { from, to in
+            from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 1.5, thenDragTo: to.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)),
+                       withVelocity: .slow, thenHoldForDuration: 1.5)
+        }
+    }
+
+    func testProbeB_HandleToHeader() {
+        probeReorder("B handle press1 slow hold1 to-header") { from, to in
+            from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 1, thenDragTo: to.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.6)),
+                       withVelocity: .slow, thenHoldForDuration: 1)
+        }
+    }
+
+    func testProbeC_RowTextArea() {
+        probeReorder("C row-text press1 slow hold1 top-of-food") { from, to in
+            let row = from.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: -250, dy: 22))
+            let target = to.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: -250, dy: 0))
+            row.press(forDuration: 1, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 1)
+        }
+    }
+
+    func testProbeD_DefaultVelocityHold() {
+        probeReorder("D handle press1 default-velocity hold1 top-of-food") { from, to in
+            from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 1, thenDragTo: to.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)),
+                       withVelocity: .default, thenHoldForDuration: 1)
+        }
+    }
+
     func testBudgetEditKeypadAndHomeOrder() {
         launch("-YubaiBudgetFixture", "view")
         XCTAssertTrue(wait("formulaResult").label.contains("17,848.40"))
