@@ -73,11 +73,12 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         let shopping = wait("editBudget_购物", type: .button)
         let food = wait("editBudget_吃饭", type: .button)
         XCTAssertLessThan(food.frame.minY, shopping.frame.minY)
-        // List.onMove outside EditMode reorders through the system drag session: hold to lift, move slowly,
-        // and pause before lifting the finger. Drop on the upper part of 吃饭, since its center lands after it.
+        // List.onMove outside EditMode reorders through the system drag session, which proposes the drop
+        // only after the finger rests on the target: hold before lifting, and drop on the upper part of 吃饭
+        // (its center lands after it). Releasing on arrival, as before, put 购物 back where it was.
         let shoppingHandle = wait("dragBudget_购物").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let aboveFood = wait("dragBudget_吃饭").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
-        shoppingHandle.press(forDuration: 1, thenDragTo: aboveFood, withVelocity: .slow, thenHoldForDuration: 0.5)
+        shoppingHandle.press(forDuration: 1, thenDragTo: aboveFood, withVelocity: .default, thenHoldForDuration: 1)
         XCTAssertTrue(UIConditionWait.run(timeout: 6, read: { shopping.frame.minY < food.frame.minY }))
         shopping.tap()
         let keypadAmount = wait("budgetKeypadAmount")
