@@ -25,6 +25,7 @@ def module(name):
 
 GEN = module('generate-design-tokens')
 RECORD = module('check-ds-snapshot-result')
+DOCS = module('check_docs')
 
 
 class SourceLintTests(unittest.TestCase):
@@ -32,6 +33,78 @@ class SourceLintTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/ui_consistency.py'), '--self-test'],
                                 cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class DocGuardTests(unittest.TestCase):
+    def make_repo(self, directory):
+        root = Path(directory)
+        (root / 'AGENTS.md').write_text('# Map\nSee [DESIGN](DESIGN.md)\n')
+        (root / 'DESIGN.md').write_text('# Design\nSee [CONTEXT](CONTEXT.md)\n')
+        (root / 'CONTEXT.md').write_text('# Context\n| 旧词 | 改用 |\n|---|---|\n| 会回来的账单 | 固定收支 |\n')
+        (root / 'Sources/YubaiCore').mkdir(parents=True)
+        (root / 'Sources/YubaiCore/AGENTS.md').write_text('# Core\n')
+        (root / 'Package.swift').write_text(
+            'let p = Package(targets: [.target(name: "YubaiCore", exclude: ["AGENTS.md"])])\n'
+        )
+        return root
+
+    def test_clean_repo_passes_all_doc_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_repo(directory)
+            self.assertEqual(DOCS.check_all(root), [])
+
+    def test_line_limits_enforced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_repo(directory)
+            (root / 'DESIGN.md').write_text('\n'.join(f'line {i}' for i in range(150)) + '\n')
+            (root / 'CONTEXT.md').write_text('\n'.join(f'line {i}' for i in range(80)) + '\n')
+            self.assertEqual(DOCS.check_line_limits(root), [])
+            (root / 'AGENTS.md').write_text('\n'.join(f'line {i}' for i in range(81)) + '\n')
+            (root / 'DESIGN.md').write_text('\n'.join(f'line {i}' for i in range(151)) + '\n')
+            (root / 'CONTEXT.md').write_text('\n'.join(f'line {i}' for i in range(81)) + '\n')
+            errors = DOCS.check_line_limits(root)
+            self.assertTrue(any('AGENTS.md' in e and 'exceeds limit of 80' in e for e in errors), errors)
+            self.assertTrue(any('DESIGN.md' in e and 'exceeds limit of 150' in e for e in errors), errors)
+            self.assertTrue(any('CONTEXT.md' in e and 'exceeds limit of 80' in e for e in errors), errors)
+
+    def test_broken_links_detected_and_code_blocks_ignored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_repo(directory)
+            (root / 'DESIGN.md').write_text('```\n[ignored](missing.md)\n```\n[broken](does-not-exist.md#sec)\n')
+            errors = DOCS.check_links(root)
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn('does-not-exist.md', errors[0])
+
+    def test_privacy_opendesign_and_old_round_drift_detected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_repo(directory)
+            (root / 'docs').mkdir()
+            (root / 'docs/sample.md').write_text(
+                'Mail: test123@qq.com\n'
+                'Personal Team `AB12CD34EF`\n'
+                'Legacy OpenDesign canvas\n'
+                '第四十七轮返修口径\n'
+                '会回来的账单\n'
+            )
+            errors = DOCS.check_privacy_and_drift(root)
+            joined = '\n'.join(errors)
+            self.assertIn('personal email', joined)
+            self.assertIn('personal Apple Team ID', joined)
+            self.assertIn('OpenDesign', joined)
+            self.assertIn('obsolete round', joined)
+            self.assertIn('obsolete fixed-flow term', joined)
+
+    def test_package_exclusions_consistency_enforced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_repo(directory)
+            (root / 'Sources/YubaiCore/CLAUDE.md').write_text('@AGENTS.md\n')
+            errors = DOCS.check_package_exclusions(root)
+            self.assertTrue(any('missing exclude entry "CLAUDE.md"' in e for e in errors), errors)
+            (root / 'Package.swift').write_text(
+                'let p = Package(targets: [.target(name: "YubaiCore", exclude: ["AGENTS.md", "CLAUDE.md", "Ghost.md"])])\n'
+            )
+            errors = DOCS.check_package_exclusions(root)
+            self.assertTrue(any('excludes missing path "Ghost.md"' in e for e in errors), errors)
 
 
 class TokenGenerationTests(unittest.TestCase):

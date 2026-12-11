@@ -1,0 +1,66 @@
+# 公开仓标准 macOS Runner 免费；若仓库改为私有，macOS 分钟按 10 倍计费，先问 owner。
+# 轻量 PR 门禁：仅跑 macOS SwiftPM YubaiAppTests 与 iOS Simulator 编译，不启动模拟器或跑重型快照/录屏。
+name: macOS PR
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-check:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: 选择 Xcode 26
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$xcode" ]; then
+            sudo xcode-select -s "$xcode"
+          fi
+          xcodebuild -version
+          swift --version
+      - name: App 逻辑单测（SwiftPM YubaiAppTests）
+        run: |
+          set -o pipefail
+          mkdir -p build
+          swift test --filter YubaiAppTests 2>&1 | tee build/app-tests.log
+      - name: 解析 Xcode Swift 依赖
+        run: |
+          mkdir -p build
+          for attempt in 1 2 3; do
+            xcodebuild -resolvePackageDependencies -project Yubai.xcodeproj -scheme Yubai \
+              -derivedDataPath build/DerivedData > build/resolve.log 2>&1 && break
+            tail -10 build/resolve.log
+            [ "$attempt" = 3 ] && exit 1
+          done
+          tail -3 build/resolve.log
+      - name: 轻量 iOS Simulator 编译（Yubai + YubaiWidgets）
+        run: |
+          set -o pipefail
+          for attempt in 1 2; do
+            if xcodebuild build -project Yubai.xcodeproj -scheme Yubai -configuration Debug \
+              -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData \
+              ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > build/ios-build.log 2>&1; then
+              grep -E "BUILD SUCCEEDED" build/ios-build.log | tail -5
+              exit 0
+            fi
+            grep -q "INTERNAL ERROR" build/ios-build.log || break
+            echo "Xcode hit INTERNAL ERROR; retrying build once"
+          done
+          grep -E "error:|BUILD FAILED|INTERNAL ERROR" build/ios-build.log | head -200
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: macos-pr-logs
+          path: build/*.log
+          if-no-files-found: ignore
+          retention-days: 7

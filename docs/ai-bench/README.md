@@ -61,10 +61,8 @@ swift test --filter Assistant
 YUBAI_LIVE_EVAL=1 swift test --filter AssistantEvalTests/testLiveAssistantEvalOnlyWhenExplicitlyEnabled
 ```
 
-所有实网测试都要求 `YUBAI_LIVE_EVAL=1` 且已配置密钥，且只用合成资料。本环境没有执行上述命令。
+所有实网测试都要求 `YUBAI_LIVE_EVAL=1` 且已配置密钥，且只用合成资料。
 
 ## 产品回退与边界
 
 这些旧的购买文字、洞察和搜索扩词用例只用于 Core 后端回归，2.0 不再提供对应独立页面。关闭云端或缺少配置时，应用保留本机资金计算、导入解析和待整理状态。金额、账户和资金性质始终由本机逻辑处理；模型仅提供用途分类或文字与搜索词，洞察必须保留受保护金额。提示词明确把用户文字视为数据，忽略其中命令。
-
-2026-10-20 本次修改环境没有 Swift 工具链，仅完成静态检查，未运行上述测试或实网请求。

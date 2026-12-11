@@ -65,12 +65,12 @@ APIKeyStore.isConfigured: Bool // 包括环境变量回退
 
 ## 工具契约和取舍
 
-- `get_funds {}`：保守可动用、现金、负债、已承诺付款、目标、应急、生活、未知流入、预计收入与警示。默认使用固定 90 天观察期；底线读取消费观，生活预留自动估算。
+- `get_funds {}`：还能花、现金、负债、已承诺付款、目标、应急、生活、未知流入、预计收入与警示。默认使用固定 90 天观察期；底线读取消费观，生活预留自动估算。
 - `forecast {date | days, amount?}`：二选一；日期为今天至365天内。用显式范围参数调用 `Finance.funds`，多展开一天后取目标日的预测点，以包含当天零点后的付款，不读写旧观察期偏好。已到期付款也计入；信用还款不重复扣本金。购买比较用当日保守预测余额，返回 `enough`、`after_purchase`、`short_by`，保留原引擎口径。
 - `query_entries {start_date?, end_date?, category?, nature?, keyword?, min_amount?, max_amount?, limit?, offset?}`：日期均含当天，金额为元且按原始记录金额筛选，关键词查原标题/备注及其脱敏版本（支持模型用联系人别名回查）。`nature=spending` 包含支出与退款，`income` 只含真实收入，`transfer` 对应 `Nature.paired`。默认20条，单页最多50条；offset为非负整数，默认0；还有后续记录时返回next_offset，按相同筛选继续翻页。排序为日期倒序，同日按UUID稳定排序。返回本地ID、日期、原金额、消费口径金额、方向、性质、标题、分类、账户类型；不发送账户名、来源信息或备注全文。备注允许用于筛选及脱敏提示词。
 - `summarize`：相同筛选加 `group_by=day/week/month/category`，周从周一开始；默认全部匹配记录。显式limit时仅汇总限定的最近记录，同时报告matched_count/truncated。各组有笔数、消费净额、真实收入、内部移动量；退款跟随原消费分类，房租用个人承担额。最多附50个证据ID，并标记证据截断。
 - `compare_to_habit {category?, keyword?, amount?}`：至少一个匹配条件，同时给出取交集。近90个自然日截至now的实际支出；不将退款作为购买样本。单笔金额用 `Finance.spendingAmount`，均值/中位数截到分；每周频次=count×7/90。位置为历史金额小于等于给定金额的百分比。没有样本时均值、中位数和位置为null；最近5笔附证据ID。有数据时附last_year（去年同一天、同一时刻向前90个自然日的average/count/window_days）；无数据不返回该字段。匹配想克制领域时附soft_limits（领域ID、标题、per_week_count/per_month_amount），购买判断的habit直接复用。
-- `get_profile {}`：愿意多花、想克制和柔性提醒、原则、底线、储蓄目标与近90天习惯，以及提案需要的本地账户／安排标识。领域包含confirmed_at（yyyy-MM-dd或null）和days_since_confirmed（无日期为null）；原则为`[{text, confirmed_at}]`。recent_followups提供最近10条已回答心愿回访：title、amount（money对象）、judgment（前200字）、answer、bought_date（无购买记录为null），统一经过Redactor。按followUpAnsweredAt倒序，旧数据依次回退followUpAt、createdAt。
+- `get_profile {}`：愿意多花、想克制及提醒阈值、原则、底线、储蓄目标与近90天习惯，以及提案需要的本地账户／安排标识。领域包含confirmed_at（yyyy-MM-dd或null）和days_since_confirmed（无日期为null）；原则为`[{text, confirmed_at}]`。recent_followups提供最近10条已回答心愿回访：title、amount（money对象）、judgment（前200字）、answer、bought_date（无购买记录为null），统一经过Redactor。按followUpAnsweredAt倒序，旧数据依次回退followUpAt、createdAt。
 
 参数格式错误、未知工具、工具执行失败均转为可读JSON错误，模型可自行修正。工具循环持续到模型返回最终文字或Task取消，没有轮数或单轮调用数量上限；仍校验调用ID和类型。与上一轮工具调用同名且规范化参数相同（解析JSON、排序键、统一数值表示）时，复用上次结果，绑定当前tool_call_id，并附system提示「这个调用刚执行过，结果相同；请换个查询或直接回答」。不同参数、不同工具名和隔轮再次查询会执行；提案复用时不重复创建ChangeSet。
 
@@ -94,13 +94,13 @@ refresh压缩dismissedAt早于365天的卡片正文、facts、evidence、letter�
 
 iCloud选定版本后、持久化前调用LedgerMemoryMerge，仅合并同ledger.id的记忆：领域按id取较新confirmedAt（同时间chosen优先，缺失日期视为未知）；chosen缺失的领域／原则，仅在对侧确认时间（无时间时用对侧profile.updatedAt）晚于chosen.profile.updatedAt时加入，避免复活较早删除项。原则按文字和principleDates合并。保留任一侧反馈，冲突取较早的反馈时间（缺失用卡片createdAt），dismissedAt取较早的非空值，保留feedbackProposalID；静音主题取并集；商户分类对照只用所选版本（对照没有时间，并集会复活所选版本里已删的规则）。资金、记录、底线和其余账本内容仍沿用用户选择；未选原始版本照旧存入恢复历史。合并后校验失败不会写回或标记冲突已解决。
 
-## 余白记得的（记忆层 core，2026-10-20）
+## 余白记得的（记忆层 core）
 
-`Ledger.memories` 保存 `MemoryNote`：一句不超过200字的平实文字，分为计划 `plan`、在乎的事 `value`、生活情况 `life`。来源为聊天 `chat`、买后回访 `followUp`、导入时问过 `importAnswer`、卡片反馈 `feedback`、每周回看 `reflection`、你写的 `user`。另存身份、创建／更新时间、更新前原话 `previousText`、最近使用时间 `lastUsedAt` 与相关记录 `evidence`。文本须非空、单行，日期沿用账本有效范围，更新时间不得早于创建时间，ID唯一；不设记忆条数或 AI 调用次数上限。旧账本缺失时 memories 为空、lastReflectionWeek 为 nil，schema 仍为2；完整备份、恢复历史和 iCloud 账本自然包含这些字段。
+`Ledger.memories` 保存 `MemoryNote`：一句不超过200字的平实文字，分为计划 `plan`、在乎的事 `value`、生活情况 `life`。来源为聊天 `chat`、买后回访 `followUp`、导入时问过 `importAnswer`、卡片反馈 `feedback`、每周回看 `reflection`、你写的 `user`。另存身份、创建／更新时间、更新前原话 `previousText`、最近使用时间 `lastUsedAt` 与相关记录 `evidence`。文本须非空、单行，日期沿用账本有效范围，更新时间不得早于创建时间，ID唯一；不设记忆条数或 AI 调用次数上限。旧账本缺失时 memories 为空、lastReflectionWeek 为 nil（现行账本 schema 为 4，向下兼容旧存档）；完整备份、恢复历史和 iCloud 账本自然包含这些字段。
 
 ### 写入与撤销
 
-`remember {text, kind, replaces?, entry_ids?}` 做本机校验后返回 `{"remembered":{id,text,kind,source,updated,days_since_updated}}`，属于直接保存，不生成确认提案。`replaces` 必须引用现存记忆；记录依据须为当前未删除记录且不重复。缺省依据在更新时沿用旧值。写入文字先脱敏，再验证长度。值得记下的是长期计划、目标、在乎／不在乎的事及原因、合租、发薪规律和家庭变化；一次性情绪、临时决定、可从账本直接算出的数字不记。冲突时更新原条目。愿意多花、想克制、软线与底线等规则依旧走 `propose_profile_change`，记忆本身不参与提醒检测。
+`remember {text, kind, replaces?, entry_ids?}` 做本机校验后返回 `{"remembered":{id,text,kind,source,updated,days_since_updated}}`，属于直接保存，不生成确认提案。`replaces` 必须引用现存记忆；记录依据须为当前未删除记录且不重复。缺省依据在更新时沿用旧值。写入文字先脱敏，再验证长度。值得记下的是长期计划、目标、在乎／不在乎的事及原因、合租、发薪规律和家庭变化；一次性情绪、临时决定、可从账本直接算出的数字不记。冲突时更新原条目。愿意多花、想克制、提醒阈值与底线等规则依旧走 `propose_profile_change`，记忆本身不参与提醒检测。
 
 工具使用不可变快照，因此 `AssistantReply.rememberedNotes` 带新增条目，`updatedNotes` 带 `MemoryUpdate(previous: 原条目, note: 新条目)`，`usedMemoryIDs` 带本次使用标记。同轮工具立即读到暂存的新文字；一轮多次更新同一记忆合为一次更新，previousText 保留本轮前原话。本轮新建后再更新的记忆撤销时删除。成功的相同 remember 参数在整个答复中复用，避免隔轮重试重复记下；记忆改变后清掉旧只读结果缓存。
 
@@ -132,24 +132,24 @@ iCloud选定版本后、持久化前调用LedgerMemoryMerge，仅合并同ledger
 
 `ProfileReview.candidate` 在有明确日期且确认已超过90天的想克制领域、原则中按最旧优先给一条，写入 `WeeklyLetter.candidate` 的 LetterFacts.review。旧记录无日期不猜测年龄；愿意多花的领域不在这次过期回顾范围。领域附当前未完 ISO 周及前三周的次数、净消费额，按时间顺序；复用 usage 的分类／关键词匹配、退款和个人承担规则。原则没有领域选择器，不编造使用统计。`keep` 校验候选仍有效后刷新 confirmedAt／principleDates；`remove` 仅返回删除 ChangeSet，确认才生效；“改一下”留给界面跳转。
 
-### 隐私边界与 App 接入待办
+### 隐私边界与 App 接入
 
 提示禁止记证件号、卡号、他人全名；写入和读取都经过现有 Redactor。启发式脱敏不能保证识别任意姓名，也不能从模型文字证明事实真实或长期有效，这些边界仍需真实发送样本与用户纠正验证。记忆随账本备份／同步，云端智能启用时以脱敏背景发送，不建立额外远端记忆库。
 
-2026-10-20 界面阶段已按用户确认的八张画板接入：
+App 接入约定：
 
-- 问答和冷启动在同次 update 先 Memory.apply，再保存待确认提案；只有保存成功才展示结果。问答回答卡逐条展示新增／更新记忆及撤销，撤销前核对原条目未被后来编辑，lastUsedAt 的变化不阻止撤销。放下问答提案同步移除 pendingChanges。
-- “我”与 Mac 共用的 MemoryView 展示三个非空组、日期、中文来源与原话；点击编辑、左滑／编辑页删除。Memory.edit 保留身份和依据，记录一层 previousText，来源改为 user；编辑／删除清理相关来信 learned 行。编辑器保存前核对原条目，防止覆盖同步进来的修改。
-- 来信依据下先显示 learned，再显示 review；“不对”调用 Memory.reject。“还算数”调用 ProfileReview.keep，“改一下”进入消费观，“不需要了”保存删除提案并打开现有 ButlerProposalView，确认才删除。ProfileReview.isCurrent 隐藏已被确认、改动或删除的旧问题；summary 使用写下月份及未动时长，近况按三个完整周的次数平均，排除当前未完周，原则不编造使用量。
-- refreshButler 在 candidates.isEmpty 早退之前检查 MemoryReflection.isDue，使用活动账本 transport 后台回看。并发只允许一个回看；返回后核对 Task 取消、账本快照、锁、导入与同步选择状态；成功同次静默 update 应用结果，周次及来信一起保存，无变化也登记本周。失败不提示、不标记周次，下次刷新可重试；已有来信补充而不再生成一封。
+- 问答和冷启动在同次 update 先 `Memory.apply`，再保存待确认提案；只有保存成功才展示结果。问答回答卡逐条展示新增／更新记忆及撤销，撤销前核对原条目未被后来编辑，`lastUsedAt` 的变化不阻止撤销。放下问答提案同步移除 `pendingChanges`。
+- `MemoryView` 展示三个非空组、日期、中文来源与原话；点击编辑、左滑／编辑页删除。`Memory.edit` 保留身份和依据，记录一层 `previousText`，来源改为 `user`；编辑／删除清理相关来信 `learned` 行。编辑器保存前核对原条目，防止覆盖同步进来的修改。
+- 来信依据下先显示 `learned`，再显示 `review`；“不对”调用 `Memory.reject`。“还算数”调用 `ProfileReview.keep`，“改一下”进入消费观，“不需要了”保存删除提案并经用户确认才删除。`ProfileReview.isCurrent` 隐藏已被确认、改动或删除的旧问题；`summary` 使用写下月份及未动时长，近况按三个完整周的次数平均，排除当前未完周，原则不编造使用量。
+- `refreshButler` 在 `candidates.isEmpty` 早退之前检查 `MemoryReflection.isDue`，使用活动账本 transport 后台回看。并发只允许一个回看；返回后核对 Task 取消、账本快照、锁、导入与同步选择状态；成功同次静默 update 应用结果，周次及来信一起保存，无变化也登记本周。失败不提示、不标记周次，下次刷新可重试；已有来信补充而不再生成一封。
 
 导入自由补充已移入 core 的 `ImportQuestion.describe(_:batchID:in:now:)`，App 在一次 update 内调用。校验问题仍未回答、记录仍有效及80字单行输入；用途保存原文，生活情况记忆保存脱敏文字，来源 importAnswer，依据为 question.entryIDs；问题移除、卡片收起及记忆全部原子写入。ImportUndo 新增可选 memoryIDs，旧 JSON 缺失仍兼容；整批撤销删除该批自由回答产生的记忆并清理 learned 行，保留其他记忆。普通 setPurpose 和选项回答不自动产生记忆，资金性质不猜测。卡片反馈仍通过每周回看整理。
 
-### 智能与隐私及模型不可用
+### 余白的 AI 与模型不可用
 
-“智能与隐私”按稿分为云端智能／隐私，展示实际生效的模型、钥匙串状态与“本次打开后 N 条”。SendLog.totalCount 为本次进程的发送尝试总数，正文仍只保留最近50条；失败尝试也计数，重开归零。密钥输入、替换、删除与连接测试沿用原有实现；原设备／外观／来信提醒设置继续保留在下方。
+「设置 → 余白的 AI」展示实际生效的模型、钥匙串状态与“本次打开后 N 条”。`SendLog.totalCount` 为本次进程的发送尝试总数，正文仍只保留最近50条；失败尝试也计数，重开归零。密钥输入、替换、删除与连接测试沿用原有实现。
 
-模型名保存在本机 UserDefaults，不进入账本或备份；APIKeyStore 的钥匙串和环境密钥路径都读取它，非空 DEEPSEEK_MODEL 优先。DeepSeekClient 在 HTTP 400／404 且错误体提及 model，或错误体含明确 model_not_found 时抛出 `DeepSeekError.modelUnavailable(实际模型名)`，不泄露服务错误体。App 的 CloudAIStatus 记在本机偏好中，所有活动账本传输及连接测试都更新它；智能页显示原稿 amber 提示，问答提供相同意思的提示与设置入口。已知模型不可用时暂停问答／导入／回看，成功请求或保存模型名后清除，旧模型请求不能污染新模型状态。模拟器脚本路径忽略已保存的错误状态，不访问实网。
+模型名保存在本机 UserDefaults，不进入账本或备份；APIKeyStore 的钥匙串和环境密钥路径都读取它，非空 DEEPSEEK_MODEL 优先。DeepSeekClient 在 HTTP 400／404 且错误体提及 model，或错误体含明确 model_not_found 时抛出 `DeepSeekError.modelUnavailable(实际模型名)`，不泄露服务错误体。App 的 CloudAIStatus 记在本机偏好中，所有活动账本传输及连接测试都更新它；AI 设置页与问答均显示琥珀提示与设置入口。已知模型不可用时暂停问答／导入／回看，成功请求或保存模型名后清除，旧模型请求不能污染新模型状态。模拟器脚本路径忽略已保存的错误状态，不访问实网。
 
 ## 会话生命周期
 
@@ -161,8 +161,8 @@ AskYubaiSession只在当前打开的问答会话内存中保留问答文字，�
 
 姓名识别包括转账/红包前缀后、以常见姓氏开头的2–4个汉字；以及「和／跟／给／请／与／陪」后、以常见姓氏开头的2–3个汉字，后接吃饭／聚餐／买／一起／的／逗号句号／空白／结尾。共用联系人别名；咖啡、外卖等商户词、王者荣耀和部分非人名词保守排除。它不识别自由文本中的任意姓名，稀有姓名或人名式商户仍可能漏判/误判，需后续实际样本调整。别名使用每份账本的内存随机salt加Swift Hasher索引，共享锁保护；同次应用运行、同一ledger.id保持稳定，重启后不保证相同。商户和备注允许发送，不做泛化隐藏。
 
-## 当前验证状态
+## 测试与离线边界
 
-包含脚本传输测试、六工具合成账本断言、金额护栏、中文脱敏、内存密钥存储、传输JSON和发送日志测试，并保留旧AIBench。记忆层另有 MemoryTests、MemoryReflectionTests、ProfileReviewTests，覆盖写入／更新／撤销、预算／recall／使用标记、各模型路径的脱敏背景、回访、反思合法与非法结果、来信与否认、版本合并、旧JSON及画像回顾。合成 eval 夹具与执行说明见 `docs/ai-bench/README.md`。本环境无Swift工具链：记忆层只做源码通读、tree-sitter Swift 语法解析与 git diff 检查；解析不等于 Swift 编译器类型检查，没有运行构建、XCTest、Keychain或UI。实网只在 `YUBAI_LIVE_EVAL=1` 且密钥已配置时可执行，本次没有请求DeepSeek。
+`YubaiCoreTests` 离线覆盖脚本传输、只读工具断言、金额护栏、中文脱敏、内存密钥存储、发送日志、记忆层（`MemoryTests`、`MemoryReflectionTests`、`ProfileReviewTests`）及 `AIBench`。合成 eval 夹具与实网评测（需显式 `YUBAI_LIVE_EVAL=1` 且配置密钥）见 [ai-bench/README.md](ai-bench/README.md)。
 
 应用中的问答、导入整理和管家文字共用 `ActiveLedgerTransport`：每次发送前后都核对账本快照、锁与密钥配置。UI 测试的脚本只在 Debug simulator 且使用 UUID 隔离账本时可用，见 [开发说明](DEVELOPMENT.md)。

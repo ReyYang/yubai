@@ -7,7 +7,7 @@
 ## 第一次启用
 
 1. 本人加入 [Apple Developer Program](https://developer.apple.com/programs/enroll/)，等待会员生效，并在开发者网站和 App Store Connect 接受账户要求的协议。
-2. 在 Mac 安装完整 **Xcode 26**，首次打开完成许可和 iOS 平台组件安装。在 Xcode → Settings → Accounts 登录自己的 Apple ID，确认列表里出现付费团队；Settings → Locations → Command Line Tools 选择这个 Xcode。打开 `Yubai.xcodeproj`，scheme 选 **Yubai**；在应用和两个测试 target 的 Signing & Capabilities 中确认所用团队，保持 **Automatically manage signing**。团队的长期配置放在下面的本机文件中，避免把 Xcode 写入工程的个人 Team ID 提交到仓库。
+2. 在 Mac 安装完整 **Xcode 26**，首次打开完成许可和 iOS 平台组件安装。在 Xcode → Settings → Accounts 登录自己的 Apple ID，确认列表里出现付费团队；Settings → Locations → Command Line Tools 选择这个 Xcode。打开 `Yubai.xcodeproj`，scheme 选 **Yubai**；在 `Yubai`、`YubaiWidgets` 与各测试 target 的 Signing & Capabilities 中确认所用团队，保持 **Automatically manage signing**。团队的长期配置放在下面的本机文件中，避免把 Xcode 写入工程的个人 Team ID 提交到仓库。
 3. 在该团队登记明确的 App ID：`app.yubai.personal`，名称可填「余白」。Xcode 自动签名可以登记，也可在 [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/identifiers/list) 手工创建。如果提示标识已被其他团队占用，先核对原 Personal Team、付费团队和标识归属，不要随意换 ID，以免数据迁移到另一个应用。暂时保持 iCloud 关闭；要启用时再按 [开发说明](DEVELOPMENT.md#可选-icloud-账本)配置容器。
 4. 打开 [App Store Connect](https://appstoreconnect.apple.com/) → Apps → ＋ → New App。填写：
 
@@ -75,17 +75,18 @@ scripts/testflight.sh       # 默认只上传 iPhone / iPad 构建
 
 图标资源已有 iOS 通用 1024×1024。仓库里的旧 iOS PNG 带 alpha 通道；上传脚本在 `build/testflight/<构建号>/source/` 的源码副本中调用现有 Swift 绘图脚本，重建无 alpha 的 RGB iOS 图标，再从副本归档，原仓库 PNG 不变。这里只沿用现有代码绘制的图标，不更换图案。Info.plist 补齐 iPad 多任务要求的四种方向，开发语言引用工程的简体中文设置，并补充版权字段。
 
-权限文件：
+权限文件（由 `Config/iCloud.xcconfig`、`Config/AppGroup.xcconfig` 与 `Config/Widgets.xcconfig` 控制，默认 `YUBAI_ICLOUD = NO`、`YUBAI_APP_GROUP = YES`）：
 
-| 平台 | iCloud 关闭（默认） | iCloud 开启 |
+| Target | `YUBAI_ICLOUD = NO`（默认） | `YUBAI_ICLOUD = YES` |
 |---|---|---|
-| iOS | 无附加 entitlement 文件 | `Yubai-iCloud.entitlements` |
+| `Yubai`（`YUBAI_APP_GROUP = YES`，默认） | `Sources/YubaiApp/Yubai-AppGroup.entitlements` | `Sources/YubaiApp/Yubai-iCloud-AppGroup.entitlements` |
+| `Yubai`（`YUBAI_APP_GROUP = NO`） | 无附加 entitlement 文件 | `Sources/YubaiApp/Yubai-iCloud.entitlements` |
+| `YubaiWidgets`（`YUBAI_APP_GROUP = YES`，默认） | `Sources/YubaiWidgets/YubaiWidgets.entitlements` | `Sources/YubaiWidgets/YubaiWidgets.entitlements` |
+| `YubaiWidgets`（`YUBAI_APP_GROUP = NO`） | 无附加 entitlement 文件 | 无附加 entitlement 文件 |
 
-测试目标只包含团队设置，不继承应用的 iCloud 权限。只填写团队不会开启 iCloud。
+测试目标只包含团队设置（`Config/Signing.xcconfig`），不继承应用的 iCloud 或 App Group 权限。只填写团队不会开启 iCloud；启用 App Group 时需在付费团队同时登记 `app.yubai.personal.widgets` 与共享组 `group.app.yubai.personal`。
 
-正式账本路径通过 `FileManager` 的 Application Support API 获取，没有硬编码家目录。导入与备份恢复在安全作用域内读取所选文件，导出使用系统 `fileExporter`；没有长期保存外部文件 URL 的需求。
-
-当前环境没有 Xcode；本次没有执行工程生成器、绘图脚本、shellcheck、构建、归档、上传或真机测试。权限组合已按文本核对，仍需在真机验证首次启动、系统文件导入 / 导出、麦克风和可选 iCloud；没有声称通过 Apple 处理。免费团队本机安装仍是当前测试路径。
+正式账本路径通过 `FileManager` 的 Application Support API 获取，没有硬编码家目录。导入与备份恢复在安全作用域内读取所选文件，导出使用系统 `fileExporter`；没有长期保存外部文件 URL 的需求。首次发布前应在真机验证首次启动、系统文件导入 / 导出、麦克风、小组件 App Group 和可选 iCloud。免费团队本机安装仍是当前测试路径。
 
 ## 可选：无人值守上传
 

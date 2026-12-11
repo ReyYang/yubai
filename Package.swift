@@ -18,7 +18,7 @@ let package = Package(
             "CArchive",
             .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
             .product(name: "_CryptoExtras", package: "swift-crypto", condition: .when(platforms: [.linux]))
-        ], resources: [.copy("Resources/brand-icons.json"), .copy("Resources/life-icons.json")]),
+        ], exclude: ["AGENTS.md"], resources: [.copy("Resources/brand-icons.json"), .copy("Resources/life-icons.json")]),
         .testTarget(
             name: "YubaiCoreTests",
             dependencies: ["YubaiCore"],
@@ -31,11 +31,11 @@ let package = Package(
 
 #if !os(Linux)
 package.products.append(.library(name: "YubaiDesignSystem", targets: ["YubaiDesignSystem"]))
-package.targets.append(.target(name: "YubaiDesignSystem", dependencies: ["YubaiCore"], exclude: ["CLAUDE.md"]))
+package.targets.append(.target(name: "YubaiDesignSystem", dependencies: ["YubaiCore"], exclude: ["AGENTS.md", "CLAUDE.md"]))
 package.targets.append(.executableTarget(
     name: "YubaiApp",
     dependencies: ["YubaiCore", "YubaiDesignSystem", "CUITestWatchdog"],
-    exclude: ["Info.plist", "Assets.xcassets", "State/CLAUDE.md", "PrivacyInfo.xcprivacy", "Yubai-iCloud.entitlements",
+    exclude: ["Info.plist", "Assets.xcassets", "State/AGENTS.md", "State/CLAUDE.md", "PrivacyInfo.xcprivacy", "Yubai-iCloud.entitlements",
               "Yubai-AppGroup.entitlements", "Yubai-iCloud-AppGroup.entitlements"]
 ))
 package.targets.append(.testTarget(name: "YubaiAppTests", dependencies: ["YubaiApp", "YubaiDesignSystem"]))
