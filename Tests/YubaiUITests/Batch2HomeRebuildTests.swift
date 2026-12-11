@@ -73,17 +73,26 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         let shopping = wait("editBudget_购物", type: .button)
         let food = wait("editBudget_吃饭", type: .button)
         XCTAssertLessThan(food.frame.minY, shopping.frame.minY)
+        // Entering edit animates the rows; start the drag only once they stand still.
+        XCTAssertTrue(waitForStableFrame(shopping))
         // List.onMove outside EditMode reorders through the system drag session: press to lift, rest on the
         // upper part of 吃饭 (its center lands after it) until the drop is proposed, then let go. On a loaded
-        // CI simulator about 1 lift in 10 never becomes a drag and the row settles back unchanged, so retry.
+        // CI simulator about 1 lift in 10 never becomes a drag and the row settles back unchanged, so retry,
+        // and name every retry in the log and the result bundle so a rising miss rate stays visible.
         var moved = false
-        for _ in 1...3 where !moved {
-            wait("dragBudget_购物").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .press(forDuration: 1.5, thenDragTo: wait("dragBudget_吃饭").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)),
-                       withVelocity: .slow, thenHoldForDuration: 1.5)
-            moved = UIConditionWait.run(timeout: 4, read: { shopping.frame.minY < food.frame.minY })
+        var attempts = 0
+        for attempt in 1...3 where !moved {
+            attempts = attempt
+            if attempt > 1 { print("BUDGET-REORDER-RETRY attempt \(attempt) of 3: previous drag did not reorder") }
+            XCTContext.runActivity(named: "Drag 购物 above 吃饭, attempt \(attempt) of 3") { _ in
+                wait("dragBudget_购物").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .press(forDuration: 1.5, thenDragTo: wait("dragBudget_吃饭").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)),
+                           withVelocity: .slow, thenHoldForDuration: 1.5)
+                moved = UIConditionWait.run(timeout: 4, read: { shopping.frame.minY < food.frame.minY })
+            }
         }
-        XCTAssertTrue(moved, "购物 should move above 吃饭")
+        XCTAssertTrue(moved, "购物 should move above 吃饭 within 3 drags")
+        if moved && attempts > 1 { print("BUDGET-REORDER-RETRY reordered on attempt \(attempts) of 3") }
         shopping.tap()
         let keypadAmount = wait("budgetKeypadAmount")
         let cancel = wait("cancelBudgetKeypad", type: .button)
