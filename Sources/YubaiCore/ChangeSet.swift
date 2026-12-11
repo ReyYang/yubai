@@ -265,14 +265,35 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                 if e.nature == nature && e.otherAccountID == other { skip(position); continue }
                 guard e.planID == nil, e.rentID == nil, e.relatedEntryID == nil, e.otherAccountID == nil,
                       !referenced.contains(id), !merged.contains(id) else { skip(position); continue }
-                guard nature.inflow == e.nature.inflow || (nature == .transfer && other != nil) else { throw YubaiError.invalid("整理性质不能改变原始资金流向。") }
-                next.entries[i].nature = nature; next.entries[i].otherAccountID = other
-                // Transfer is stored from its outgoing account. An imported
-                // incoming leg keeps its original account's positive delta.
-                if nature == .transfer, e.nature.inflow, let other {
-                    next.entries[i].accountID = other; next.entries[i].otherAccountID = e.accountID
-                    next.entries[i].otherDate = e.date
-                    incomingTransfers.insert(id)
+                if nature.paired, let other, other != e.accountID,
+                   let currentAccount = next.accounts.first(where: { $0.id == e.accountID }),
+                   let otherAccount = next.accounts.first(where: { $0.id == other }) {
+                    let outgoing = e.nature.inflow ? otherAccount : currentAccount
+                    let incoming = e.nature.inflow ? currentAccount : otherAccount
+                    let route = Nature.pairedRoute(from: outgoing, to: incoming)
+                    guard nature.inflow == e.nature.inflow || nature == .transfer || nature == route.nature else {
+                        throw YubaiError.invalid("整理性质不能改变原始资金流向。")
+                    }
+                    next.entries[i].nature = route.nature
+                    next.entries[i].accountID = route.accountID
+                    next.entries[i].otherAccountID = route.otherAccountID
+                    if route.accountID != e.accountID {
+                        next.entries[i].otherDate = e.date
+                        incomingTransfers.insert(id)
+                    }
+                    if route.nature == .investBuy || route.nature == .investSell {
+                        if next.entries[i].savingsSide == nil { next.entries[i].savingsSide = .spendable }
+                    } else {
+                        next.entries[i].savingsSide = nil
+                    }
+                } else {
+                    guard nature.inflow == e.nature.inflow || (nature == .transfer && other != nil) else { throw YubaiError.invalid("整理性质不能改变原始资金流向。") }
+                    next.entries[i].nature = nature; next.entries[i].otherAccountID = other
+                    if nature == .investBuy || nature == .investSell {
+                        if next.entries[i].savingsSide == nil { next.entries[i].savingsSide = .spendable }
+                    } else if other == nil {
+                        next.entries[i].savingsSide = nil
+                    }
                 }
                 next.entries[i].personalExpense = nil; touch(i)
             case .setPurpose(let id, let text):
@@ -436,10 +457,10 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
             let old = ledger.entries[i]
             if old != next.entries[i] {
                 let entry = next.entries[i]
-                // A canonical incoming transfer changes the storage orientation,
+                // A canonical paired leg changes the storage orientation,
                 // never its original account's amount, direction or posting day.
-                let sameIncomingLeg = incomingTransfers.contains(old.id) && old.nature.inflow && old.otherAccountID == nil &&
-                    entry.nature == .transfer && entry.otherAccountID == old.accountID &&
+                let sameIncomingLeg = incomingTransfers.contains(old.id) && old.otherAccountID == nil &&
+                    entry.nature.paired && entry.otherAccountID == old.accountID &&
                     entry.delta(for: old.accountID) == old.delta(for: old.accountID) && entry.postingDate(for: old.accountID) == old.date
                 guard old.amount == entry.amount, old.date == entry.date, old.accountID == entry.accountID || sameIncomingLeg else { throw YubaiError.invalid("不能修改已有记录的金额、账户或日期。") }
                 // Includes refund categories updated as a consequence of an original's category change.

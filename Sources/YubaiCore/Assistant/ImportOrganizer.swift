@@ -215,7 +215,7 @@ public struct ImportOrganizer: Sendable {
     public typealias Activity = @Sendable (RequestEvent) async -> Void
     private static let commonEvidencePrompt = """
     绝不向用户提问；不输出questions。category（输出键cat）只能取categories中的name，income必须符合记录方向；subcategories只是小项，不能作为大类输出。可用商户常识；只使用本次实际分类表中的例子：$CATEGORY_EXAMPLES。斜杠前为大类，后为小项。
-    摘要或对方的用途语义优先于「像人名」：含还款、信用卡、掌上生活、白条、花呗、借呗、信贷、待还款→nature:repayment；含基金销售、肯特瑞、小金库→nature:investBuy。每月固定日期、金额相近的大额扣款，优先判断为repayment或固定支出，purpose写明「还款」或具体固定用途；需要周期关联时交给逐笔阶段。同一对方高频固定金额的规律本身就是证据，不要仅因银行摘要是「快捷支付」而拒绝判断。
+    摘要或对方的用途语义优先于「像人名」：含\(ImportSemantics.organizerRepaymentKeywords.joined(separator: "、"))→nature:repayment。账户流动性口径：\(ImportSemantics.cashToolKeywords.prefix(6).joined(separator: "、"))等本金稳定随取随花的货币基金/活期现金工具归属现金账户，绝不标为investBuy或investSell——转入转出属现金内部流转（未配对单边保留unknownOut/unknownIn），用其消费付款为expense，每日收益为income；仅净值波动投资（含\(ImportSemantics.investmentKeywords.prefix(8).joined(separator: "、"))、股票/黄金划转）标为investBuy/investSell（按inflow方向）。每月固定日期、金额相近的大额扣款，优先判断为repayment或固定支出，purpose写明「还款」或具体固定用途；需要周期关联时交给逐笔阶段。同一对方高频固定金额的规律本身就是证据，不要仅因银行摘要是「快捷支付」而拒绝判断。
     个人往来按以下顺序判断，明确用途与已有分类优先：
     1. 微信红包、群收款及其他红包类：出账选$GIFT_OUT，否则$OTHER_OUT；进账选$GIFT_IN，否则$OTHER_IN。purpose写「红包」或「群收款」，ok:true；进账不可使用支出分类。
     2. 同一个人出账≥5笔且金额中位≤50元（amount_median.cents≤5000），或有高频小额规律→视为个人收款码小店/摊位的日常消费；结合金额、频率与摘要用常识给分类，按可用的日常消费大类判断，purpose简短如「小店」，ok:true。逐笔时结合context里的同人记录判断。
@@ -237,7 +237,7 @@ public struct ImportOrganizer: Sendable {
     known_categories 是用户记忆、已有主项或分类表已确定的分类，优先采用，不要为这些记录改用其他分类。
     返回纯JSON：$ROW_EXAMPLE
     batch编号r0、r1…，context编号c0、c1…；只用输入中的短编号，不回UUID。输出分类键cat，把握键ok，周期记录键entries。purpose不超过12字。
-    items仅放有充分证据的关联：{"kind":"pair_transfer|link_refund|link_rent|link_plan|mark_duplicate","entry":"r0","other_entry":"c0","nature":"transfer","rent":"UUID","plan":"UUID","date":"yyyy-MM-dd"}，只填适用字段。至少一端是batch记录。转账需两边相反方向、相同金额、不同账户。退款关联原支出，房租分摊关联已有rent。
+    items仅放有充分证据的关联：{"kind":"pair_transfer|link_refund|link_rent|link_plan|mark_duplicate","entry":"r0","other_entry":"c0","nature":"transfer","rent":"UUID","plan":"UUID","date":"yyyy-MM-dd"}，只填适用字段。至少一端是batch记录。转账需两边相反方向、相同金额、不同账户；配对性质由两端accounts的kind唯一决定（cash/bank互转→transfer，cash/bank↔investment→investBuy/investSell，cash/bank↔credit→repayment/borrow）。退款关联原支出，房租分摊关联已有rent。
     series识别订阅、工资、信用卡账单等周期：{"entries":["r0","c0","c1"],"frequency":"weekly|monthly|quarterly|yearly","title":"简短用途"}。至少3笔同账户、同性质、同用途且按周期发生，金额可变化；计划金额由程序取最近一笔，账户和计划日期也从证据生成，不返回这些值。
     转账配对、退款、房租、计划或周期关联没有把握时，不返回相应items或series。
     仅待整理（没分类）的记录可改主项；已有主项（含其他支出、其他收入）不可自动改动。只整理batch；context是跨批配对、退款和周期的证据。可用性质：expense,income,transfer,repayment,borrow,lend,loanReturn,loanRecovery,refund,contribution,investBuy,investSell,adjustmentIn,adjustmentOut,unknownIn,unknownOut。
@@ -345,7 +345,7 @@ public struct ImportOrganizer: Sendable {
     // a category, nature and short purpose; the input budget may split earlier.
     private static let partyOutputTokens = 224
     public static func partyMaxTokens(groups: Int) -> Int { 192 + max(0, min(groups, partyChunkSize)) * partyOutputTokens }
-    private static let repaymentKeywords = ["还款", "信用卡", "掌上生活", "白条", "花呗", "借呗", "信贷", "待还款"]
+    private static let repaymentKeywords = ImportSemantics.organizerRepaymentKeywords
     private static func isDeterministicWeChat(_ entry: Entry, ledger: Ledger, referenced: Set<UUID>) -> Bool {
         guard !entry.userEdited, entry.amount > 0, entry.otherAccountID == nil,
               entry.planID == nil, entry.rentID == nil, entry.relatedEntryID == nil,
@@ -686,11 +686,25 @@ public struct ImportOrganizer: Sendable {
             case .setNature(let id, let nature, let other):
                 guard let i = entryIndex[id], !repaymentIDs.contains(id) || nature == .repayment else { return }
                 let entry = working.entries[i]
-                if entry.nature == nature && entry.otherAccountID == other { return }
                 guard entry.planID == nil, entry.rentID == nil, entry.relatedEntryID == nil,
                       entry.otherAccountID == nil, !referenced.contains(id),
                       nature.inflow == entry.nature.inflow, other == nil else { return }
-                working.entries[i].nature = nature; touch(i)
+                var effectiveNature = nature
+                if (nature == .investBuy || nature == .investSell),
+                   working.accounts.first(where: { $0.id == entry.accountID })?.holdsCash == true,
+                   ImportSemantics.isCashToolMovement(inflow: entry.nature.inflow, text: entry.title) {
+                    effectiveNature = entry.nature.inflow ? .unknownIn : .unknownOut
+                }
+                if entry.nature == effectiveNature && entry.otherAccountID == other { return }
+                working.entries[i].nature = effectiveNature
+                if effectiveNature == .investBuy || effectiveNature == .investSell {
+                    if working.entries[i].savingsSide == nil { working.entries[i].savingsSide = .spendable }
+                } else {
+                    working.entries[i].savingsSide = nil
+                }
+                touch(i)
+                items.append(.setNature(entry: id, nature: effectiveNature, otherAccount: other))
+                return
             case .setPurpose(let id, let text):
                 guard let i = entryIndex[id], !repaymentIDs.contains(id) || text == "还款",
                       working.entries[i].purpose != text else { return }

@@ -21,17 +21,62 @@ public struct Classification: Sendable {
     }
     public var category: String; public var nature: Nature; public var reason: String
 }
+/// Single source of truth for liquidity & unmapped import semantics shared by
+/// offline statement parsing (`Classifier` / `BillImporter`) and AI organization (`ImportOrganizer`).
+public enum ImportSemantics {
+    /// Principal-stable cash-like / money-market tools belonging to `AccountKind.holdsCash`,
+    /// never fluctuating-NAV investments.
+    public static let cashToolKeywords = [
+        "余额宝", "零钱通", "小金库", "朝朝宝", "余利宝", "活期宝", "活期+", "微众活期", "货币基金", "通知存款"
+    ]
+    /// Cash internal movement hints that stay uncertain until paired or mapped to accounts.
+    public static let cashMovementKeywords = ["转账", "提现", "充值", "红包", "收款"]
+    /// Explicit fluctuating-NAV investment movement hints (stocks, equity/bond funds, gold/securities transfers).
+    public static let investmentKeywords = [
+        "理财申购", "理财赎回", "基金申购", "基金赎回", "基金销售", "肯特瑞",
+        "银证转账", "证券划转", "证券转账", "股票买入", "股票卖出", "黄金买入", "黄金卖出", "积存金"
+    ]
+    public static let refundKeywords = ["退款", "退货", "refund"]
+    public static let offlineRepaymentKeywords = ["还信用卡", "还款"]
+    public static let organizerRepaymentKeywords = ["还款", "信用卡", "掌上生活", "白条", "花呗", "借呗", "信贷", "待还款"]
+    public static let yieldKeywords = ["收益", "利息", "分红", "派息"]
+    public static let spendingKeywords = ["商户消费", "消费", "付款"]
+
+    /// True when `text` represents a cash-like money-market movement (not daily yield income or direct consumption).
+    public static func isCashToolMovement(inflow: Bool, text: String) -> Bool {
+        let lowered = text.lowercased()
+        guard cashToolKeywords.contains(where: lowered.contains) else { return false }
+        if inflow && yieldKeywords.contains(where: lowered.contains) { return false }
+        if !inflow && spendingKeywords.contains(where: lowered.contains) { return false }
+        return true
+    }
+
+    /// Single-sided fallback nature when source/destination accounts are not both mapped.
+    public static func classifyUnmapped(inflow: Bool, hint: String) -> Nature {
+        let text = hint.lowercased()
+        if inflow && refundKeywords.contains(where: text.contains) { return .refund }
+        if offlineRepaymentKeywords.contains(where: text.contains) { return inflow ? .adjustmentIn : .repayment }
+        if cashToolKeywords.contains(where: text.contains) {
+            if inflow && yieldKeywords.contains(where: text.contains) { return .income }
+            if !inflow && spendingKeywords.contains(where: text.contains) { return .expense }
+            return inflow ? .unknownIn : .unknownOut
+        }
+        if inflow && yieldKeywords.contains(where: text.contains) { return .income }
+        if investmentKeywords.contains(where: text.contains) { return inflow ? .investSell : .investBuy }
+        if cashMovementKeywords.contains(where: text.contains) { return inflow ? .unknownIn : .unknownOut }
+        return inflow ? .income : .expense
+    }
+}
+
 /// Bill types and statement summaries supply nature hints. No merchant rules.
 public enum Classifier {
     public static func classify(inflow: Bool, hint: String = "") -> Classification {
-        let text = hint.lowercased()
-        let nature: Nature
-        if inflow && ["退款", "退货", "refund"].contains(where: text.contains) { nature = .refund }
-        else if ["还信用卡", "还款"].contains(where: text.contains) { nature = inflow ? .adjustmentIn : .repayment }
-        else if ["理财申购", "理财赎回", "余额宝", "零钱通"].contains(where: text.contains) { nature = inflow ? .investSell : .investBuy }
-        else if ["转账", "提现", "充值", "红包", "收款"].contains(where: text.contains) { nature = inflow ? .unknownIn : .unknownOut }
-        else { nature = inflow ? .income : .expense }
+        let nature = ImportSemantics.classifyUnmapped(inflow: inflow, hint: hint)
         return Classification(category: "待整理", nature: nature, reason: "保留账单流向与明确性质，等待整理")
+    }
+    /// Account-Driven Truth classification when both source (outgoing) and destination (incoming) accounts are mapped.
+    public static func classify(from: AccountKind, to: AccountKind) -> Classification {
+        Classification(category: "内部移动", nature: Nature.paired(from: from, to: to), reason: "按已映射账户类型确定资金性质")
     }
 }
 
@@ -209,6 +254,7 @@ public enum BillImporter {
                 return amount < 0
             }
         } else { signedAmounts = false }
+        let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
         var knownIDs: [String: Entry] = [:]; var knownHashes: Set<String> = []
         for entry in ledger.entries {
             if !entry.externalID.isEmpty { knownIDs[sourceKey(entry)] = entry }
@@ -262,10 +308,24 @@ public enum BillImporter {
                 let direction = inferredDirection.isEmpty ? field(directionCol) : inferredDirection
                 let type = field(typeCol)
                 let natureHint = type.isEmpty ? field(summaryCol) : type
+                let method = ["", "/", "-", "--"].contains(field(paymentCol)) ? "" : field(paymentCol)
+                func transferAccount(_ name: String) -> UUID? {
+                    guard !name.isEmpty else { return nil }
+                    if let id = accountMappings[name] { return id }
+                    let matches = ledger.accounts.filter { !$0.archived && clean($0.name) == name }
+                    return matches.count == 1 ? matches[0].id : nil
+                }
+                // Yubai's own export names the paying account 「账户」 and only adds 「转入账户」.
+                let fromName = field(fromAccountCol ?? (toAccountCol != nil ? paymentCol : nil)), toName = field(toAccountCol)
+                let hasExplicitAccountPair = !fromName.isEmpty && !toName.isEmpty
                 let isTransfer = ["转账", "transfer", Nature.transfer.label].contains(direction.lowercased()) || type == Nature.transfer.label || ((fromAccountCol != nil || toAccountCol != nil) && ["转账", "transfer"].contains(type.lowercased()))
                 let explicitNature = isTransfer ? Nature.transfer : Nature.allCases.first { $0.label == type }
+                let isPairedRow = isTransfer || hasExplicitAccountPair
+                let fromAccount = isPairedRow ? transferAccount(fromName) : nil
+                let toAccount = isPairedRow ? transferAccount(toName) : nil
                 let inflow: Bool
                 if let explicitNature { inflow = explicitNature.inflow }
+                else if isPairedRow { inflow = false }
                 else if incomeWords.contains(direction.lowercased()) { inflow = true }
                 else if expenseWords.contains(direction.lowercased()) { inflow = false }
                 else if incomeWords.contains(type.lowercased()) { inflow = true }
@@ -281,26 +341,31 @@ public enum BillImporter {
                 let titleParts = [counterpartyTitle(rawCounterparty), field(titleCol)].filter { !$0.isEmpty && $0 != "/" && $0 != "-" }
                 let fallbackTitle = [field(noteCol), field(subcategoryCol), field(categoryCol), type].first { !["", "/", "-"].contains($0) } ?? "账单记录"
                 let title = titleParts.isEmpty ? fallbackTitle : Array(NSOrderedSet(array: titleParts)).compactMap { $0 as? String }.joined(separator: " · ")
-                let classification = Classifier.classify(inflow: inflow, hint: natureHint)
-                let method = ["", "/", "-", "--"].contains(field(paymentCol)) ? "" : field(paymentCol)
-                func transferAccount(_ name: String) -> UUID? {
-                    guard !name.isEmpty else { return nil }
-                    if let id = accountMappings[name] { return id }
-                    let matches = ledger.accounts.filter { !$0.archived && clean($0.name) == name }
-                    return matches.count == 1 ? matches[0].id : nil
+                let mappedAccount = isPairedRow ? (fromAccount ?? accountID) : (accountMappings[method] ?? accountID)
+                let needsMapping = isPairedRow ? (fromAccount == nil || toAccount == nil) : (requireAccountMapping && !method.isEmpty && accountMappings[method] == nil)
+                if isPairedRow, let fromAccount, let toAccount, fromAccount == toAccount { throw YubaiError.invalid("转账的两个账户必须不同，请核对原账单或账户对应。") }
+                let mappedRoute: (nature: Nature, accountID: UUID, otherAccountID: UUID)?
+                if isPairedRow, let fromAccount, let toAccount,
+                   let fromAcc = accountsByID[fromAccount], let toAcc = accountsByID[toAccount] {
+                    // Yubai's own CSV writes `entry.accountID` to 「账户」 and `entry.otherAccountID` to 「转入账户」.
+                    // For inflow-oriented paired exports (`.investSell`, `.borrow`, `.loanRecovery`), 「账户」 is the incoming leg.
+                    let isYubaiInflowExport = fromAccountCol == nil && explicitNature?.paired == true && explicitNature?.inflow == true
+                    let outgoing = isYubaiInflowExport ? toAcc : fromAcc
+                    let incoming = isYubaiInflowExport ? fromAcc : toAcc
+                    mappedRoute = Nature.pairedRoute(from: outgoing, to: incoming)
+                } else {
+                    mappedRoute = nil
                 }
-                // Yubai's own export names the paying account 「账户」 and only adds 「转入账户」.
-                let fromName = field(fromAccountCol ?? (toAccountCol != nil ? paymentCol : nil)), toName = field(toAccountCol)
-                let fromAccount = transferAccount(fromName), toAccount = transferAccount(toName)
-                let mappedAccount = isTransfer ? (fromAccount ?? accountID) : (accountMappings[method] ?? accountID)
-                let needsMapping = isTransfer ? (fromAccount == nil || toAccount == nil) : (requireAccountMapping && !method.isEmpty && accountMappings[method] == nil)
-                if isTransfer, let fromAccount, let toAccount, fromAccount == toAccount { throw YubaiError.invalid("转账的两个账户必须不同，请核对原账单或账户对应。") }
+                let classification = mappedRoute.map { Classification(category: "内部移动", nature: $0.nature, reason: "按已映射账户类型确定资金性质") }
+                    ?? Classifier.classify(inflow: inflow, hint: natureHint)
                 let rawMain = field(categoryCol), rawSub = field(subcategoryCol)
                 let rawCategory = rawSub.isEmpty ? rawMain : rawSub
                 let sourceCategory = rawCategory.isEmpty ? classification.category : rawCategory
-                let nature = explicitNature ?? classification.nature
+                let nature = mappedRoute?.nature ?? explicitNature ?? classification.nature
+                let effectiveAccount = mappedRoute?.accountID ?? mappedAccount
+                let effectiveOtherAccount = mappedRoute?.otherAccountID ?? (isPairedRow ? toAccount : nil)
                 let explicitCategory = categoryMappings[rawCategory] ?? categoryMappings[ledger.resolveCategory(sourceCategory, income: nature.categoryIncome)] ?? categoryMappings[rawMain]
-                var entry = Entry(date: date, amount: abs(signed), nature: nature, accountID: mappedAccount, title: title, category: Classification.pendingCategory)
+                var entry = Entry(date: date, amount: abs(signed), nature: nature, accountID: effectiveAccount, title: title, category: Classification.pendingCategory)
                 if nature == .investBuy || nature == .investSell { entry.savingsSide = .spendable }
                 let label = rawSub.isEmpty ? rawMain : rawMain + "/" + rawSub
                 let hint = explicitCategory.flatMap { CategoryMapping.match($0, in: ledger, income: nature != .refund && nature.inflow) }
@@ -309,10 +374,9 @@ public enum BillImporter {
                 if let hint { entry.category = hint.category; entry.subcategory = hint.subcategory }
                 if subcategoryCol == nil, entry.subcategory == nil, case let small = field(smallItemCol), !small.isEmpty,
                    ledger.selectableCategories.contains(where: { $0.name == entry.category && $0.income == nature.categoryIncome && $0.subcategories.contains(small) }) { entry.subcategory = small }
-                if isTransfer { entry.category = "内部移动" }
-                if isTransfer { entry.otherAccountID = toAccount }
+                if isPairedRow { entry.category = "内部移动"; entry.subcategory = nil; entry.otherAccountID = effectiveOtherAccount }
                 entry.note = [field(noteCol), rawCounterparty.isEmpty ? "" : "对手信息：" + rawCounterparty, status.isEmpty ? "" : "原账单状态：" + status, method.isEmpty ? "" : "收付款方式：" + method].filter { !$0.isEmpty }.joined(separator: "\n"); entry.source = source; entry.sourceRow = line; entry.externalID = field(idCol).replacingOccurrences(of: "\t", with: "")
-                if isTransfer {
+                if isPairedRow {
                     entry.note += "\n转出账户：" + fromName + "；转入账户：" + toName
                 }
                 entry.classificationReason = classification.reason
@@ -320,7 +384,8 @@ public enum BillImporter {
                     entry.userEdited = true
                 }
                 SubcategoryClassifier.classify(&entry, ledger: ledger)
-                let baseIdentity = [source, String(date.timeIntervalSince1970), Money.input(entry.amount), inflow ? "+" : "-", title, mappedAccount.uuidString].joined(separator: "|") + (isTransfer ? "|to:" + (toAccount?.uuidString ?? toName) : "")
+                let effectiveInflow = mappedRoute?.nature.inflow ?? inflow
+                let baseIdentity = [source, String(date.timeIntervalSince1970), Money.input(entry.amount), effectiveInflow ? "+" : "-", title, effectiveAccount.uuidString].joined(separator: "|") + (isPairedRow ? "|to:" + (effectiveOtherAccount?.uuidString ?? toName) : "")
                 let ordinal = occurrences[baseIdentity, default: 0]; occurrences[baseIdentity] = ordinal + 1
                 // Distinct stable IDs are distinct events. Without IDs, retain duplicate-looking rows within a file by occurrence count.
                 let identity = baseIdentity + "|" + (entry.externalID.isEmpty ? "occurrence:\(ordinal)" : entry.externalID)
@@ -330,14 +395,14 @@ public enum BillImporter {
                 if !entry.externalID.isEmpty, let old = knownIDs[key] {
                     if old.amount != entry.amount && !old.userEdited { rowStatus = .conflict; message = "相同交易单号出现不同金额，未覆盖原记录" }
                     else { rowStatus = .duplicate; message = old.deletedAt != nil ? "已删除的记录，保留你的删除决定" : (old.userEdited ? "已存在，保留你的修改" : "交易单号已存在") }
-                } else if needsMapping { rowStatus = .needsAccount; message = isTransfer ? "请对应转出账户“\(fromName)”和转入账户“\(toName)”" : "请选择“\(method)”对应的实际账户" }
+                } else if needsMapping { rowStatus = .needsAccount; message = isPairedRow ? "请对应转出账户“\(fromName)”和转入账户“\(toName)”" : "请选择“\(method)”对应的实际账户" }
                 else if knownHashes.contains(entry.fingerprint) { rowStatus = .duplicate; message = "同来源、时间、金额和用途已存在" }
-                else if ledger.activeEntries.contains(where: { $0.source != source && $0.amount == entry.amount && $0.nature.inflow == entry.nature.inflow && abs($0.date.timeIntervalSince(date)) < 60 && $0.accountID == mappedAccount }) {
+                else if ledger.activeEntries.contains(where: { $0.source != source && $0.amount == entry.amount && $0.nature.inflow == entry.nature.inflow && abs($0.date.timeIntervalSince(date)) < 60 && $0.accountID == effectiveAccount }) {
                     rowStatus = .possibleDuplicate; message = "另一来源有同时间同金额记录，核对后可选中导入"
                 }
                 if rowStatus == .possibleDuplicate, manualMergeCandidate(for: entry, in: ledger) != nil { rowStatus = .ready }
                 if rowStatus == .ready && status.contains("退款") && entry.nature != .refund { message += "；含退款状态，退款明细需另行导入或补记" }
-                rows.append(ImportRow(line: line, entry: entry, status: rowStatus, message: message, included: rowStatus == .ready, paymentMethod: isTransfer ? (fromAccount == nil ? fromName : (toAccount == nil ? toName : "")) : method, sourceCategory: sourceCategory))
+                rows.append(ImportRow(line: line, entry: entry, status: rowStatus, message: message, included: rowStatus == .ready, paymentMethod: isPairedRow ? (fromAccount == nil ? fromName : (toAccount == nil ? toName : "")) : method, sourceCategory: sourceCategory))
                 if rowStatus == .ready {
                     knownHashes.insert(entry.fingerprint)
                     if !entry.externalID.isEmpty { knownIDs[key] = entry }
@@ -430,7 +495,7 @@ public enum BillImporter {
         for var entry in preview.selectedEntries {
             // Unconfirmed review labels must resolve to an existing main.
             let choice = ledger.categoryAssignment(category: entry.category, subcategory: entry.subcategory, income: entry.nature.categoryIncome)
-            if entry.nature == .transfer { entry.category = "内部移动"; entry.subcategory = nil }
+            if entry.nature == .transfer || (entry.nature.paired && entry.otherAccountID != nil) { entry.category = "内部移动"; entry.subcategory = nil }
             else if ledger.categories.contains(where: { $0.name == choice.category && $0.income == entry.nature.categoryIncome && !$0.system }) {
                 entry.category = choice.category; entry.subcategory = choice.subcategory
             } else {
