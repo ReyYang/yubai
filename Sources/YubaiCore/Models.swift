@@ -86,6 +86,10 @@ public enum Dates {
 public enum AccountKind: String, CaseIterable, Codable, Identifiable, Sendable {
     case cash, bank, credit, investment, receivable
     public var id: String { rawValue }
+    /// Accounting liquidity criterion: principal-stable, immediately spendable cash or guaranteed deposits
+    /// (bank cards, Alipay/WeChat balance, cash, time deposits, and money-market cash tools like
+    /// 余额宝 / 零钱通 / 小金库 / 朝朝宝 / 余利宝). Fluctuating-NAV assets belong to `.investment`.
+    public var holdsCash: Bool { self == .cash || self == .bank }
     public var label: String { switch self { case .cash: "零钱与现金"; case .bank: "银行卡"; case .credit: "信用与借款"; case .investment: "投资"; case .receivable: "借出待收" } }
     public var symbol: String { switch self { case .cash: "wallet.bifold"; case .bank: "building.columns"; case .credit: "creditcard"; case .investment: "chart.line.uptrend.xyaxis"; case .receivable: "arrow.down.left.circle" } }
 }
@@ -100,7 +104,7 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
     public init(name: String, kind: AccountKind = .bank, balance: Int64 = 0, at: Date = Dates.now, reconciled: Bool = true) {
         self.name = name; self.kind = kind; self.anchorBalance = balance; self.anchorDate = at; self.reconciled = reconciled
     }
-    public var holdsCash: Bool { kind == .cash || kind == .bank }
+    public var holdsCash: Bool { kind.holdsCash }
     var hasOpeningBalance: Bool {
         // FirstUse's earliest supported anchor is a placeholder even when reconciled.
         anchorBalance != 0 || (reconciled && anchorDate.timeIntervalSince1970 != -2_208_988_800)
@@ -126,6 +130,25 @@ public enum Nature: String, Codable, CaseIterable, Identifiable, Sendable {
     public var categoryIncome: Bool { self != .refund && inflow }
     public var inflow: Bool { [.income, .borrow, .loanRecovery, .refund, .contribution, .investSell, .adjustmentIn, .unknownIn].contains(self) }
     public var paired: Bool { [.transfer, .repayment, .investBuy, .investSell, .borrow, .lend, .loanReturn, .loanRecovery].contains(self) }
+    /// Account-Driven Truth: when a movement is mapped to explicit source (outgoing) and destination (incoming)
+    /// accounts, its financial nature is uniquely determined by their `AccountKind` liquidity pair.
+    public static func paired(from: AccountKind, to: AccountKind) -> Nature {
+        if from.holdsCash && to.holdsCash { return .transfer }
+        if from.holdsCash && to == .investment { return .investBuy }
+        if from == .investment && to.holdsCash { return .investSell }
+        if from.holdsCash && to == .credit { return .repayment }
+        if from == .credit && to.holdsCash { return .borrow }
+        if from.holdsCash && to == .receivable { return .lend }
+        if from == .receivable && to.holdsCash { return .loanRecovery }
+        return .transfer
+    }
+    /// Canonical `(nature, accountID, otherAccountID)` for money flowing out of `from` into `to`.
+    /// Inflow-oriented paired natures (`.investSell`, `.borrow`, `.loanRecovery`) anchor `accountID`
+    /// on the receiving cash account (`to`) so `delta(for:)` and `Ledger.validate()` stay aligned.
+    public static func pairedRoute(from: Account, to: Account) -> (nature: Nature, accountID: UUID, otherAccountID: UUID) {
+        let nature = paired(from: from.kind, to: to.kind)
+        return nature.inflow ? (nature, to.id, from.id) : (nature, from.id, to.id)
+    }
     var requiredPairedDestination: AccountKind? {
         switch self {
         case .borrow, .loanReturn, .repayment: .credit
@@ -1372,7 +1395,7 @@ public struct Ledger: Codable, Equatable, Sendable {
             if let other = e.otherAccountID { guard ids.contains(other), other != e.accountID, e.nature.paired else { throw YubaiError.invalid("转账的两个账户必须不同且存在。") } }
             if let required = e.nature.requiredPairedDestination, let other = e.otherAccountID,
                let kind = accounts.first(where: { $0.id == other })?.kind {
-                guard kind == required, accounts.contains(where: { $0.id == e.accountID && ($0.kind == .cash || $0.kind == .bank) }) else { throw YubaiError.invalid("\(e.nature.label)需要把收付款账户关联到“\(required.label)”账户，请核对两边账户类型。") }
+                guard kind == required, accounts.contains(where: { $0.id == e.accountID && $0.holdsCash }) else { throw YubaiError.invalid("\(e.nature.label)需要把收付款账户关联到“\(required.label)”账户，请核对两边账户类型。") }
             }
             if e.mergedIntoID != nil && e.deletedAt == nil { throw YubaiError.invalid("已合并的转账证据不能单独恢复，否则会重复记账。请撤销合并或恢复合并前版本。") }
             if let people = e.recoveryParticipants {

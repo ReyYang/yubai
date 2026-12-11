@@ -40,10 +40,20 @@ public enum LedgerOperations {
               a.otherAccountID == nil, b.otherAccountID == nil, a.rentID == nil, b.rentID == nil,
               a.planID == nil, b.planID == nil, nature.paired else { throw YubaiError.invalid("只能关联两个不同账户、金额相同、方向相反且尚未关联安排的记录。") }
         let incoming = a.nature.inflow ? a : b; let outgoing = a.nature.inflow ? b : a
-        var primary = nature.inflow ? incoming : outgoing
-        let evidence = nature.inflow ? outgoing : incoming
-        primary.nature = nature; primary.otherAccountID = evidence.accountID; primary.otherDate = evidence.date
-        primary.category = "内部移动"; primary.userEdited = true; primary.classificationReason = "用户关联两侧记录，保留原始来源"
+        guard let fromAccount = ledger.accounts.first(where: { $0.id == outgoing.accountID }),
+              let toAccount = ledger.accounts.first(where: { $0.id == incoming.accountID }) else {
+            throw YubaiError.invalid("转账的两个账户必须不同且存在。")
+        }
+        let resolvedNature = Nature.paired(from: fromAccount.kind, to: toAccount.kind)
+        var primary = resolvedNature.inflow ? incoming : outgoing
+        let evidence = resolvedNature.inflow ? outgoing : incoming
+        primary.nature = resolvedNature; primary.otherAccountID = evidence.accountID; primary.otherDate = evidence.date
+        if resolvedNature == .investBuy || resolvedNature == .investSell {
+            if primary.savingsSide == nil { primary.savingsSide = .spendable }
+        } else {
+            primary.savingsSide = nil
+        }
+        primary.category = "内部移动"; primary.subcategory = nil; primary.userEdited = true; primary.classificationReason = "用户关联两侧记录，保留原始来源"
         let primaryIndex = ledger.entries.firstIndex { $0.id == primary.id }!
         let evidenceIndex = ledger.entries.firstIndex { $0.id == evidence.id }!
         ledger.entries[primaryIndex] = primary; ledger.entries[evidenceIndex].deletedAt = now; ledger.entries[evidenceIndex].mergedIntoID = primary.id

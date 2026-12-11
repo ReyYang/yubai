@@ -945,9 +945,15 @@ extension ImportOrganizerTests {
     func testPersonalSmallPaymentsRedPacketsAndSemanticPriorityAppearInBothPrompts() {
         for prompt in [ImportOrganizer.partySystemPrompt, ImportOrganizer.systemPrompt] {
             for rule in ["绝不向用户提问", "≥5笔", "中位≤50元", "amount_median.cents≤5000", "高频小额", "个人收款码", "小店", "ok:true",
-                         "微信红包", "群收款", "人情家庭", "礼金赠与", "否则其他支出", "大额、低频", "用途语义优先于「像人名」", "掌上生活", "待还款", "信贷", "基金销售", "肯特瑞", "小金库", "每月固定日期"] {
+                         "微信红包", "群收款", "人情家庭", "礼金赠与", "否则其他支出", "大额、低频", "用途语义优先于「像人名」",
+                         "掌上生活", "待还款", "信贷", "账户流动性口径", "余额宝", "零钱通", "小金库", "朝朝宝", "余利宝", "活期宝",
+                         "绝不标为investBuy或investSell", "每日收益为income", "理财申购", "基金销售", "肯特瑞", "银证转账", "每月固定日期"] {
                 XCTAssertTrue(prompt.contains(rule), rule)
             }
+            XCTAssertFalse(prompt.contains("小金库→nature:investBuy"))
+        }
+        for rule in ["配对性质由两端accounts的kind唯一决定", "cash/bank互转→transfer", "cash/bank↔investment→investBuy/investSell", "cash/bank↔credit→repayment/borrow"] {
+            XCTAssertTrue(ImportOrganizer.systemPrompt.contains(rule), rule)
         }
     }
     func testEveryRepaymentKeywordOverridesPersonalNameWithoutCreatingTransport() async throws {
@@ -2028,5 +2034,211 @@ extension ImportOrganizerTests {
         XCTAssertEqual(saved, ledger)
         XCTAssertEqual(PendingImportOrganization(in: saved).count, 2)
         XCTAssertEqual(log.items.first?.attempts?.count, 1)
+    }
+}
+
+extension ImportOrganizerTests {
+    func testOrganizerNeverMisclassifiesCashToolsAsInvestmentWhileKeepingFundSalesInvestBuy() async throws {
+        let opening = Dates.parse("2026-11-01 00:00:00")!
+        let now = Dates.parse("2026-11-20 12:00:00")!
+        var ledger = Ledger()
+        let bank = Account(name: "招行储蓄", kind: .bank, balance: 1_000_000, at: opening)
+        ledger.accounts = [bank]
+        ledger.cycleAnchor = .calendarMonth
+        ledger.fixedSavings = 400_000
+        ledger.savingRule = .fixed(200_000)
+
+        var batch = ImportBatch(filename: "liquidity.csv", importedCount: 5, duplicateCount: 0, skippedCount: 0)
+        batch.needsOrganization = true; batch.undo = ImportUndo(updatedAt: ledger.updatedAt)
+        ledger.imports = [batch]
+
+        let yuebaoIn = Entry(date: Dates.parse("2026-11-05")!, amount: 50_000, nature: .expense, accountID: bank.id, title: "余额宝转入 · 快捷支付")
+        let lingqiantongOut = Entry(date: Dates.parse("2026-11-06")!, amount: 30_000, nature: .unknownIn, accountID: bank.id, title: "零钱通转出 · 快捷支付")
+        let xiaojinkuIn = Entry(date: Dates.parse("2026-11-07")!, amount: 20_000, nature: .expense, accountID: bank.id, title: "京东小金库 · 快捷支付")
+        var fundBuy = Entry(date: Dates.parse("2026-11-08")!, amount: 80_000, nature: .expense, accountID: bank.id, title: "蚂蚁（杭州）基金销售有限公司 · 快捷支付")
+        fundBuy.note = "收付款方式：余额宝"
+        let yuebaoYield = Entry(date: Dates.parse("2026-11-09")!, amount: 123, nature: .income, accountID: bank.id, title: "余额宝 · 收益发放")
+
+        for i in 0..<5 {
+            var e = [yuebaoIn, lingqiantongOut, xiaojinkuIn, fundBuy, yuebaoYield][i]
+            e.batchID = batch.id
+            ledger.entries.append(e)
+        }
+        let ids = ledger.entries.map(\.id)
+
+        // Simulate a model that erroneously proposes investBuy/investSell for cash tools as well as genuine fund sales.
+        let script = ImportScript(entries: ledger.entries) { request in
+            if request.purpose == "导入短评" { return .object(["cards": .array([])]) }
+            let payload = try JSONValue.parse(request.messages.last!.content!)
+            let groups = try XCTUnwrap(payload["groups"]?.arrayValue)
+            let replies: [JSONValue] = groups.map { group in
+                let party = group["party"]?.stringValue ?? ""
+                let inflow = group["inflow"] == .bool(true)
+                if party == "余额宝" && inflow {
+                    return .object(["group": group["id"]!, "cat": .string("投资收益"), "nature": .string("income"), "purpose": .string("余额宝收益"), "ok": .bool(true)])
+                }
+                return .object(["group": group["id"]!, "nature": .string(inflow ? "investSell" : "investBuy"), "purpose": .string(party), "ok": .bool(true)])
+            }
+            return .object(["groups": .array(replies)])
+        }
+
+        let result = try await ImportOrganizer(transport: script).organize(ledger: ledger, entryIDs: ids, now: now)
+        _ = try result.changeSet.apply(to: &ledger)
+
+        XCTAssertEqual(ledger.entries[0].nature, .unknownOut, "余额宝转入 must not be labeled investBuy")
+        XCTAssertNil(ledger.entries[0].savingsSide)
+        XCTAssertEqual(ledger.entries[1].nature, .unknownIn, "零钱通转出 must not be labeled investSell")
+        XCTAssertNil(ledger.entries[1].savingsSide)
+        XCTAssertEqual(ledger.entries[2].nature, .unknownOut, "京东小金库 must not be labeled investBuy")
+        XCTAssertNil(ledger.entries[2].savingsSide)
+        XCTAssertEqual(ledger.entries[3].nature, .investBuy, "蚂蚁基金销售 must remain investBuy even when paid via 余额宝")
+        XCTAssertEqual(ledger.entries[3].savingsSide, .spendable)
+        XCTAssertEqual(ledger.entries[4].nature, .income, "余额宝 daily yield remains ordinary income")
+        XCTAssertEqual(ledger.entries[4].category, "投资收益")
+        XCTAssertNil(ledger.entries[4].savingsSide)
+
+        // YHU-8: fund sales investBuy does not offset 本月先攒 and does not draw from 存着.
+        let breakdown = Finance.spendableBreakdown(ledger, now: now)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 400_000)
+        XCTAssertEqual(breakdown.depositsApplied, 0)
+        XCTAssertEqual(breakdown.remainingSaving, 200_000)
+    }
+
+    func testOrganizerPairTransferAndSetNatureFollowAccountKindsOverModelAndKeywordHints() async throws {
+        let opening = Dates.parse("2026-11-01 00:00:00")!
+        let now = Dates.parse("2026-11-20 12:00:00")!
+        var ledger = Ledger()
+        let bank = Account(name: "招行储蓄", kind: .bank, balance: 1_000_000, at: opening)
+        let yuebao = Account(name: "余额宝", kind: .cash, balance: 500_000, at: opening)
+        let fund = Account(name: "沪深300基金", kind: .investment, balance: 2_000_000, at: opening)
+        let credit = Account(name: "招行信用卡", kind: .credit, balance: -100_000, at: opening)
+        ledger.accounts = [bank, yuebao, fund, credit]
+        ledger.cycleAnchor = .calendarMonth
+        ledger.fixedSavings = 600_000
+        ledger.savingRule = .fixed(200_000)
+
+        var batch = ImportBatch(filename: "pairs.csv", importedCount: 11, duplicateCount: 0, skippedCount: 0)
+        batch.needsOrganization = true; batch.undo = ImportUndo(updatedAt: ledger.updatedAt)
+        ledger.imports = [batch]
+
+        func make(_ day: String, _ amount: Int64, _ nature: Nature, _ account: Account, _ title: String, other: Account? = nil) -> Entry {
+            var e = Entry(date: Dates.parse(day)!, amount: amount, nature: nature, accountID: account.id, title: title)
+            e.otherAccountID = other?.id
+            e.batchID = batch.id
+            return e
+        }
+
+        // Pair 1: bank -> cash (余额宝); model erroneously asks for investBuy.
+        let p1Out = make("2026-11-05 10:00:00", 100_000, .unknownOut, bank, "余额宝转入")
+        let p1In = make("2026-11-05 10:01:00", 100_000, .unknownIn, yuebao, "招行转入")
+        // Pair 2: bank -> investment; model asks for plain transfer.
+        let p2Out = make("2026-11-06 10:00:00", 80_000, .unknownOut, bank, "转账")
+        let p2In = make("2026-11-06 10:01:00", 80_000, .unknownIn, fund, "银行卡转入")
+        // Pair 3: investment -> bank; model asks for plain transfer.
+        let p3Out = make("2026-11-07 10:00:00", 30_000, .unknownOut, fund, "转账")
+        let p3In = make("2026-11-07 10:01:00", 30_000, .unknownIn, bank, "到账")
+        // Pair 4: bank -> credit; model asks for plain transfer.
+        let p4Out = make("2026-11-08 10:00:00", 50_000, .unknownOut, bank, "转账")
+        let p4In = make("2026-11-08 10:01:00", 50_000, .unknownIn, credit, "转入")
+        // Pair 5: credit -> bank; model asks for plain transfer.
+        let p5Out = make("2026-11-09 10:00:00", 20_000, .unknownOut, credit, "转出")
+        let p5In = make("2026-11-09 10:01:00", 20_000, .unknownIn, bank, "转入")
+        // Already-mapped cash <-> cash transfer with misleading keyword; model must never overwrite it.
+        let alreadyMapped = make("2026-11-10 10:00:00", 40_000, .transfer, bank, "理财申购 · 余额宝", other: yuebao)
+
+        ledger.entries = [p1Out, p1In, p2Out, p2In, p3Out, p3In, p4Out, p4In, p5Out, p5In, alreadyMapped]
+        let ids = ledger.entries.map(\.id)
+
+        let script = ImportScript(entries: ledger.entries) { request in
+            if request.purpose == "导入短评" { return .object(["cards": .array([])]) }
+            return .object([
+                "rows": .array([
+                    .object(["entry": .string(alreadyMapped.id.uuidString), "nature": .string("investBuy"), "ok": .bool(true)])
+                ]),
+                "items": .array([
+                    .object(["kind": .string("pair_transfer"), "entry": .string(p1Out.id.uuidString), "other_entry": .string(p1In.id.uuidString), "nature": .string("investBuy")]),
+                    .object(["kind": .string("pair_transfer"), "entry": .string(p2Out.id.uuidString), "other_entry": .string(p2In.id.uuidString), "nature": .string("transfer")]),
+                    .object(["kind": .string("pair_transfer"), "entry": .string(p3Out.id.uuidString), "other_entry": .string(p3In.id.uuidString), "nature": .string("transfer")]),
+                    .object(["kind": .string("pair_transfer"), "entry": .string(p4Out.id.uuidString), "other_entry": .string(p4In.id.uuidString), "nature": .string("transfer")]),
+                    .object(["kind": .string("pair_transfer"), "entry": .string(p5Out.id.uuidString), "other_entry": .string(p5In.id.uuidString), "nature": .string("transfer")])
+                ])
+            ])
+        }
+
+        let result = try await ImportOrganizer(transport: script).organize(ledger: ledger, entryIDs: ids, now: now)
+        XCTAssertEqual(result.pairCount, 5)
+        XCTAssertTrue(result.skipped.isEmpty, result.skipped.joined(separator: "；"))
+        _ = try result.changeSet.apply(to: &ledger)
+
+        let live1 = try XCTUnwrap(ledger.entries.first { $0.id == p1Out.id })
+        XCTAssertEqual(live1.nature, .transfer)
+        XCTAssertEqual(live1.otherAccountID, yuebao.id)
+        XCTAssertNil(live1.savingsSide)
+
+        let live2 = try XCTUnwrap(ledger.entries.first { $0.id == p2Out.id })
+        XCTAssertEqual(live2.nature, .investBuy)
+        XCTAssertEqual(live2.accountID, bank.id)
+        XCTAssertEqual(live2.otherAccountID, fund.id)
+        XCTAssertEqual(live2.savingsSide, .spendable)
+
+        let live3 = try XCTUnwrap(ledger.entries.first { $0.id == p3In.id })
+        XCTAssertEqual(live3.nature, .investSell)
+        XCTAssertEqual(live3.accountID, bank.id)
+        XCTAssertEqual(live3.otherAccountID, fund.id)
+        XCTAssertEqual(live3.savingsSide, .spendable)
+
+        let live4 = try XCTUnwrap(ledger.entries.first { $0.id == p4Out.id })
+        XCTAssertEqual(live4.nature, .repayment)
+        XCTAssertEqual(live4.accountID, bank.id)
+        XCTAssertEqual(live4.otherAccountID, credit.id)
+        XCTAssertNil(live4.savingsSide)
+
+        let live5 = try XCTUnwrap(ledger.entries.first { $0.id == p5In.id })
+        XCTAssertEqual(live5.nature, .borrow)
+        XCTAssertEqual(live5.accountID, bank.id)
+        XCTAssertEqual(live5.otherAccountID, credit.id)
+        XCTAssertNil(live5.savingsSide)
+
+        let mapped = try XCTUnwrap(ledger.entries.first { $0.id == alreadyMapped.id })
+        XCTAssertEqual(mapped.nature, .transfer, "Model must not overwrite an already-mapped paired transfer")
+        XCTAssertEqual(mapped.otherAccountID, yuebao.id)
+
+        let funds = Finance.funds(ledger, now: now)
+        XCTAssertEqual(funds.spendable.depositsApplied, 0)
+        XCTAssertEqual(funds.spendable.remainingSaving, 200_000)
+        XCTAssertEqual(funds.investments, 2_050_000)
+        XCTAssertEqual(Finance.balance(credit, in: ledger, at: now), -70_000)
+
+        // Direct ChangeSet(.setNature(..., otherAccount:)) also follows Account-Driven Truth.
+        var direct = Ledger()
+        direct.accounts = [bank, yuebao, fund, credit]
+        let bankOut = Entry(date: now, amount: 10_000, nature: .unknownOut, accountID: bank.id, title: "余额宝转入")
+        let bankToFund = Entry(date: now, amount: 15_000, nature: .unknownOut, accountID: bank.id, title: "转账")
+        let fundOut = Entry(date: now, amount: 12_000, nature: .unknownOut, accountID: fund.id, title: "赎回")
+        let bankToCredit = Entry(date: now, amount: 25_000, nature: .unknownOut, accountID: bank.id, title: "转账")
+        let bankFromCredit = Entry(date: now, amount: 8_000, nature: .unknownIn, accountID: bank.id, title: "转入")
+        direct.entries = [bankOut, bankToFund, fundOut, bankToCredit, bankFromCredit]
+        var change = ChangeSet(source: "按商户整理", reason: "账户映射核对", items: [
+            .setNature(entry: bankOut.id, nature: .investBuy, otherAccount: yuebao.id),
+            .setNature(entry: bankToFund.id, nature: .transfer, otherAccount: fund.id),
+            .setNature(entry: fundOut.id, nature: .transfer, otherAccount: bank.id),
+            .setNature(entry: bankToCredit.id, nature: .transfer, otherAccount: credit.id),
+            .setNature(entry: bankFromCredit.id, nature: .transfer, otherAccount: credit.id)
+        ])
+        change.createdAt = now
+        let skipped = try change.apply(to: &direct)
+        XCTAssertTrue(skipped.isEmpty)
+        XCTAssertEqual(direct.entries[0].nature, .transfer)
+        XCTAssertNil(direct.entries[0].savingsSide)
+        XCTAssertEqual(direct.entries[1].nature, .investBuy)
+        XCTAssertEqual(direct.entries[1].savingsSide, .spendable)
+        XCTAssertEqual(direct.entries[2].nature, .investSell)
+        XCTAssertEqual(direct.entries[2].accountID, bank.id)
+        XCTAssertEqual(direct.entries[2].otherAccountID, fund.id)
+        XCTAssertEqual(direct.entries[2].savingsSide, .spendable)
+        XCTAssertEqual(direct.entries[3].nature, .repayment)
+        XCTAssertEqual(direct.entries[4].nature, .borrow)
+        XCTAssertEqual(direct.entries[4].accountID, bank.id)
+        XCTAssertEqual(direct.entries[4].otherAccountID, credit.id)
     }
 }

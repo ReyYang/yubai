@@ -132,9 +132,17 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
                 guard Set(r.fields.keys).isSubset(of: Set(["kind", "entry"] + extra)) else { throw YubaiError.invalid("这个整理项目包含不适用的字段。") }
                 switch kind {
                 case "set_category": return .setCategory(entry: id, category: try r.text("category"))
-                case "set_nature": return .setNature(entry: id, nature: try r.nature(), otherAccount: try r.optionalUUID("other_account"))
+                case "set_nature":
+                    let requested = try r.nature()
+                    let other = try r.optionalUUID("other_account")
+                    let resolved = Self.resolvedSetNature(entry: id, requested: requested, otherAccount: other, in: ctx.ledger)
+                    return .setNature(entry: id, nature: resolved, otherAccount: other)
                 case "set_purpose": return .setPurpose(entry: id, text: try r.text("text"))
-                case "pair_transfer": return .pairTransfer(a: id, b: try r.uuid("other_entry"), nature: try r.nature(default: .transfer))
+                case "pair_transfer":
+                    let other = try r.uuid("other_entry")
+                    let requested = try r.nature(default: .transfer)
+                    let resolved = Self.resolvedPairNature(a: id, b: other, requested: requested, in: ctx.ledger)
+                    return .pairTransfer(a: id, b: other, nature: resolved)
                 case "link_refund": return .linkRefund(refund: id, original: try r.uuid("other_entry"))
                 case "link_plan": return .linkPlan(entry: id, plan: try r.uuid("plan"), occurrence: try r.date("date"))
                 case "link_rent": return .linkRent(entry: id, rent: try r.uuid("rent"), period: try r.date("date"))
@@ -215,6 +223,33 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
             return item
         }
         return check
+    }
+    private static func resolvedPairNature(a: UUID, b: UUID, requested: Nature, in ledger: Ledger) -> Nature {
+        guard requested.paired, a != b,
+              let first = ledger.entries.first(where: { $0.id == a && $0.deletedAt == nil }),
+              let second = ledger.entries.first(where: { $0.id == b && $0.deletedAt == nil }),
+              first.nature.inflow != second.nature.inflow,
+              let fromAccount = ledger.accounts.first(where: { $0.id == (first.nature.inflow ? second.accountID : first.accountID) }),
+              let toAccount = ledger.accounts.first(where: { $0.id == (first.nature.inflow ? first.accountID : second.accountID) }) else {
+            return requested
+        }
+        return Nature.paired(from: fromAccount.kind, to: toAccount.kind)
+    }
+    private static func resolvedSetNature(entry id: UUID, requested: Nature, otherAccount other: UUID?, in ledger: Ledger) -> Nature {
+        guard requested.paired, let other,
+              let e = ledger.entries.first(where: { $0.id == id && $0.deletedAt == nil }),
+              other != e.accountID,
+              let currentAccount = ledger.accounts.first(where: { $0.id == e.accountID }),
+              let targetAccount = ledger.accounts.first(where: { $0.id == other }) else {
+            return requested
+        }
+        let outgoing = e.nature.inflow ? targetAccount : currentAccount
+        let incoming = e.nature.inflow ? currentAccount : targetAccount
+        let route = Nature.pairedRoute(from: outgoing, to: incoming)
+        guard requested.inflow == e.nature.inflow || requested == .transfer || requested == route.nature else {
+            return requested
+        }
+        return route.nature
     }
     func result(_ change: ChangeSet, _ ctx: ToolContext) -> JSONValue {
         var copy = ctx.ledger

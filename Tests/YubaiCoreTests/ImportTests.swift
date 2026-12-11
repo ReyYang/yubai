@@ -166,4 +166,205 @@ final class ImportTests: XCTestCase {
         XCTAssertThrowsError(try XLSX.readWorkbook(file("wide-invalid.xlsx")))
         XCTAssertEqual(try CSV.parse("\"\""), [[""]])
     }
+
+    func testMoneyMarketCashToolsAreNotMisclassifiedAsInvestments() throws {
+        // Single accounting liquidity criterion: cash & bank hold cash; investment/credit/receivable do not.
+        XCTAssertTrue(AccountKind.cash.holdsCash)
+        XCTAssertTrue(AccountKind.bank.holdsCash)
+        XCTAssertFalse(AccountKind.investment.holdsCash)
+        XCTAssertFalse(AccountKind.credit.holdsCash)
+        XCTAssertFalse(AccountKind.receivable.holdsCash)
+
+        for hint in ["余额宝", "余额宝转入", "零钱通", "零钱通转入", "小金库", "京东小金库转入", "朝朝宝转入", "余利宝转入", "活期宝申购", "货币基金申购"] {
+            XCTAssertEqual(Classifier.classify(inflow: false, hint: hint).nature, .unknownOut, hint)
+        }
+        for hint in ["余额宝", "余额宝转出", "零钱通", "零钱通转出", "小金库转出", "朝朝宝转出", "余利宝转出", "活期宝赎回"] {
+            XCTAssertEqual(Classifier.classify(inflow: true, hint: hint).nature, .unknownIn, hint)
+        }
+        for hint in ["余额宝-收益发放", "零钱通收益", "小金库收益", "货币基金利息"] {
+            XCTAssertEqual(Classifier.classify(inflow: true, hint: hint).nature, .income, hint)
+        }
+        for hint in ["余额宝付款", "零钱通消费", "小金库商户消费"] {
+            XCTAssertEqual(Classifier.classify(inflow: false, hint: hint).nature, .expense, hint)
+        }
+
+        var l = ledger()
+        let csv = """
+        记账日期,交易金额,交易摘要,对手信息
+        2026-10-01,-500.00,余额宝转入,支付宝
+        2026-10-02,+300.00,零钱通转出,微信
+        2026-10-03,-200.00,小金库转入,京东
+        2026-10-04,+1.23,余额宝-收益发放,天弘基金
+        2026-10-05,-25.00,余额宝付款,便利店
+        """
+        let data = Data(csv.utf8)
+        let preview = try BillImporter.preview(data: data, filename: "cash-tools.csv", accountID: l.accounts[0].id, ledger: l)
+        XCTAssertEqual(preview.readyCount, 5)
+        XCTAssertEqual(preview.selectedEntries.map(\.nature), [.unknownOut, .unknownIn, .unknownOut, .income, .expense])
+        XCTAssertTrue(preview.selectedEntries.allSatisfy { $0.savingsSide == nil })
+        _ = try BillImporter.commit(preview, data: data, to: &l)
+        XCTAssertEqual(l.activeEntries.map(\.nature), [.unknownOut, .unknownIn, .unknownOut, .income, .expense])
+    }
+
+    func testFluctuatingInvestmentHintsStillClassifyAsInvestAndRespectYHU8SavingsSide() throws {
+        for hint in ["理财申购", "基金申购", "基金销售", "肯特瑞", "银证转账", "证券划转", "股票买入", "黄金买入"] {
+            XCTAssertEqual(Classifier.classify(inflow: false, hint: hint).nature, .investBuy, hint)
+        }
+        for hint in ["理财赎回", "基金赎回", "银证转账", "证券划转", "股票卖出", "黄金卖出"] {
+            XCTAssertEqual(Classifier.classify(inflow: true, hint: hint).nature, .investSell, hint)
+        }
+        for hint in ["基金分红", "理财收益"] {
+            XCTAssertEqual(Classifier.classify(inflow: true, hint: hint).nature, .income, hint)
+        }
+
+        let opening = Dates.parse("2026-11-01 00:00:00")!
+        let now = Dates.parse("2026-11-20 12:00:00")!
+        var l = Ledger()
+        let bank = Account(name: "银行卡", kind: .bank, balance: 1_000_000, at: opening)
+        l.accounts = [bank]
+        l.cycleAnchor = .calendarMonth
+        l.fixedSavings = 400_000
+        l.savingRule = .fixed(200_000)
+
+        let csv = """
+        记账日期,交易金额,交易摘要,对手信息
+        2026-11-05,-1000.00,理财申购,招行理财
+        2026-11-06,-500.00,基金销售,蚂蚁基金
+        2026-11-10,+300.00,理财赎回,招行理财
+        """
+        let data = Data(csv.utf8)
+        let preview = try BillImporter.preview(data: data, filename: "invest.csv", accountID: bank.id, ledger: l)
+        XCTAssertEqual(preview.selectedEntries.map(\.nature), [.investBuy, .investBuy, .investSell])
+        XCTAssertTrue(preview.selectedEntries.allSatisfy { $0.savingsSide == .spendable })
+        _ = try BillImporter.commit(preview, data: data, to: &l, now: now)
+
+        let breakdown = Finance.spendableBreakdown(l, now: now)
+        XCTAssertEqual(l.fixedSavingsTotal(now: now), 400_000, "Default imported investBuy/investSell uses spendable side and leaves 存着 unchanged")
+        XCTAssertEqual(breakdown.depositsApplied, 0, "YHU-8: imported investBuy must never offset 本月先攒")
+        XCTAssertEqual(breakdown.remainingSaving, 200_000)
+        // Cash: 1,000,000 - 100,000 - 50,000 + 30,000 = 880,000; 还能花 = 880,000 - 400,000 - 200,000 = 280,000.
+        XCTAssertEqual(breakdown.rawR, 280_000)
+    }
+
+    func testMappedAccountKindsDriveImportNatureOverKeywords() throws {
+        let opening = Dates.parse("2026-11-01 00:00:00")!
+        let now = Dates.parse("2026-11-20 12:00:00")!
+        var l = Ledger()
+        let bank = Account(name: "招行储蓄", kind: .bank, balance: 1_000_000, at: opening)
+        let yuebao = Account(name: "余额宝", kind: .cash, balance: 500_000, at: opening)
+        let fund = Account(name: "沪深300基金", kind: .investment, balance: 2_000_000, at: opening)
+        let credit = Account(name: "招行信用卡", kind: .credit, balance: -100_000, at: opening)
+        l.accounts = [bank, yuebao, fund, credit]
+        l.cycleAnchor = .calendarMonth
+        l.fixedSavings = 600_000
+        l.savingRule = .fixed(200_000)
+
+        // 1. Cash <-> Cash with misleading "理财申购" / "理财赎回" keywords MUST resolve to `.transfer` with zero funds side effects.
+        let beforeCashMove = Finance.funds(l, now: now)
+        let cashMoveCSV = """
+        时间,收/支,金额,交易类型,转出账户,转入账户,商品
+        2026-11-05 10:00:00,支出,1000.00,理财申购,招行储蓄,余额宝,余额宝转入
+        2026-11-06 10:00:00,不计收支,400.00,理财赎回,余额宝,招行储蓄,余额宝转出
+        """
+        let cashMoveData = Data(cashMoveCSV.utf8)
+        let cashMovePreview = try BillImporter.preview(data: cashMoveData, filename: "cash-move.csv", accountID: bank.id, ledger: l)
+        XCTAssertEqual(cashMovePreview.readyCount, 2)
+        XCTAssertEqual(cashMovePreview.selectedEntries.map(\.nature), [.transfer, .transfer])
+        XCTAssertEqual(cashMovePreview.selectedEntries[0].accountID, bank.id)
+        XCTAssertEqual(cashMovePreview.selectedEntries[0].otherAccountID, yuebao.id)
+        XCTAssertEqual(cashMovePreview.selectedEntries[1].accountID, yuebao.id)
+        XCTAssertEqual(cashMovePreview.selectedEntries[1].otherAccountID, bank.id)
+        XCTAssertTrue(cashMovePreview.selectedEntries.allSatisfy { $0.savingsSide == nil && $0.category == "内部移动" })
+        _ = try BillImporter.commit(cashMovePreview, data: cashMoveData, to: &l, now: now)
+        let afterCashMove = Finance.funds(l, now: now)
+        XCTAssertEqual(afterCashMove.cash, beforeCashMove.cash)
+        XCTAssertEqual(afterCashMove.fixedSavingsTotal, beforeCashMove.fixedSavingsTotal)
+        XCTAssertEqual(afterCashMove.spendable.remainingSaving, beforeCashMove.spendable.remainingSaving)
+        XCTAssertEqual(afterCashMove.spendable.rawR, beforeCashMove.spendable.rawR)
+
+        // 2. Cash <-> Investment and Cash <-> Credit with plain "转账" / "余额宝" keywords MUST follow AccountKind pairs.
+        let crossKindCSV = """
+        时间,类型,金额,转出账户,转入账户,摘要
+        2026-11-07 10:00:00,转账,800.00,招行储蓄,沪深300基金,余额宝转入
+        2026-11-08 10:00:00,转账,300.00,沪深300基金,招行储蓄,提现
+        2026-11-09 10:00:00,转账,500.00,招行储蓄,招行信用卡,转账
+        2026-11-10 10:00:00,转账,200.00,招行信用卡,招行储蓄,取现
+        """
+        let crossKindData = Data(crossKindCSV.utf8)
+        let crossPreview = try BillImporter.preview(data: crossKindData, filename: "cross-kind.csv", accountID: bank.id, ledger: l)
+        XCTAssertEqual(crossPreview.readyCount, 4)
+        let crossEntries = crossPreview.selectedEntries
+        XCTAssertEqual(crossEntries.map(\.nature), [.investBuy, .investSell, .repayment, .borrow])
+        // Canonical account orientation for validation & balance deltas:
+        XCTAssertEqual(crossEntries[0].accountID, bank.id); XCTAssertEqual(crossEntries[0].otherAccountID, fund.id)
+        XCTAssertEqual(crossEntries[0].savingsSide, .spendable)
+        XCTAssertEqual(crossEntries[1].accountID, bank.id); XCTAssertEqual(crossEntries[1].otherAccountID, fund.id)
+        XCTAssertEqual(crossEntries[1].savingsSide, .spendable)
+        XCTAssertEqual(crossEntries[1].delta(for: bank.id), 30_000); XCTAssertEqual(crossEntries[1].delta(for: fund.id), -30_000)
+        XCTAssertEqual(crossEntries[2].accountID, bank.id); XCTAssertEqual(crossEntries[2].otherAccountID, credit.id)
+        XCTAssertNil(crossEntries[2].savingsSide)
+        XCTAssertEqual(crossEntries[3].accountID, bank.id); XCTAssertEqual(crossEntries[3].otherAccountID, credit.id)
+        XCTAssertNil(crossEntries[3].savingsSide)
+        XCTAssertEqual(crossEntries[3].delta(for: bank.id), 20_000); XCTAssertEqual(crossEntries[3].delta(for: credit.id), -20_000)
+        _ = try BillImporter.commit(crossPreview, data: crossKindData, to: &l, now: now)
+        XCTAssertTrue(l.activeEntries.allSatisfy { $0.category == "内部移动" })
+
+        // Re-importing the exact same cross-kind CSV detects all 4 rows as duplicates.
+        let reimport = try BillImporter.preview(data: crossKindData, filename: "cross-kind.csv", accountID: bank.id, ledger: l)
+        XCTAssertEqual(reimport.duplicateCount, 4)
+        XCTAssertTrue(reimport.selectedEntries.isEmpty)
+
+        // Investment buy/sell never offset 本月先攒, and balances match exact deltas.
+        let afterCross = Finance.funds(l, now: now)
+        XCTAssertEqual(afterCross.spendable.depositsApplied, 0)
+        XCTAssertEqual(afterCross.spendable.remainingSaving, 200_000)
+        XCTAssertEqual(Finance.balance(fund, in: l, at: now), 2_050_000)
+        XCTAssertEqual(Finance.balance(credit, in: l, at: now), -70_000)
+
+        // 3. Yubai's own CSV export round-trips inflow-oriented paired rows (.investSell, .borrow) cleanly.
+        let exported = LedgerBackup.entriesCSV(l)
+        var fresh = Ledger()
+        fresh.accounts = [bank, yuebao, fund, credit]
+        let roundTrip = try BillImporter.preview(data: exported, filename: "yubai-export.csv", accountID: bank.id, ledger: fresh)
+        XCTAssertEqual(roundTrip.readyCount, 6)
+        XCTAssertEqual(roundTrip.selectedEntries.map(\.nature), [.transfer, .transfer, .investBuy, .investSell, .repayment, .borrow])
+        _ = try BillImporter.commit(roundTrip, data: exported, to: &fresh, now: now)
+        XCTAssertEqual(Finance.balance(bank, in: fresh, at: now), Finance.balance(bank, in: l, at: now))
+        XCTAssertEqual(Finance.balance(yuebao, in: fresh, at: now), Finance.balance(yuebao, in: l, at: now))
+        XCTAssertEqual(Finance.balance(fund, in: fresh, at: now), Finance.balance(fund, in: l, at: now))
+        XCTAssertEqual(Finance.balance(credit, in: fresh, at: now), Finance.balance(credit, in: l, at: now))
+    }
+
+    func testLegacyLedgerAndImportedInvestmentRecordsDecodeWithoutRegression() throws {
+        // 1. Existing schema-1 fixture continues to decode and validate cleanly.
+        let schema1 = try LedgerCodec.decode(file("ledger-schema-1.json"))
+        try schema1.validate()
+        XCTAssertEqual(schema1.schema, 4)
+
+        // 2. Legacy ledger with historical 余额宝 as `.investment` and pre-YHU-7 imported `.investBuy` (savingsSide == nil)
+        //    decodes with zero data loss and still obeys YHU-8 open-cycle rules.
+        let opening = Dates.parse("2026-11-01 00:00:00")!
+        let now = Dates.parse("2026-11-20 12:00:00")!
+        var legacy = Ledger()
+        let bank = Account(name: "银行卡", kind: .bank, balance: 1_000_000, at: opening)
+        let oldYuebao = Account(name: "旧余额宝", kind: .investment, balance: 500_000, at: opening)
+        legacy.accounts = [bank, oldYuebao]
+        legacy.cycleAnchor = .calendarMonth
+        legacy.fixedSavings = 300_000
+        legacy.savingRule = .fixed(100_000)
+        var pairedLegacy = Entry(date: now, amount: 50_000, nature: .investBuy, accountID: bank.id, title: "余额宝转入", category: "内部移动")
+        pairedLegacy.otherAccountID = oldYuebao.id
+        pairedLegacy.source = "支付宝"
+        let singleLegacy = Entry(date: now, amount: 12_345, nature: .investBuy, accountID: bank.id, title: "零钱通", category: Classification.pendingCategory)
+        legacy.entries = [pairedLegacy, singleLegacy]
+
+        let encoded = try LedgerCodec.encode(legacy)
+        let decoded = try LedgerCodec.decode(encoded)
+        XCTAssertEqual(decoded, legacy)
+        XCTAssertEqual(decoded.entries.map(\.nature), [.investBuy, .investBuy])
+        XCTAssertNil(decoded.entries[0].savingsSide)
+        XCTAssertNil(decoded.entries[1].savingsSide)
+        XCTAssertEqual(Finance.spendableBreakdown(decoded, now: now).depositsApplied, 0)
+        XCTAssertEqual(Finance.spendableBreakdown(decoded, now: now).remainingSaving, 100_000)
+    }
 }
