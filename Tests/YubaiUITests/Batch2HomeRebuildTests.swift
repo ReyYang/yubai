@@ -66,6 +66,38 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         XCTAssertTrue(wait("fundsFormula", type: .button).exists)
     }
 
+    private func probeReorder(_ label: String, attempts: Int = 1, press: Double, velocity: XCUIGestureVelocity, hold: Double) {
+        launch("-YubaiBudgetFixture", "view")
+        wait("toggleBudgetEditing", type: .button).tap()
+        let shopping = wait("editBudget_购物", type: .button)
+        let food = wait("editBudget_吃饭", type: .button)
+        var moved = false
+        for attempt in 1...attempts where !moved {
+            wait("dragBudget_购物").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: press, thenDragTo: wait("dragBudget_吃饭").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)),
+                       withVelocity: velocity, thenHoldForDuration: hold)
+            moved = UIConditionWait.run(timeout: 4, read: { shopping.frame.minY < food.frame.minY })
+            print("REORDER-PROBE \(label) attempt=\(attempt) moved=\(moved)")
+        }
+        XCTAssertTrue(moved, label)
+    }
+    func testProbeA1() { probeReorder("A1", attempts: 1, press: 1.5, velocity: .slow, hold: 1.5) }
+    func testProbeA2() { probeReorder("A2", attempts: 1, press: 1.5, velocity: .slow, hold: 1.5) }
+    func testProbeA3() { probeReorder("A3", attempts: 1, press: 1.5, velocity: .slow, hold: 1.5) }
+    func testProbeA4() { probeReorder("A4", attempts: 1, press: 1.5, velocity: .slow, hold: 1.5) }
+    func testProbeD1() { probeReorder("D1", attempts: 1, press: 1, velocity: .default, hold: 1) }
+    func testProbeD2() { probeReorder("D2", attempts: 1, press: 1, velocity: .default, hold: 1) }
+    func testProbeD3() { probeReorder("D3", attempts: 1, press: 1, velocity: .default, hold: 1) }
+    func testProbeD4() { probeReorder("D4", attempts: 1, press: 1, velocity: .default, hold: 1) }
+    func testProbeE1() { probeReorder("E1", attempts: 1, press: 2, velocity: .slow, hold: 2) }
+    func testProbeE2() { probeReorder("E2", attempts: 1, press: 2, velocity: .slow, hold: 2) }
+    func testProbeE3() { probeReorder("E3", attempts: 1, press: 2, velocity: .slow, hold: 2) }
+    func testProbeE4() { probeReorder("E4", attempts: 1, press: 2, velocity: .slow, hold: 2) }
+    func testProbeR1() { probeReorder("R1", attempts: 3, press: 1, velocity: .default, hold: 1) }
+    func testProbeR2() { probeReorder("R2", attempts: 3, press: 1, velocity: .default, hold: 1) }
+    func testProbeR3() { probeReorder("R3", attempts: 3, press: 1, velocity: .default, hold: 1) }
+    func testProbeR4() { probeReorder("R4", attempts: 3, press: 1, velocity: .default, hold: 1) }
+
     func testBudgetEditKeypadAndHomeOrder() {
         launch("-YubaiBudgetFixture", "view")
         XCTAssertTrue(wait("formulaResult").label.contains("17,848.40"))
