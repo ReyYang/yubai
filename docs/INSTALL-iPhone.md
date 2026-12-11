@@ -1,36 +1,34 @@
-# 在自己的 iPhone 安装余白
+# 免费 Personal Team 真机安装指南（iOS 26+）
 
-余白的最低版本为 iOS 18。Xcode 工程已包含图标、隐私说明、文件类型、原生界面和本地账本。2026-10-08 曾从当日源码重新构建 Release 真机应用、完成开发签名并安装到「阿雨的 iPhone」。历史 `build/iPhone/` 归档仍未签名，不是可直接安装的 IPA。
+本文面向使用免费 Apple ID（Personal Team）通过 Xcode 直接在 iPhone 上安装「余白」的场景，无需付费 Apple Developer Program，也无付费 Capability 依赖（iCloud 默认关闭）。如将来使用付费账号分发，改看 [TestFlight 指南](TESTFLIGHT.md)。
 
-有付费 Apple Developer Program 后，推荐通过 **TestFlight** 安装和更新测试版，设置和上传见 [TestFlight 指南](TESTFLIGHT.md)。本人目前决定暂不付费，因此当前仍走下面的免费 Personal Team 直接安装路径；`Config/Local.xcconfig` 可以不存在，也不必填写团队。iCloud 默认关闭，不影响免费签名。尚未归档或上传 2.0 测试版。
+## 环境要求
 
-## 本人手机的历史安装记录（2026-10-08）
+- **iPhone**：iOS 26 及以上
+- **Mac**：macOS + Xcode 26（或更新版本，已安装 iOS 26 SDK）
+- **账号**：任意免费 Apple ID（Personal Team）
+- **工程入口**：根目录 `Yubai.xcodeproj`，共享 scheme 为 `Yubai`（Apple 平台无外部 Swift Package 或 CocoaPods 依赖）
 
-- 手机：iPhone 16 Pro Max，iOS 27.0，已配对、有线连接、开发者模式开启。
-- 安装：手机应用列表独立回读为「余白」`app.yubai.personal`，版本 `1.0.0`、build `1`；安装前不存在该应用。
-- 签名：Personal Team `7KKK56MULJ`，复用现有 Apple Development 证书；新 profile 为 `cd521254-43a3-4afa-8eda-4618658c9045`，只包含本人这台设备。`codesign --verify --deep --strict`、Team/Bundle ID/证书/设备校验通过。
-- 有效期：2026-10-15 17:32:21（Asia/Shanghai）。到期需续签安装；更新时保留同一 Bundle ID，先备份，不要先卸载。
-- 首次启动与本人确认：首次远程启动返回 `Security`。本机签名及 profile 匹配通过后，由本人在手机「设置 → 通用 → VPN 与设备管理」信任开发者 App `1270730209@qq.com`。本人报告蜂窝网络下「验证 App」转圈后无结果；切换到 Mac 使用的 Wi-Fi 后验证完成，并明确确认「余白已打开」。随后 `devicectl device info processes` 在同一设备独立读回余白进程 PID `74990`，可执行文件位于本次安装的应用容器。本次没有第二次安装或远程启动；不把首次运行写成完整业务验收。
-- 证据：`build/phone-install-20261008-signature.json`、`build/phone-install-20261008-install.json`、`build/phone-install-20261008-readback.json`、`build/phone-install-20261008-launch.json`。当前签名应用在 `build/PhoneInstall-20261008/Build/Products/Release-iphoneos/Yubai.app`。
+## 安装步骤
 
-本次签名和安装依据用户在本对话的精确批准。首次证书指纹写法被 Xcode 本地参数检查拒绝；确认 profile 仍为空、签名身份未变化后，改用自动签名要求的 `Apple Development`，实际构建仍使用原证书。两次准备日志均保留，没有改变应用源码。
+1. **连接设备并启用开发者模式**
+   用数据线连接 Mac 与 iPhone，在 iPhone 上确认信任此电脑。如尚未开启开发者模式，前往 iPhone「设置 → 隐私与安全 → 开发者模式」按系统提示开启并重启。
 
-当前准备好的入口：项目根目录的 `Yubai.xcodeproj`，共享 scheme 为 `Yubai`，Bundle ID 为 `app.yubai.personal`。无远程 Swift Package 或 CocoaPods 依赖。
+2. **在 Xcode 中配置本机签名**
+   打开 `Yubai.xcodeproj` 并在 *Xcode → Settings → Accounts* 登录自己的 Apple ID，分别为 **Yubai**（`app.yubai.personal`）与 **YubaiWidgets**（`app.yubai.personal.widgets`）两个 target 的 **Signing & Capabilities** 选择同一个 Personal Team，保持 **Automatically manage signing**。切勿将个人 Team ID 或本地 `Yubai.xcodeproj` 签名改动提交到仓库。
 
-## Xcode 直接安装（免费团队当前使用）
+3. **确认免费团队能力配置（默认即兼容）**
+   - 无需创建 `Config/Local.xcconfig` 即可直接构建；默认 `YUBAI_ICLOUD = NO`，不引入付费 iCloud Capability。
+   - 若本机已存在 `Config/Local.xcconfig`（已被 Git 忽略），保持 `YUBAI_ICLOUD = NO`，并移除可能残留的付费团队 `DEVELOPMENT_TEAM` 赋值。
+   - App Group 默认开启（`YUBAI_APP_GROUP = YES`，免费 Personal Team 支持，关联 `group.app.yubai.personal`）。若自动注册或签名失败，从 `Config/Local.xcconfig.example` 复制生成 `Config/Local.xcconfig` 并写入 `YUBAI_APP_GROUP = NO` 后重新构建，小组件会自动回退为快捷入口按钮（详见 [快速记账配置](QUICK-CAPTURE.md#app-group默认开启)）。
 
-1. 解锁 Mac 和 iPhone，用数据线连接，在 iPhone 上确认信任这台 Mac。若系统要求开发者模式，在手机「设置 → 隐私与安全 → 开发者模式」按系统流程启用；这一步可能要求重启，需本人操作。
-2. 在 Xcode 26 打开 `Yubai.xcodeproj`，为 **Yubai 与 YubaiWidgets 两个 target → Signing & Capabilities** 选择同一现有 Personal Team，保留 Automatically manage signing。App Group 默认开启，核对 App Groups 自动注册并关联 `group.app.yubai.personal`；若失败，在 `Config/Local.xcconfig` 设 `YUBAI_APP_GROUP = NO` 后重新构建，小组件回退为按钮。该本机配置若存在，保持 `YUBAI_ICLOUD = NO`；若已填写别的付费团队，先移除该本机团队赋值再选免费团队。不要把个人 Team ID 写入共享工程并提交。详见[快速记账配置](QUICK-CAPTURE.md#app-group默认开启)。
-3. 在工具栏选择已连接的 iPhone，scheme 选 Yubai，再按 Run。首次签名可能由 Xcode 向 Apple 登记 App ID、设备并创建 provisioning profile；账号登录、证书或权限确认由本人完成。
-4. 若手机提示不受信任开发者，按系统提示在「设置 → 通用 → VPN 与设备管理」确认自己的开发者身份。回到余白，确认欢迎页出现，再建立账本。
-5. 新建一个明确的测试账户、导入一份合成账单，关闭重开后核对，再整批撤销或恢复自己的完整备份。当前 2.0 源码没有应用内示例模式；验证请使用独立测试账本并保存自己的备份。
+4. **构建并安装**
+   在 Xcode 工具栏选择已连接的 iPhone、scheme 选 **Yubai**，点击 **Run** 安装。日常真机使用建议在 *Product → Scheme → Edit Scheme → Run → Build Configuration* 中切到 **Release**（Debug 运行会明显偏慢）。
 
-历史状态（2026-10-02）：本机有 Apple Development 身份，Team 为 `7KKK56MULJ`，证书有效期至 2027-04-28；当时未发现现成 provisioning profile，已配对设备「阿雨的 iPhone」显示 unavailable。该次检查没有创建开发者资源或安装到真机；2026-10-08 状态以上方记录为准。
+5. **首次启动信任开发者**
+   安装后首次打开如提示「不受信任的开发者」，前往 iPhone「设置 → 通用 → VPN 与设备管理」信任当前开发者 App 并完成联网验证（若蜂窝网络下长时间无响应，可切换至 Wi-Fi 重试），完成后即可打开「余白」。
 
-## 签名有效期
+## 续签与数据安全
 
-免费 Personal Team 的 profile 有效期通常为 7 天，需重新构建安装；Apple Developer Program 的分发与有效期取决于实际账户和 profile。现有开发证书不证明账号属于哪一类，也不代表应用可永久安装。[Apple 官方账户说明](https://developer.apple.com/help/account/basics/about-your-developer-account/)
-
-同一 Bundle ID 更新通常保留应用数据；**不要为了续签先卸载应用**。卸载会删除本地账本，应先导出完整备份。将来切换付费团队 / TestFlight 前也先保存完整备份，安装若受团队归属影响再核对账号与标识。[TestFlight 指南](TESTFLIGHT.md)已准备好付费后的设置和上传步骤，当前版本未公开发布。
-
-如果希望由 Agent 继续签名与安装，先连接并解锁设备。Agent 需刷新 Team、profile、设备和构建状态，再展示本次具体签名/安装动作；未经确认不能创建或改动开发者资源。
+- **7 天有效期**：免费 Personal Team 的描述文件有效期通常为 7 天，到期后重新连接 Mac 并用 Xcode 以同一 Bundle ID 覆盖安装即可续签（[Apple 开发者账户说明](https://developer.apple.com/help/account/basics/about-your-developer-account/)）。
+- **不要为了续签先卸载应用**：卸载会清除本机账本。每次续签或切换至付费团队 / [TestFlight](TESTFLIGHT.md) 前，先在「余白 → 设置 → 备份与恢复」导出一份加密备份。
