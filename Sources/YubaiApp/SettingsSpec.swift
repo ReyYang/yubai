@@ -67,27 +67,12 @@ extension SettingsSpec {
     static let shareColumns = 4 // canvas Settings.dc.html: four chips
     static let shareMark: CGFloat = 13 // canvas Settings.dc.html: chip check and cross
     static let toneWidth: CGFloat = 120 // canvas Settings.dc.html: 温和 / 直接 segmented control
-    static let keyButtonsTop: CGFloat = 16 // canvas Settings.dc.html: 粘贴 / 保存 row
-    static let pasteShare: CGFloat = 1.0 / 3.0 // canvas Settings.dc.html: 1fr / 2fr buttons
-    static let linkIcon: CGFloat = 12 // canvas Settings.dc.html: 去 DeepSeek 申请 arrow
     static let keyPrefix = 3 // SPEC §5: shown key start
     static let keySuffix = 4 // SPEC §5: shown key end
     static let keyBullets = 16 // canvas Settings.dc.html: masked key bullets
     // canvas yhu-9/yhu9-Specs.dc.html: 1A+2A+3A 密钥卡、连接态胶囊、验证反馈与独立删除卡
-    static let keyMaskBullets = 8 // canvas yhu-9/yhu9-Specs.dc.html: 当前密钥脱敏位数
-    static let keyCardPaddingV: CGFloat = 16 // canvas yhu-9/yhu9-Specs.dc.html: 当前密钥卡上下内边距
-    static let keyStatusPillHeight: CGFloat = 24 // canvas yhu-9/yhu9-Specs.dc.html: 已连接/密钥无效胶囊高
-    static let keyStatusPillInset: CGFloat = 10 // canvas yhu-9/yhu9-Specs.dc.html: 状态胶囊左右内边距
-    static let keyStatusIcon: CGFloat = 12 // canvas yhu-9/yhu9-Specs.dc.html: 状态胶囊图标
-    static let keyActionRow: CGFloat = 48 // canvas yhu-9/yhu9-Specs.dc.html: 测试连接行高
-    static let keyActionIcon: CGFloat = 16 // canvas yhu-9/yhu9-Specs.dc.html: 刷新/清空图标
-    static let keyFeedbackIcon: CGFloat = 15 // canvas yhu-9/yhu9-Specs.dc.html: 验证失败警告图标
-    static let keyFeedbackVertical: CGFloat = 10 // canvas yhu-9/yhu9-Specs.dc.html: 琥珀反馈条上下内边距
     static let keyDotSize: CGFloat = 6 // canvas yhu-9/yhu9-Specs.dc.html: 三点呼吸直径
     static let keyDotGap: CGFloat = 5 // canvas yhu-9/yhu9-Specs.dc.html: 三点间距
-    static let keyDangerCard: CGFloat = 50 // canvas yhu-9/yhu9-Specs.dc.html: 2A 独立删除密钥卡高
-    static let keyInputTrailing: CGFloat = 8 // canvas yhu-9/yhu9-Specs.dc.html: 输入框右侧留给清空钮
-    static let keyHeaderGap: CGFloat = 10 // canvas yhu-9/yhu9-Specs.dc.html: 更换态顶部旧尾号底距
 
     // Amount sheets
     static let amountVertical: CGFloat = 14 // canvas SettingsMore.dc.html: amount box padding
@@ -124,7 +109,6 @@ extension SettingsSpec {
     static let problemIcon: CGFloat = 14 // canvas 产品问题 · 批次 B（B3）: error-warning glyph before a row's reason
     static let problemDimmed = 0.4 // canvas 产品问题 · 批次 B（B3）: primary key while a row is marked
     static let onboardColumnsLarge = 1 // canvas 产品问题 · 批次 B（B2）: account grid from AX1
-    static let balanceNameRow: CGFloat = 56 // canvas 产品问题 · 批次 B（B2）: 改余额 sheet name row
     // canvas 产品问题 · 批次 B（B2）: 改余额 sheet number, 26/32 semibold rounded
     static let balanceNumber = DS.TextStyle(size: 26, lineHeight: 32, weight: .semibold, tracking: -0.5, family: .num, relativeTo: .title, monospacedDigit: true)
 

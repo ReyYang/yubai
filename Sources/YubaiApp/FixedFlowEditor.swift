@@ -171,7 +171,7 @@ enum FixedFlowExpansion: Equatable {
 }
 
 private enum FixedFlowField: Hashable {
-    case title, amount
+    case title
 }
 
 /// 加固定收支 / 改固定收支 (canvas C1-Plan…): the self-drawn reveal sheet, 支出 / 收入 on top for a new one.
@@ -203,6 +203,8 @@ struct FixedFlowEditor: View {
     /// 停掉's confirm is up (YHU-13).
     @State private var stopping = false
     @FocusState private var focus: FixedFlowField?
+    /// 金额 on the slot's 3×4 keypad (YHU-18 K13); nil while the keypad is down.
+    @State private var typing: SlotAmount?
 
     /// The form as it opens, worked out once per request by the host (`FixedFlowOpening.Cache`), not on every rebuild.
     init(store: AppStore, requestID: UUID, planID: UUID?, opening: FixedFlowOpening, close: @escaping () -> Void) {
@@ -236,7 +238,7 @@ struct FixedFlowEditor: View {
 
     var body: some View {
         ZStack {
-            RevealSheetContainer(motion: motion, dirty: dirty, askDiscard: askDiscard, onDragStart: { focus = nil }, onClose: close) { atTop, bottom in
+            RevealSheetContainer(motion: motion, dirty: dirty, askDiscard: askDiscard, onDragStart: { dismissInput() }, onClose: close) { atTop, bottom in
                 sheet(atTop: atTop, bottom: bottom)
             }
             if pickingAccount {
@@ -288,11 +290,14 @@ struct FixedFlowEditor: View {
         .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
             guard let pending = store.navigation.captureAwaitingDiscard, pending.owner == requestID else { return }
             // The 图标 search keeps its own focus: the sheet goes, so the confirm is not under the keyboard.
-            focus = nil; pickingIcon = false; askingFor = pending.id; confirmingDiscard = true
+            dismissInput(); pickingIcon = false; askingFor = pending.id; confirmingDiscard = true
         }
         .onChange(of: store.ledger.ledgerRevision) { _, _ in refreshAnchorLock() }
         .onChange(of: store.ledger.timeRevision) { _, _ in refreshAnchorLock() }
-        .onChange(of: focus) { old, _ in if old == .title { refreshAnchorLock() } }
+        .onChange(of: focus) { old, new in
+            if old == .title { refreshAnchorLock() }
+            if new != nil, typing != nil { withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { typing = nil } }
+        }
         .onAppear { if RedrawFixture.current == .plan { focus = .title } }
         .onChange(of: form.inflow) { _, inflow in
             form.category = inflow ? FixedFlowEditor.defaultIncomeCategory(in: store) : FixedFlows.defaultExpenseCategory
@@ -304,7 +309,7 @@ struct FixedFlowEditor: View {
         // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it, and panels on top fold
         // away as 拍小票's do (a shortcut the confirm held asks again after unlocking: `NavigationState.reissueCaptureAfterUnlock`).
         .onChange(of: store.ledger.locked) { _, locked in
-            if locked { focus = nil; categoryPicker = nil; pickingIcon = false; confirmingDiscard = false; stopping = false; askingFor = nil }
+            if locked { dismissInput(); categoryPicker = nil; pickingIcon = false; confirmingDiscard = false; stopping = false; askingFor = nil }
         }
     }
 
@@ -339,9 +344,19 @@ struct FixedFlowEditor: View {
                     .accessibilityHidden(true)
                 RevealPrimaryButton(title: planID == nil ? "加上" : "保存", enabled: canSave, identifier: "fixedFlowSave", action: save)
                     .padding(.horizontal, DS.Space.s20)
+                    .padding(.bottom, typing == nil ? bottom : DS.Space.s8)
+            }
+            // The keypad rises into the system keyboard's slot: a name and an amount swap in one place.
+            if typing != nil {
+                DSKeypad(onKey: pressAmount, variant: .digits)
+                    .frame(minHeight: KeyboardSlot.heightAboveHomeIndicator, alignment: .top)
                     .padding(.bottom, bottom)
+                    .background(DS.Color.tray)
+                    .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("keypadSlot")
             }
         }
+        .modifier(KeyboardSlotMeasure())
         .accessibilityIdentifier("fixedFlowEditor")
     }
 
@@ -387,7 +402,7 @@ struct FixedFlowEditor: View {
 
     private var stopButton: some View {
         // Off while there are unsaved changes: stopping closes the editor and would drop them unasked.
-        Button { focus = nil; stopping = true } label: {
+        Button { dismissInput(); stopping = true } label: {
             Text("停掉").dsText(DS.Font.tLabelStrong).foregroundStyle(dirty ? DS.Color.chevron : DS.Color.warnStrong)
                 .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin)
                 .contentShape(Rectangle())
@@ -426,7 +441,7 @@ struct FixedFlowEditor: View {
             try FixedFlows.stop(planID: plan.id, resolution: resolution, in: ledger, now: now).apply(to: &ledger)
         }) {
             saved = true
-            focus = nil
+            dismissInput()
             store.navigation.updateDraft(requestID, saved: true)
             motion.close(reduced: reduced, sealed: true, onClose: close)
         }
@@ -447,7 +462,7 @@ struct FixedFlowEditor: View {
     @ViewBuilder private var nameAndAmount: some View {
         let filled = !form.trimmedTitle.isEmpty
         HStack(spacing: DS.Space.s12) {
-            Button { focus = nil; pickingIcon = true } label: { nameTile(filled: filled) }
+            Button { dismissInput(); pickingIcon = true } label: { nameTile(filled: filled) }
                 .dsPressStyle()
                 .padding(-RedrawSpec.planNameTileReach)
                 .accessibilityLabel("图标，" + iconName)
@@ -456,7 +471,7 @@ struct FixedFlowEditor: View {
             DSFormTextField(label: "名字", prompt: "名字", text: $form.title, font: DS.Font.tTitle, weight: .regular, identifier: "fixedFlowTitle")
                 .focused($focus, equals: .title)
                 .submitLabel(.next)
-                .onSubmit { focus = .amount }
+                .onSubmit { openAmount() }
                 // A tap during the reveal would raise the keyboard with the sheet still moving.
                 .allowsHitTesting(motion.opened)
         }
@@ -464,9 +479,22 @@ struct FixedFlowEditor: View {
         .frame(minHeight: DS.Size.rowBill2)
         .overlay(alignment: .bottom) { separator(DS.Space.s16 + DS.Size.iconTile + DS.Space.s12) }
         row(title: "金额", height: DS.Size.rowBill2) {
-            DSFormTextField(label: "金额", prompt: "0.00", text: amountText, font: amountFont, amount: true, identifier: "fixedFlowAmount")
-                .focused($focus, equals: .amount)
-                .allowsHitTesting(motion.opened)
+            Button(action: openAmount) {
+                Text(amountShown.isEmpty ? "0.00" : amountShown)
+                    .dsText(amountFont).monospacedDigit()
+                    .foregroundStyle(amountShown.isEmpty ? DS.Color.ink3 : DS.Color.ink)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .overlay(alignment: .bottom) {
+                if typing != nil { Rectangle().fill(DS.Color.accent).frame(height: DS.Stroke.focus).transition(.opacity) }
+            }
+            .accessibilityLabel("金额")
+            .accessibilityValue(amountShown.isEmpty ? "未填" : amountShown)
+            .accessibilityIdentifier("fixedFlowAmount")
+            .allowsHitTesting(motion.opened)
         }
     }
 
@@ -506,14 +534,28 @@ struct FixedFlowEditor: View {
         return digits >= RedrawSpec.planAmountShrinkDigits ? DS.Font.tTitle : DS.Font.nSpineLg
     }
 
-    /// Grouped while it is not being typed in; the plain number while it is.
-    private var amountText: Binding<String> {
-        Binding(get: {
-            if focus == .amount { return form.amount }
-            return form.cents.map { Money.text($0, currency: false) } ?? ""
-        }, set: { value in
-            form.amount = String(value.filter { $0.isNumber || $0 == "." }.prefix(RedrawSpec.planAmountInputLimit))
-        })
+    /// Grouped while it is not being typed in; the digits as typed while it is.
+    private var amountShown: String {
+        if let typing { return typing.text }
+        return form.cents.map { Money.text($0, currency: false) } ?? ""
+    }
+
+    private func openAmount() {
+        focus = nil
+        withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { typing = SlotAmount(form.cents) }
+    }
+
+    private func pressAmount(_ key: String) {
+        guard var next = typing else { return }
+        next.press(key)
+        typing = next
+        form.amount = next.amount.map { $0 > 0 ? Money.input($0) : "" } ?? ""
+    }
+
+    /// Puts down whichever input is up: the system keyboard or the slot's keypad.
+    private func dismissInput() {
+        focus = nil
+        if typing != nil { withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { typing = nil } }
     }
 
     private var categoryIcon: DS.Icon {
@@ -563,7 +605,7 @@ struct FixedFlowEditor: View {
             .clipped()
             .transition(.opacity)
         }
-        Button { focus = nil; pickingAccount = true } label: {
+        Button { dismissInput(); pickingAccount = true } label: {
             row(title: form.inflow ? "收到哪里" : "从哪付") {
                 valueWithChevron(icon: account?.kind.icon, text: store.ledger.accountName(form.accountID))
             }
@@ -682,7 +724,7 @@ struct FixedFlowEditor: View {
 
     @ViewBuilder private var more: some View {
         Button {
-            focus = nil
+            dismissInput()
             withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) { moreOpen.toggle() }
         } label: {
             HStack {
@@ -789,14 +831,14 @@ struct FixedFlowEditor: View {
     // MARK: Actions
 
     private func toggle(_ part: FixedFlowExpansion) {
-        focus = nil
+        dismissInput()
         withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) {
             expansion = expansion == part ? nil : part
         }
     }
 
     private func pickCategory() {
-        focus = nil
+        dismissInput()
         // Only the category panel opens; nothing is written for this stand-in.
         let entry = Entry(date: now, amount: form.cents ?? 0, nature: form.inflow ? .income : .expense,
                           accountID: form.accountID ?? UUID(), title: form.trimmedTitle, category: form.category)
@@ -804,12 +846,12 @@ struct FixedFlowEditor: View {
     }
 
     private func requestClose() {
-        focus = nil
+        dismissInput()
         if dirty { askDiscard() } else { motion.close(reduced: reduced, onClose: close) }
     }
 
     private func askDiscard() {
-        focus = nil
+        dismissInput()
         confirmingDiscard = true
     }
 
@@ -823,7 +865,7 @@ struct FixedFlowEditor: View {
             try saving.saving(planID: planID, initial: initial, in: ledger, now: now)?.change?.apply(to: &ledger)
         }) {
             saved = true
-            focus = nil
+            dismissInput()
             store.navigation.updateDraft(requestID, saved: true)
             motion.close(reduced: reduced, sealed: true, onClose: close)
         }

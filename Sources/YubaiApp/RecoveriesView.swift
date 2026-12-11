@@ -3,18 +3,20 @@ import YubaiCore
 import YubaiDesignSystem
 
 /// Canvas Q-Recover 待收回：借出（按人）、待报销、待 AA 一个列表，按最早未收日期排序。
-/// 点一行打开半屏卡：借出、报销「记下」，AA 每人「收到了」。
+/// YHU-18: 点一行在原地展开（一次一行）：借出可只收一部分，金额用槽位里的 3×4 键盘；报销整笔收回；AA 每人「收到了」。
 struct RecoveriesView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var openID: UUID?
+    @State private var typed = SlotAmount()
 
     var body: some View {
         let now = store.ledger.financialNow
         let pending = store.ledger.pendingRecoveries
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "待收回")
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: .zero) {
                     Text(OverviewDisplay.money(pending.total)).dsText(DS.Font.nHero)
@@ -37,7 +39,13 @@ struct RecoveriesView: View {
                 .padding(.top, OverviewSpec.drillTop)
                 .padding(.horizontal, DS.Space.s20).padding(.bottom, DS.Space.s20)
             }
+            .onChange(of: openID) { _, id in
+                guard let id else { return }
+                withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) { proxy.scrollTo(id, anchor: .bottom) }
+            }
+            }
         }
+        .keypadSlot(active: openLoan) { typed.press($0) }
         .background(DS.Color.bg.ignoresSafeArea())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("recoveriesPage")
@@ -45,10 +53,18 @@ struct RecoveriesView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .dsSheet(isPresented: Binding(get: { openID != nil }, set: { if !$0 { openID = nil } })) {
-            if let openID, let item = pending.items.first(where: { $0.id == openID }) {
-                RecoveryCard(itemID: openID, fallback: item, close: { self.openID = nil })
-            }
+    }
+
+    private var openLoan: Bool {
+        guard let openID, let item = store.ledger.pendingRecoveries.items.first(where: { $0.id == openID }) else { return false }
+        if case .loan = item.source { return true }
+        return false
+    }
+
+    private func toggle(_ item: PendingRecoveries.Item) {
+        withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) {
+            typed = SlotAmount(item.outstanding)
+            openID = openID == item.id ? nil : item.id
         }
     }
 
@@ -65,12 +81,25 @@ struct RecoveriesView: View {
     /// One row, split out of `list` (and its label split again) so the type checker stays fast.
     private func row(_ item: PendingRecoveries.Item, separator: Bool) -> some View {
         let text = RecoveryText(item)
-        return Button { openID = item.id } label: { rowLabel(item, text: text, separator: separator) }
-            .dsPressStyle()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(text.title + "，" + text.detail + "，" + Money.text(item.outstanding, currency: false) + " 元")
-            .accessibilityIdentifier("recovery_" + text.title)
-            .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+        let open = openID == item.id
+        return VStack(spacing: .zero) {
+            Button { toggle(item) } label: { rowLabel(item, text: text, separator: separator && !open, open: open) }
+                .dsPressStyle()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(text.title + "，" + text.detail + "，" + Money.text(item.outstanding, currency: false) + " 元")
+                .accessibilityValue(open ? "已展开" : "已收起")
+                .accessibilityIdentifier("recovery_" + text.title)
+            if open {
+                RecoveryPanel(itemID: item.id, fallback: item, amount: $typed) { toggle(item) }
+                    .padding(.bottom, DS.Space.s12)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, open ? DS.Space.s12 : .zero)
+        .background(open ? DS.Color.surface : .clear, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
+        .padding(.horizontal, open ? -DS.Space.s12 : .zero)
+        .id(item.id)
+        .transition(.opacity.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
     }
 
     private func amount(_ item: PendingRecoveries.Item) -> some View {
@@ -80,7 +109,7 @@ struct RecoveriesView: View {
             .contentTransition(reduced ? .identity : .numericText())
     }
 
-    private func rowLabel(_ item: PendingRecoveries.Item, text: RecoveryText, separator: Bool) -> some View {
+    private func rowLabel(_ item: PendingRecoveries.Item, text: RecoveryText, separator: Bool, open: Bool) -> some View {
         let large = typeSize.isAccessibilitySize
         return HStack(spacing: DS.Space.s12) {
             DSIconView(icon: text.icon, size: DS.Size.icon, color: DS.Color.iconQuiet)
@@ -94,7 +123,9 @@ struct RecoveriesView: View {
                 if large { amount(item) }
             }.dsFillWidth()
             if !large { amount(item) }
-            DSIconView(icon: .chevron, size: DS.Space.s16, color: DS.Color.chevron)
+            DSIconView(icon: .chevron, size: DS.Space.s16, color: open ? DS.Color.ink : DS.Color.chevron)
+                .rotationEffect(.degrees(open ? 90 : 0))
+                .animation(DSMotion.animation(.chevronRotate, reduceMotion: reduced), value: open)
         }
         .padding(.vertical, HomeSpec.gap6)
         .frame(minHeight: OverviewSpec.recoveryRowHeight)
@@ -131,23 +162,27 @@ struct RecoveryText {
     }
 }
 
-/// Canvas Q-Recover 半屏卡：借出可只收一部分，选收回账户；报销整笔记下；AA 每人一行「收到了」。
-private struct RecoveryCard: View {
+/// The open row (YHU-18 K08): a loan's amount on the slot's keypad (empty = the whole sum), the account it comes
+/// back to, and 收回; a reimbursement comes back whole; AA lists each person with 收到了.
+private struct RecoveryPanel: View {
     let itemID: UUID
     let fallback: PendingRecoveries.Item
+    @Binding var amountInput: SlotAmount
     let close: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dsReduceMotion) private var reduced
-    @State private var amountText = ""
     @State private var accountID: UUID?
+
+    init(itemID: UUID, fallback: PendingRecoveries.Item, amount: Binding<SlotAmount>, close: @escaping () -> Void) {
+        self.itemID = itemID; self.fallback = fallback; self._amountInput = amount; self.close = close
+    }
 
     private var item: PendingRecoveries.Item {
         store.ledger.pendingRecoveries.items.first(where: { $0.id == itemID }) ?? fallback
     }
 
     var body: some View {
-        let text = RecoveryText(item)
-        DSSheet(title: text.title) {
+        Group {
             switch item.source {
             case .bill(let entry, let recovery) where recovery.kind == .split && !recovery.people.isEmpty:
                 people(entry, recovery: recovery)
@@ -172,29 +207,26 @@ private struct RecoveryCard: View {
 
     /// Only a loan can come back in part; a reimbursement comes back whole.
     private var amount: Int64? {
-        guard isLoan, !amountText.trimmingCharacters(in: .whitespaces).isEmpty else { return item.outstanding }
-        guard let cents = try? Money.parse(amountText), (1...item.outstanding).contains(cents) else { return nil }
+        guard isLoan else { return item.outstanding }
+        guard let cents = amountInput.amount, (1...item.outstanding).contains(cents) else { return nil }
         return cents
     }
 
     @ViewBuilder private var amountForm: some View {
         VStack(spacing: DS.Space.s12) {
-            Group {
-                if isLoan {
-                    // Empty means the whole amount, shown as the prompt; typing replaces it.
-                    DSInlineTextField(title: Money.text(item.outstanding, currency: false), text: $amountText,
-                                      decimal: true, autoFocus: false, embedded: true, font: DS.Font.nHero)
-                        .multilineTextAlignment(.center)
-                        .accessibilityLabel("收回金额")
-                        .accessibilityValue(Money.text(amount ?? item.outstanding, currency: false))
-                        .accessibilityIdentifier("recoveryAmount")
-                } else {
-                    Text(Money.text(item.outstanding, currency: false))
-                        .accessibilityIdentifier("recoveryAmount")
+            Text(isLoan ? amountInput.text : Money.text(item.outstanding, currency: false))
+                .dsText(DS.Font.nHero).foregroundStyle(amount == nil ? DS.Color.warnInk : DS.Color.ink)
+                .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                .frame(maxWidth: .infinity, minHeight: OverviewSpec.recoveryAmountBox)
+                .overlay {
+                    if isLoan {
+                        RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+                            .strokeBorder(amount == nil ? DS.Color.warn : DS.Color.accent, lineWidth: DS.Stroke.focus)
+                    }
                 }
-            }
-            .dsText(DS.Font.nHero).foregroundStyle(amount == nil ? DS.Color.warnInk : DS.Color.ink)
-            .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                .accessibilityLabel("收回金额")
+                .accessibilityValue(Money.text(amount ?? item.outstanding, currency: false))
+                .accessibilityIdentifier("recoveryAmount")
             if let account = cashAccounts.first(where: { $0.id == accountID }) {
                 Menu {
                     Picker(selection: $accountID) {
@@ -207,11 +239,10 @@ private struct RecoveryCard: View {
                 .accessibilityLabel("收回到，" + account.name)
                 .accessibilityIdentifier("recoveryAccount")
             }
-            DSButton("记下", enabled: amount != nil && accountID != nil) { receive(participant: nil) }
-                .padding(.top, DS.Space.s12)
+            DSButton("收回", enabled: amount != nil && accountID != nil) { receive(participant: nil) }
                 .accessibilityIdentifier("recoverySave")
         }
-        .padding(.bottom, DS.Space.s20)
+        .padding(.top, DS.Space.s4)
     }
 
     private func pill(_ title: String, icon: DS.Icon) -> some View {
@@ -252,7 +283,6 @@ private struct RecoveryCard: View {
             }
         }
         .dsSurface(DS.Color.raised, radius: DS.Radius.m)
-        .padding(.bottom, DS.Space.s20)
     }
 
     private func receive(participant: EntryRecovery.Person?) {

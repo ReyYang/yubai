@@ -45,13 +45,20 @@ final class EntrySheetMotionTests: XCTestCase {
         XCTAssertGreaterThan(positionBefore, 0)
         XCTAssertLessThan(positionBefore, 600)
 
+        // The spring keeps moving until the finger takes over, so the grab lands somewhere between where the
+        // sheet was just before the call and where the spring would be a moment later; a slow runner only
+        // widens that window, never the jump being tested.
+        let takeoverStart = Date.now
+        let earliest = motion.position(at: takeoverStart)
+        let latest = motion.position(at: takeoverStart.addingTimeInterval(0.1))
         motion.drag(translation: 7) // the 6 pt decision already travelled
-        let now = Date.now
+        let grabbed = motion.position(at: .now)
         XCTAssertTrue(motion.dragging)
         XCTAssertNil(motion.flight)
-        XCTAssertEqual(motion.position(at: now), positionBefore, accuracy: 2, "the drawer must not jump by the pre-takeover travel")
+        XCTAssertGreaterThanOrEqual(grabbed, min(earliest, latest) - 2, "the drawer must not jump by the pre-takeover travel")
+        XCTAssertLessThanOrEqual(grabbed, max(earliest, latest) + 2, "the drawer must not jump by the pre-takeover travel")
 
         motion.drag(translation: 17)
-        XCTAssertEqual(motion.position(at: .now), positionBefore + 10, accuracy: 2)
+        XCTAssertEqual(motion.position(at: .now), grabbed + 10, accuracy: 2)
     }
 }

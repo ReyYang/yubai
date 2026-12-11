@@ -150,7 +150,12 @@ struct EntryCategoryState: Equatable {
     /// 整理分类's 全部: the panel only hands the pick back; the triage page saves it with its own button.
     @ObservationIgnored var onPick: ((CategoryAssignment) -> Void)?
     var draft: EntrySheetDraft
-    var drawer: EntryDrawer?
+    var drawer: EntryDrawer? {
+        didSet { if drawer != oldValue { shareKeypad = nil } }
+    }
+    /// 个人实付 while the split panel is open: the keypad types here, and the first key replaces what was there.
+    private(set) var shareKeypad: EntryKeypad?
+    var shareText: String { shareKeypad?.groupedText ?? draft.personalShare }
     var categoryPanel = false
     /// 分类管理 pushed over the panel; the draft stays.
     var managingCategories = false
@@ -798,9 +803,18 @@ struct EntryCategoryState: Equatable {
     }
 
     func pressAmountKey(_ key: String) {
+        if drawer == .split { pressShareKey(key); return }
         if shouldReplacePrefill && (key.first?.isNumber == true || key == ".") { draft.expression.reset() }
         shouldReplacePrefill = false
         draft.expression.press(key)
+    }
+
+    private func pressShareKey(_ key: String) {
+        guard key != "+", key != "−", key != "-" else { return }
+        var pad = shareKeypad ?? EntryKeypad()
+        pad.press(key)
+        shareKeypad = pad
+        draft.personalShare = pad.amount.map { $0 > 0 ? Money.input($0) : "" } ?? ""
     }
 
     /// Why 记下 did nothing, so the sheet can point at the row that needs it.

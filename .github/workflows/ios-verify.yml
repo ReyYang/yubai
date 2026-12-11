@@ -1,0 +1,145 @@
+# 界面改动的编译、测试与截图（取代「在 owner 的 Mac 上边看边改」，见 AGENTS.md「界面框架与做法」第 4 条）。
+# 只在 PR 带 ios-verify 标签、或手动触发时运行。仓库公开，标准运行器免费；
+# 若仓库改成私有，macOS 分钟按 10 倍计费，先问 owner。
+name: iOS verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      ui_tests:
+        description: YubaiUITests to run (comma-separated class names, empty = all)
+        type: string
+        default: ""
+      ref:
+        description: Code to check out instead of the dispatched branch (e.g. main, to see whether a failure is already there)
+        type: string
+        default: ""
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ios-verify')
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: 选择 Xcode 26
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+      - name: Xcode 工程与生成器一致
+        run: |
+          python3 scripts/generate-project.py
+          git diff --exit-code -- Yubai.xcodeproj
+      - name: 检查设计系统
+        run: python3 scripts/ui_consistency.py
+      - name: 选择并启动 iPhone 模拟器
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          runtimes = sorted((r for r in devices if "iOS" in r), reverse=True)
+          for r in runtimes:
+              for d in devices[r]:
+                  if d["name"].startswith("iPhone") and d["name"].endswith("Pro"):
+                      print(d["udid"]); sys.exit()
+          for r in runtimes:
+              for d in devices[r]:
+                  if d["name"].startswith("iPhone"):
+                      print(d["udid"]); sys.exit()
+          sys.exit("No iPhone simulator available")
+          ')
+          xcrun simctl list devices | grep "$udid"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
+      # Xcode 26 sometimes crashes while it files freshly fetched packages into the workspace
+      # (IDEGroup insertGroupSubitems). Resolving first, and once more if it crashes, keeps the build itself clean.
+      - name: 解析依赖
+        run: |
+          mkdir -p build
+          for attempt in 1 2 3; do
+            xcodebuild -resolvePackageDependencies -project Yubai.xcodeproj -scheme Yubai \
+              -derivedDataPath build/DerivedData > build/resolve.log 2>&1 && break
+            tail -5 build/resolve.log
+            [ "$attempt" = 3 ] && exit 1
+          done
+          tail -3 build/resolve.log
+      - name: 编译
+        id: build
+        run: |
+          set -o pipefail
+          for attempt in 1 2; do
+            if xcodebuild build-for-testing -project Yubai.xcodeproj -scheme Yubai -configuration Debug \
+              -destination "id=$SIM_UDID" -derivedDataPath build/DerivedData \
+              CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES > build/build.log 2>&1; then
+              grep -E "warning: unre|BUILD SUCCEEDED" build/build.log | head -50
+              exit 0
+            fi
+            grep -q "INTERNAL ERROR" build/build.log || break
+            echo "Xcode crashed; building again"
+          done
+          grep -E "error:|BUILD FAILED|INTERNAL ERROR" build/build.log | head -200
+          exit 1
+      - name: 单元测试
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project Yubai.xcodeproj -scheme Yubai -configuration Debug \
+            -destination "id=$SIM_UDID" -derivedDataPath build/DerivedData \
+            -parallel-testing-enabled NO -only-testing:YubaiCoreTests -only-testing:YubaiDesignSystemTests \
+            -resultBundlePath build/unit.xcresult \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            2>&1 | tee build/unit.log | grep -E "error:|failed|Executed .* tests" | tail -80
+      - name: App 逻辑测试（SwiftPM，macOS）
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          swift test --filter YubaiAppTests 2>&1 | tee build/app-tests.log | grep -E "error:|failed|Executed" | tail -60
+      - name: UI 测试与截图
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          UI_TESTS: ${{ inputs.ui_tests }}
+        run: |
+          set -o pipefail
+          only="-only-testing:YubaiUITests"
+          if [ -n "$UI_TESTS" ]; then
+            only=""
+            IFS=',' read -ra names <<< "$UI_TESTS"
+            for n in "${names[@]}"; do only="$only -only-testing:YubaiUITests/$n"; done
+          fi
+          xcodebuild test-without-building -project Yubai.xcodeproj -scheme Yubai -configuration Debug \
+            -destination "id=$SIM_UDID" -derivedDataPath build/DerivedData \
+            -parallel-testing-enabled NO $only \
+            -resultBundlePath build/ui.xcresult \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            2>&1 | tee build/ui.log | grep -E "error:|failed|passed|Executed .* tests" | tail -200
+      - name: 导出截图
+        if: always()
+        run: |
+          mkdir -p build/screens
+          if [ -d build/ui.xcresult ]; then
+            xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/screens || true
+          fi
+          ls build/screens | head -100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-verify
+          path: |
+            build/*.log
+            build/screens
+          if-no-files-found: warn
+          retention-days: 14

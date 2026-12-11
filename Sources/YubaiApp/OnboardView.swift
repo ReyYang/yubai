@@ -26,6 +26,13 @@ struct OnboardingAccount: Identifiable, Equatable {
         set { savingPad = newValue > 0 ? EntryKeypad(amount: newValue) : EntryKeypad() }
     }
     var focusSaving = false
+    /// YHU-18 K09: the picked account opened in place under its tile; its balance is typed on the slot's keypad.
+    var openBalance: UUID?
+    var balanceInput = SlotAmount()
+    /// The balance has the slot; false while the name has the system keyboard.
+    var balanceKeypad = false
+    /// 其他账户: 添加账户 pushed over this step (YHU-18 K10).
+    var addingAccount = false
     /// M42: shut while one step crossfades into the next.
     let gate = CrossfadeGate()
     var editing: UUID?
@@ -82,9 +89,20 @@ struct OnboardView: View {
     @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
+        @Bindable var draft = store.navigation.onboarding
+        NavigationStack {
+            steps
+                #if os(iOS)
+                .toolbar(.hidden, for: .navigationBar)
+                #endif
+                .navigationDestination(isPresented: $draft.addingAccount) { AccountAddPage(onboarding: true) }
+        }
+    }
+
+    private var steps: some View {
         let _ = SettingsRenderCounts.hit("onboardBody")
         let draft = store.navigation.onboarding
-        ZStack(alignment: .bottom) {
+        return ZStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: .zero) {
                 topBar(step: draft.step)
                 Text(["哪天发工资？", "每月先攒多少？", "钱都放在哪？"][max(0, min(2, draft.step - 1))])
@@ -129,16 +147,20 @@ struct OnboardView: View {
                     .accessibilityIdentifier("onboardNext")
                     .padding(.horizontal, DS.Space.s20)
                     .padding(.bottom, draft.step == 2 ? OverviewSpec.valuationApplyTop : SettingsSpec.buttonBottom)
-                if draft.step == 2 {
+                if draft.step == 2 || (draft.step == 3 && draft.openBalance != nil && draft.balanceKeypad) {
                     DSKeypad(onKey: { press($0, draft) }, variant: .digits)
-                        .frame(height: OverviewSpec.valuationTrayHeight, alignment: .top)
+                        .frame(height: draft.step == 2 ? OverviewSpec.valuationTrayHeight : KeyboardSlot.height, alignment: .top)
                         .background(DS.Color.tray)
+                        .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                        .accessibilityElement(children: .contain).accessibilityIdentifier("keypadSlot")
                 }
             }
             .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: draft.needsFirstCycleSavingChoice)
+            .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: draft.balanceKeypad)
         }
         // M42: the whole new step, its keypad included, takes no input of any kind while the steps crossfade.
         .modifier(CrossfadeGated(gate: draft.gate, disables: true))
+        .modifier(KeyboardSlotMeasure())
         .ignoresSafeArea(.container, edges: .bottom)
         .background(DS.Color.bg.ignoresSafeArea())
         .accessibilityElement(children: .contain)
@@ -196,11 +218,18 @@ struct OnboardView: View {
 
     private func move(to step: Int, _ draft: OnboardingDraft) {
         draft.gate.start()
+        draft.openBalance = nil; draft.balanceKeypad = false
         withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { draft.step = step }
     }
 
     private func press(_ key: String, _ draft: OnboardingDraft) {
         guard draft.gate.isOpen else { return }
+        if draft.step == 3 {
+            guard let id = draft.openBalance, let index = draft.accounts.firstIndex(where: { $0.id == id }) else { return }
+            draft.balanceInput.press(key)
+            draft.accounts[index].amount = draft.balanceInput.amount ?? 0
+            return
+        }
         if draft.focusSaving { draft.savingPad.press(key) } else { draft.takeHomePad.press(key) }
     }
 }
@@ -328,28 +357,25 @@ private struct OnboardAccounts: View {
         // At accessibility sizes the tiles stack one per row: scroll, and keep the last clear of 开始用余白.
         ScrollView {
         VStack(spacing: .zero) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: SettingsSpec.accountGap),
-                                     count: dynamicType.isAccessibilitySize ? SettingsSpec.onboardColumnsLarge : SettingsSpec.onboardColumns),
-                      spacing: SettingsSpec.accountGap) {
-                ForEach(draft.accounts) { account in tile(account) }
-                Button {
-                    guard draft.gate.isOpen else { return }
-                    draft.editing = nil
-                    store.navigation.settingsSheet = .accountAdd(.debit, onboarding: true)
-                } label: {
-                    VStack(alignment: .leading, spacing: .zero) {
-                        DSIconView(icon: .add, size: SettingsSpec.typeIcon, color: DS.Color.accentInk)
-                        Spacer(minLength: .zero)
-                        Text("其他账户").dsText(SettingsSpec.tileName).foregroundStyle(DS.Color.accentInk)
+            let columns = dynamicType.isAccessibilitySize ? SettingsSpec.onboardColumnsLarge : SettingsSpec.onboardColumns
+            let rows = stride(from: 0, to: draft.accounts.count + 1, by: columns).map { start in
+                Array(start..<min(start + columns, draft.accounts.count + 1))
+            }
+            // Rows by hand, so the open account's panel can sit full width right under its tile's row.
+            VStack(spacing: SettingsSpec.accountGap) {
+                ForEach(rows, id: \.first) { row in
+                    HStack(alignment: .top, spacing: SettingsSpec.accountGap) {
+                        ForEach(row, id: \.self) { index in
+                            if index < draft.accounts.count { tile(draft.accounts[index]) } else { otherTile }
+                        }
+                        ForEach(0..<(columns - row.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }
                     }
-                    .padding(.horizontal, SettingsSpec.cardInset).padding(.vertical, DS.Space.s12)
-                    .frame(maxWidth: .infinity, minHeight: SettingsSpec.accountTile, alignment: .leading)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: DS.Radius.m, style: .continuous)
-                            .strokeBorder(DS.Color.separator, style: StrokeStyle(lineWidth: DS.Stroke.focus, dash: SettingsSpec.dash))
+                    if let open = draft.openBalance, let account = draft.accounts.first(where: { $0.id == open }),
+                       row.contains(where: { $0 < draft.accounts.count && draft.accounts[$0].id == open }) {
+                        OnboardBalancePanel(draft: draft, account: account)
+                            .transition(.opacity)
                     }
-                    .contentShape(Rectangle())
-                }.dsPressStyle().accessibilityIdentifier("onboardOtherAccount")
+                }
             }
             HStack(alignment: .firstTextBaseline) {
                 Text("流动现金").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
@@ -379,17 +405,44 @@ private struct OnboardAccounts: View {
         .scrollIndicators(.hidden)
     }
 
+    private var otherTile: some View {
+        Button {
+                    guard draft.gate.isOpen else { return }
+                    draft.editing = nil
+                    draft.addingAccount = true
+                } label: {
+                    VStack(alignment: .leading, spacing: .zero) {
+                        DSIconView(icon: .add, size: SettingsSpec.typeIcon, color: DS.Color.accentInk)
+                        Spacer(minLength: .zero)
+                        Text("其他账户").dsText(SettingsSpec.tileName).foregroundStyle(DS.Color.accentInk)
+                    }
+                    .padding(.horizontal, SettingsSpec.cardInset).padding(.vertical, DS.Space.s12)
+                    .frame(maxWidth: .infinity, minHeight: SettingsSpec.accountTile, alignment: .leading)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: DS.Radius.m, style: .continuous)
+                            .strokeBorder(DS.Color.separator, style: StrokeStyle(lineWidth: DS.Stroke.focus, dash: SettingsSpec.dash))
+                    }
+                    .contentShape(Rectangle())
+                }.dsPressStyle().accessibilityIdentifier("onboardOtherAccount")
+    }
+
     /// First tap selects; the next opens the balance: a new one through 添加账户, a filled one to change it.
     private func tile(_ account: OnboardingAccount) -> some View {
         Button {
             guard draft.gate.isOpen else { return }
             if !account.selected, let index = draft.accounts.firstIndex(where: { $0.id == account.id }) {
                 withAnimation(DSMotion.animation(.control, reduceMotion: reduced)) { draft.accounts[index].selected = true }
-            } else if account.amount == nil {
-                draft.editing = account.id
-                store.navigation.settingsSheet = .accountAdd(account.type, onboarding: true)
             } else {
-                store.navigation.settingsSheet = .onboardBalance(account.id)
+                // YHU-18 K09: open in place under its row; the balance takes the slot's keypad at once.
+                withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) {
+                    if draft.openBalance == account.id {
+                        draft.openBalance = nil; draft.balanceKeypad = false
+                    } else {
+                        draft.openBalance = account.id
+                        draft.balanceInput = SlotAmount(account.amount)
+                        draft.balanceKeypad = true
+                    }
+                }
             }
         } label: {
             VStack(alignment: .leading, spacing: .zero) {
@@ -423,7 +476,7 @@ private struct OnboardAccounts: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(account.name)
         .accessibilityValue(account.amount.map { (account.type == .credit ? "欠款 " : "余额 ") + Self.spoken($0) + " 元" } ?? "")
-        .accessibilityHint(account.amount == nil ? "" : "轻点两下修改")
+        .accessibilityHint(account.selected ? "轻点两下填余额" : "")
         .accessibilityAddTraits(account.selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("onboardAccount_" + account.name)
     }
@@ -436,105 +489,79 @@ private extension OnboardAccounts {
     }
 }
 
-/// 首次打开 · 改余额: a filled account's name and balance. 保存 keeps it; 不选了 drops the account
-/// and its balance; the scrim or a pull down leaves it as it was.
-struct OnboardBalanceSheet: View {
-    let accountID: UUID
-    @Environment(AppStore.self) private var store
-    @State private var name = ""
-    @State private var keypad = EntryKeypad()
-    @State private var replace = true
-    @State private var loaded = false
-    @FocusState private var nameFocused: Bool
-    @State private var problem: String?
-    @State private var pulse = 0
-    @AccessibilityFocusState private var nameA11yFocus: Bool
+/// 首次打开 · 账户在原地展开（YHU-18 K09）: its name on an inline row (system keyboard), its balance on the slot's
+/// 3×4 keypad, and 不选了. Both write straight into the draft; nothing is kept until 开始用余白.
+private struct OnboardBalancePanel: View {
+    let draft: OnboardingDraft
+    let account: OnboardingAccount
+    @Environment(\.dsReduceMotion) private var reduced
 
     var body: some View {
-        let draft = store.navigation.onboarding
-        let account = draft.accounts.first { $0.id == accountID }
-        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let amount = keypad.amount ?? 0
-        SettingsSheetFrame(title: account?.name ?? "", identifier: "onboardBalanceSheet",
-                           action: SheetHeaderAction(title: "不选了", identifier: "onboardDeselect") { deselect() }) { close in
-            VStack(spacing: .zero) {
-                VStack(spacing: SettingsSpec.balanceTop) {
-                    DSInlineTextField(title: "名称", text: $name, autoFocus: false, embedded: true)
-                        .focused($nameFocused)
-                        .accessibilityIdentifier("onboardBalanceName")
-                        .accessibilityFocused($nameA11yFocus)
-                        .padding(.horizontal, SettingsSpec.cardInset).frame(minHeight: SettingsSpec.balanceNameRow)
-                        .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
-                                .strokeBorder(nameFocused ? DS.Color.accent : DS.Color.separator, lineWidth: nameFocused ? DS.Stroke.focus : DS.Stroke.hairline)
-                        }
-                        .fieldProblem(problem, trigger: pulse)
-                    HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
-                        Text((account?.type ?? .debit).balanceLabel).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink2)
-                        Spacer(minLength: DS.Space.s8)
-                        Text(SettingsDisplay.typed(replace ? SettingsDisplay.inputMoney(amount) : keypad.groupedText))
-                            .dsText(SettingsSpec.balanceNumber).foregroundStyle(DS.Color.ink).lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-                            .padding(.horizontal, DS.Space.s4)
-                            // Selected on open: the first digit replaces it, as in a text field.
-                            .background(replace && !nameFocused ? DS.Color.accentSoft : .clear, in: .rect(cornerRadius: DS.Radius.xs, style: .continuous))
-                            .accessibilityIdentifier("onboardBalanceAmount")
-                    }
-                    .padding(.horizontal, SettingsSpec.cardInset)
-                    .frame(maxWidth: .infinity, minHeight: SettingsSpec.balanceBox)
-                    .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.s, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
-                            .strokeBorder(nameFocused ? DS.Color.separator : DS.Color.accent, lineWidth: nameFocused ? DS.Stroke.hairline : DS.Stroke.focus)
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture { nameFocused = false }
-                    .accessibilityElement(children: .combine)
-                }.padding(.top, DS.Space.s4)
-                DSButton("保存", enabled: problem == nil && !clean.isEmpty) { save(close) }.accessibilityIdentifier("onboardBalanceSave")
-                    .opacity(problem == nil ? 1 : SettingsSpec.problemDimmed)
-                    .padding(.top, OverviewSpec.valuationApplyTop)
-            }.padding(.horizontal, DS.Space.s20).padding(.bottom, OverviewSpec.valuationApplyTop)
-            if !nameFocused {
-                DSKeypad(onKey: press, variant: .digits)
-                    // At accessibility sizes the keys grow: the tray grows with them, as 记一笔's keypad does.
-                    .frame(minHeight: OverviewSpec.valuationTrayHeight, alignment: .top)
-                    .background(DS.Color.tray)
+        VStack(spacing: .zero) {
+            InlineEditRow(label: "名称", value: account.name, identifier: "onboardBalanceName",
+                          editingChanged: { editing in
+                              withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { draft.balanceKeypad = !editing }
+                          }) { name in
+                // Any other card may be picked and created with this one: a name it uses cannot be kept (B3 行内标注).
+                if let found = AccountFormCheck.nameProblem(name, among: draft.names(except: account.id)) { return .problem(found.message) }
+                guard let index = draft.accounts.firstIndex(where: { $0.id == account.id }) else { return .failed }
+                draft.accounts[index].name = name
+                return .saved
             }
+            Button {
+                withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { draft.balanceKeypad = true }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
+                    Text(account.type.balanceLabel).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink)
+                    Spacer(minLength: DS.Space.s8)
+                    Text(draft.balanceInput.text)
+                        .dsText(SettingsSpec.balanceNumber).foregroundStyle(DS.Color.ink)
+                        .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
+                        .padding(.horizontal, DS.Space.s4)
+                        // Selected on open: the first digit replaces it, as in a text field.
+                        .background(draft.balanceInput.replace && draft.balanceKeypad ? DS.Color.accentSoft : .clear,
+                                    in: .rect(cornerRadius: DS.Radius.xs, style: .continuous))
+                }
+                .padding(.trailing, SettingsSpec.cardInset)
+                .frame(maxWidth: .infinity, minHeight: SettingsSpec.balanceBox)
+                .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
+                .overlay {
+                    if draft.balanceKeypad {
+                        RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+                            .strokeBorder(DS.Color.accent, lineWidth: DS.Stroke.focus)
+                            .padding(.leading, -DS.Space.s8).padding(.trailing, SettingsSpec.cardInset - DS.Space.s8)
+                            .padding(.vertical, DS.Space.s4)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .dsPressStyle()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(account.type.balanceLabel)
+            .accessibilityValue(draft.balanceInput.text)
+            .accessibilityIdentifier("onboardBalanceAmount")
+            Button(action: deselect) {
+                Text("不选了").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.warnInk)
+                    .frame(maxWidth: .infinity, minHeight: SettingsSpec.row, alignment: .leading)
+                    .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
+                    .contentShape(Rectangle())
+            }
+            .dsPressStyle()
+            .accessibilityIdentifier("onboardDeselect")
         }
-        .onChange(of: name) { _, _ in problem = nil }
-        .onAppear {
-            guard !loaded, let account else { return }
-            loaded = true
-            name = account.name; keypad = EntryKeypad(amount: account.amount ?? 0); replace = true
-        }
-    }
-
-    private func press(_ key: String) {
-        if replace { keypad.reset(); replace = false }
-        keypad.press(key)
-    }
-
-    private func save(_ close: @escaping () -> Void) {
-        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, let index = store.navigation.onboarding.accounts.firstIndex(where: { $0.id == accountID }) else { return }
-        // Any other card may be picked and created with this one: a name it uses cannot be saved (B3 行内标注).
-        if let found = AccountFormCheck.nameProblem(clean, among: store.navigation.onboarding.names(except: accountID)) {
-            problem = found.message; pulse &+= 1; nameA11yFocus = true
-            #if os(iOS)
-            AccessibilityNotification.Announcement("名称，" + found.message).post()
-            #endif
-            return
-        }
-        store.navigation.onboarding.accounts[index].name = clean
-        store.navigation.onboarding.accounts[index].amount = keypad.amount ?? 0
-        close()
+        .padding(.leading, DS.Space.s16)
+        .background(DS.Color.raised, in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboardBalancePanel")
     }
 
     private func deselect() {
-        guard let index = store.navigation.onboarding.accounts.firstIndex(where: { $0.id == accountID }) else { return }
-        // 规格（产品审计画布 B2）：不选了即清掉余额，再选时重新填。
-        store.navigation.onboarding.accounts[index].selected = false
-        store.navigation.onboarding.accounts[index].amount = nil
+        guard let index = draft.accounts.firstIndex(where: { $0.id == account.id }) else { return }
+        withAnimation(DSMotion.animation(.accordion, reduceMotion: reduced)) {
+            // 规格（产品审计画布 B2）：不选了即清掉余额，再选时重新填。
+            draft.accounts[index].selected = false
+            draft.accounts[index].amount = nil
+            draft.openBalance = nil; draft.balanceKeypad = false
+        }
     }
 }

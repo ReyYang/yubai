@@ -10,12 +10,18 @@ struct LedgerUnreadableView: View {
     @State private var path: [Route] = []
     @State private var hasVersions: Bool?
 
-    enum Route: Hashable { case versions }
+    enum Route: Hashable { case versions, backup }
 
     var body: some View {
         NavigationStack(path: $path) {
             page
-                .navigationDestination(for: Route.self) { _ in RecoveryVersionsView() }
+                .navigationDestination(for: Route.self) { route in
+                    switch route {
+                    case .versions: RecoveryVersionsView()
+                    // YHU-18: 从备份恢复 types a password, so it is pushed here like everywhere else.
+                    case .backup: BackupView()
+                    }
+                }
         }
         .task {
             if let fixture = store.redrawFixture {
@@ -46,9 +52,9 @@ struct LedgerUnreadableView: View {
                 Spacer(minLength: .zero)
                 if hasVersions == true {
                     DSButton("选一份恢复版本") { path = [.versions] }.accessibilityIdentifier("openRecoveryVersions")
-                    DSButton("从备份恢复", kind: .secondary) { store.navigation.sheet = .backup }.accessibilityIdentifier("restoreFromBackup")
+                    DSButton("从备份恢复", kind: .secondary) { path = [.backup] }.accessibilityIdentifier("restoreFromBackup")
                 } else if hasVersions == false {
-                    DSButton("从备份恢复") { store.navigation.sheet = .backup }.accessibilityIdentifier("restoreFromBackup")
+                    DSButton("从备份恢复") { path = [.backup] }.accessibilityIdentifier("restoreFromBackup")
                 }
             }
             .padding(.horizontal, DS.Space.s20)

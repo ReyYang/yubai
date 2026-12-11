@@ -73,8 +73,6 @@ enum RedrawSpec {
     static let planFadeSolid: CGFloat = 0.3
     /// Integer digits from which the amount drops from n-spine-lg to t-title. canvas C1-Spec 状态清单
     static let planAmountShrinkDigits = 9
-    /// Characters the amount field takes (11 integer digits, the point, two decimals). Money.limit
-    static let planAmountInputLimit = 14
     /// Gap between the frequency chips, and 其他's chevron. canvas C1-Plan
     static let planChipGap: CGFloat = 6
     static let planChipChevron: CGFloat = 14

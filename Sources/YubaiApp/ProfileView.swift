@@ -35,13 +35,13 @@ struct ProfileView: View {
             chat
         }.navigationTitle("消费观").yubaiNavigation().accessibilityIdentifier("profilePage")
             .onChange(of: store.ledger.current.id) { _, _ in sheet = nil }
-            .dsDrawerSheet(item: $sheet, style: .tall) { item in
-                NavigationStack {
-                    switch item {
-                    case .area(let area, let stance): ProfileAreaEditor(area: area, stance: stance)
-                    case .principle(let old): ProfilePrincipleEditor(original: old)
-                    }
-                }.environment(store).tint(YubaiColor.brandInk).appErrors().yubaiSheetBackground()
+            // YHU-18: the area and principle editors type text, so they are pushed pages.
+            .navigationDestination(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } })) {
+                switch sheet {
+                case .area(let area, let stance)?: ProfileAreaEditor(area: area, stance: stance).pushedForm()
+                case .principle(let old)?: ProfilePrincipleEditor(original: old).pushedForm()
+                case nil: EmptyView()
+                }
             }
     }
 

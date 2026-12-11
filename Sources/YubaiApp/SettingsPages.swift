@@ -605,6 +605,10 @@ struct CategorySettingsView: View {
     @State private var segment = "支出"
     @State private var open: String?
     @State private var menu: (category: String, sub: String)?
+    @State private var renaming: (category: String, sub: String)?
+    /// YHU-18: 添加 / 编辑分类 is a pushed page; nil name adds one.
+    @State private var editingCategory: (name: String?, income: Bool)?
+    @FocusState private var renameFocused: Bool
     @Environment(\.dsReduceMotion) private var reduced
 
     private var income: Bool { segment == "收入" }
@@ -613,7 +617,7 @@ struct CategorySettingsView: View {
         let _ = SettingsRenderCounts.hit("categoriesBody")
         let categories = store.ledger.current.orderedCategories(income: income)
         VStack(spacing: .zero) {
-            OverviewNavigationBar(title: "分类", add: { store.navigation.settingsSheet = .addCategory(income: income) }, addLabel: "添加分类")
+            OverviewNavigationBar(title: "分类", add: { editingCategory = (nil, income) }, addLabel: "添加分类")
             DSSegmented(options: ["支出", "收入"], selection: $segment, width: SettingsSpec.segmentWidth, identifierPrefix: "categoriesDirection_")
                 .padding(.top, SettingsSpec.headerTop)
             ScrollView {
@@ -624,7 +628,7 @@ struct CategorySettingsView: View {
                         categoryRow(category, open: isOpen, separator: index > 0 && !isOpen && !previousOpen)
                     }
                 }.padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s12).padding(.bottom, DS.Space.s28)
-            }.scrollIndicators(.hidden).accessibilityIdentifier("categoriesScroll")
+            }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).accessibilityIdentifier("categoriesScroll")
         }
         .background(DS.Color.bg.ignoresSafeArea())
         .overlay {
@@ -632,7 +636,7 @@ struct CategorySettingsView: View {
                 ZStack {
                     DS.Color.scrim.opacity(.zero).contentShape(Rectangle()).onTapGesture { self.menu = nil }.ignoresSafeArea()
                     DSActionMenu(items: [
-                        .init(title: "改名") { self.menu = nil; store.navigation.settingsSheet = .renameSubcategory(category: menu.category, sub: menu.sub, income: income) },
+                        .init(title: "改名") { self.menu = nil; renaming = menu },
                         .init(title: "删除", warning: true) {
                             self.menu = nil
                             _ = withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
@@ -645,7 +649,10 @@ struct CategorySettingsView: View {
                     .animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
             }
         }
-        .onChange(of: segment) { open = nil }
+        .navigationDestination(isPresented: Binding(get: { editingCategory != nil }, set: { if !$0 { editingCategory = nil } })) {
+            if let editingCategory { CategoryEditorPage(existingName: editingCategory.name, income: editingCategory.income) }
+        }
+        .onChange(of: segment) { open = nil; renaming = nil }
         .onAppear { if open == nil, let fixture = store.settingsFixture?.openCategory { open = fixture } }
         .dsEdgeSwipeBack()
         #if os(iOS)
@@ -688,27 +695,33 @@ struct CategorySettingsView: View {
             if isOpen {
                 VStack(spacing: .zero) {
                     ForEach(category.subcategories, id: \.self) { sub in
-                        Text(sub).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(1)
-                            .frame(maxWidth: .infinity, minHeight: DS.Size.rowSub, alignment: .leading)
+                        if renaming?.category == category.name && renaming?.sub == sub {
+                            InlineEditField(label: "改名", initial: sub, placeholder: sub, identifier: "subcategoryName",
+                                            submitLabel: .done, selectsAll: true, keepsFocusAfterSave: false, showsLabel: false,
+                                            metrics: .subcategory, focused: $renameFocused, commit: { name in
+                                store.inlineUpdate("改名") { try CategoryModel.renameSubcategory(sub, in: category.name, to: name, income: income, ledger: &$0) }
+                            }) { renaming = nil }
                             .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
-                            .contentShape(Rectangle())
-                            .onLongPressGesture { menu = (category.name, sub) }
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityAction(named: "改名") { store.navigation.settingsSheet = .renameSubcategory(category: category.name, sub: sub, income: income) }
-                            .accessibilityIdentifier("subcategory_" + sub)
+                        } else {
+                            Text(sub).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2).lineLimit(1)
+                                .frame(maxWidth: .infinity, minHeight: DS.Size.rowSub, alignment: .leading)
+                                .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
+                                .contentShape(Rectangle())
+                                .onLongPressGesture { menu = (category.name, sub) }
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction(named: "改名") { renaming = (category.name, sub) }
+                                .accessibilityIdentifier("subcategory_" + sub)
+                        }
                     }
                     HStack(spacing: DS.Space.s12) {
-                        Button { store.navigation.settingsSheet = .addSubcategory(category: category.name, income: income) } label: {
-                            HStack(spacing: HomeSpec.gap6) {
-                                DSIconView(icon: .add, size: SettingsSpec.addIcon, color: DS.Color.accentInk)
-                                Text("添加小类").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.accentInk)
+                        InlineAddRow(title: "添加小类", identifier: "addSubcategory", separator: false) { name in
+                            withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
+                                store.inlineUpdate("添加小类") { try CategoryModel.addSubcategory(name, to: category.name, income: income, in: &$0) }
                             }
-                            .frame(minHeight: DS.Size.rowSub, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }.dsPressStyle().accessibilityIdentifier("addSubcategory")
+                        }
                         Spacer(minLength: DS.Space.s8)
                         if !category.isCatchAll {
-                            Button { store.navigation.settingsSheet = .editCategory(name: category.name, income: income) } label: {
+                            Button { editingCategory = (category.name, income) } label: {
                                 Text("编辑").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.ink2)
                                     .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.rowSub, alignment: .trailing)
                                     .contentShape(Rectangle())
@@ -755,7 +768,13 @@ struct DSActionMenu: View {
 
 struct AISettingsView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.dsReduceMotion) private var reduced
     @State private var available = false
+    @State private var keyRequest = 0
+    @State private var enabling = false
+    @State private var keyMenu = false
+    @State private var confirmingDelete = false
+    @State private var testing = false
 
     var body: some View {
         let _ = SettingsRenderCounts.hit("aiBody")
@@ -793,10 +812,13 @@ struct AISettingsView: View {
                         }
                     }
                     DSSettingsCard {
-                        Button { store.navigation.settingsSheet = .apiKey(enabling: false) } label: {
-                            DSSettingsRow(icon: nil, name: "密钥", valueTint: keyRowWarning == nil ? DS.Color.ink3 : DS.Color.warnInk,
-                                          accessory: .link(keyRowWarning ?? keyHint), separator: false)
-                        }.dsPressStyle().accessibilityIdentifier("openCloudKey")
+                        APIKeyRow(editRequest: keyRequest, enabling: enabling, hint: keyHint, warning: keyRowWarning,
+                                  onHold: { if hasKey { keyMenu = true } }) {
+                            enabling = false
+                            Task { available = await keyAvailable() }
+                        }
+                        .accessibilityAction(named: "测试连接") { if hasKey { testKey() } }
+                        .accessibilityAction(named: "删除密钥") { if hasKey { confirmingDelete = true } }
                         HStack(spacing: DS.Space.s8) {
                             Text("说话方式").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink)
                             Spacer(minLength: DS.Space.s8)
@@ -815,10 +837,33 @@ struct AISettingsView: View {
                     }.padding(.top, SettingsSpec.groupGap)
                 }
                 .padding(.horizontal, DS.Space.s16).padding(.top, DS.Space.s8).padding(.bottom, DS.Space.s28)
-            }.scrollIndicators(.hidden).accessibilityIdentifier("aiSettingsScroll")
+            }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).accessibilityIdentifier("aiSettingsScroll")
         }
         .background(DS.Color.bg.ignoresSafeArea())
+        .overlay {
+            if keyMenu {
+                ZStack {
+                    DS.Color.scrim.opacity(.zero).contentShape(Rectangle()).onTapGesture { keyMenu = false }.ignoresSafeArea()
+                    DSActionMenu(items: [
+                        .init(title: "测试连接") { keyMenu = false; testKey() },
+                        .init(title: "删除密钥", warning: true) { keyMenu = false; confirmingDelete = true },
+                    ])
+                }
+                .transition((reduced ? AnyTransition.opacity : .scale(scale: DSInteraction.floatScale).combined(with: .opacity))
+                    .animation(DSMotion.animation(.menu, reduceMotion: reduced, property: .opacity)))
+            }
+            if confirmingDelete {
+                SettingsConfirm(consequence: "删除后云端 AI 关闭。", action: "删除", cancel: { confirmingDelete = false }, confirm: deleteKey)
+            }
+        }
         .task(id: [preferences.cloudAIEnabled, IntelligenceRuntime.cloud.hasKeychainKey]) { available = await keyAvailable() }
+        .onAppear {
+            switch store.settingsFixture {
+            case .aiKey?: keyRequest &+= 1
+            case .aiKeyDelete?: confirmingDelete = true
+            default: break
+            }
+        }
         .dsEdgeSwipeBack()
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
@@ -852,8 +897,43 @@ struct AISettingsView: View {
         }.value
     }
 
+    private var hasKey: Bool { store.settingsFixture.map(\.hasSavedKey) ?? IntelligenceRuntime.cloud.hasKeychainKey }
+
+    private func testKey() {
+        guard !testing else { return }
+        if store.settingsFixture != nil { store.navigation.toast = "连接正常"; return }
+        guard let config = IntelligenceRuntime.cloud.configuration else { return }
+        testing = true
+        Task {
+            defer { testing = false }
+            let result = await DeepSeekClient(configuration: config).verifyKey()
+            IntelligenceRuntime.cloud.recordKeyCheck(result)
+            if case .connected = result {
+                store.ask.clearFailure()
+                store.navigation.toast = "连接正常"
+            } else {
+                store.navigation.toast = APIKeyRow.reason(result)
+            }
+        }
+    }
+
+    private func deleteKey() {
+        confirmingDelete = false
+        Task {
+            if store.settingsFixture == nil {
+                do { try await Task.detached(priority: .userInitiated) { try APIKeyStore.shared.delete() }.value }
+                catch { store.navigation.error = error.localizedDescription; return }
+                IntelligenceRuntime.cloud.clearUnavailable()
+                IntelligenceRuntime.cloud.refresh(); await IntelligenceRuntime.cloud.waitForRefresh()
+            }
+            store.ask.clearFailure()
+            store.update("云端 AI", entryMotion: false, showToast: false) { $0.preferences.cloudAIEnabled = false }
+            available = await keyAvailable()
+        }
+    }
+
     private func setCloud(_ on: Bool) {
-        if on && !available { store.navigation.settingsSheet = .apiKey(enabling: true); return }
+        if on && !available { enabling = true; keyRequest &+= 1; return }
         if on {
             IntelligenceRuntime.cloud.clearUnavailable()
             store.ask.clearFailure()
@@ -878,7 +958,10 @@ struct AccountEditView: View {
                 ScrollView {
                     VStack(spacing: SettingsSpec.groupGap) {
                         DSSettingsCard(leading: DS.Space.s16) {
-                            row("名称", account.name, first: true, id: "editAccountName") { store.navigation.settingsSheet = .accountName(accountID) }
+                            InlineEditRow(label: "名称", value: account.name, identifier: "editAccountName") { name in
+                                if let reason = AccountFormCheck.nameProblem(name, excluding: accountID, in: store.ledger.current)?.message { return .problem(reason) }
+                                return store.inlineUpdate("名称") { try Accounts.update(accountID, .init(name: name), in: &$0, now: Dates.now) }
+                            }
                             row("类型", type.title, id: "editAccountType") { store.navigation.settingsSheet = .accountType(accountID) }
                         }
                         if account.kind == .credit {
@@ -901,7 +984,7 @@ struct AccountEditView: View {
                         }
                     }
                     .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s8).padding(.bottom, DS.Space.s28)
-                }.scrollIndicators(.hidden).accessibilityIdentifier("accountEditScroll")
+                }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).accessibilityIdentifier("accountEditScroll")
             }
             .background(DS.Color.bg.ignoresSafeArea())
             .overlay {

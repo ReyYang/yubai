@@ -58,8 +58,11 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap(); name.typeText("Netflix")
         label("fixedFlowIcon", contains: "Netflix")
-        let amount = app.textFields["fixedFlowAmount"]
-        amount.tap(); amount.typeText("68")
+        // 金额 takes the slot's keypad; the system keyboard steps down for it.
+        tap("fixedFlowAmount")
+        keys("68")
+        let amount = element("fixedFlowAmount")
+        XCTAssertTrue(UIConditionWait.run(timeout: 8, read: { (amount.value as? String)?.contains("68") == true }))
         // The tile takes the keyboard down as it opens 图标.
         tap("fixedFlowIcon")
         XCTAssertTrue(element("planIconSheet").waitForExistence(timeout: 5))
@@ -141,14 +144,20 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         let name = app.textFields["fixedFlowTitle"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap(); name.typeText("房租")
-        let amount = app.textFields["fixedFlowAmount"]
-        amount.tap(); amount.typeText("3000")
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         // The editor's own identifier covers its children's, so 加上 is found by label.
         let add = app.buttons["加上"]
         XCTAssertTrue(waitForStableFrame(add))
         XCTAssertLessThanOrEqual(add.frame.maxY, keyboard.frame.minY, "加上 \(add.frame) under the keyboard \(keyboard.frame)")
+        // The amount swaps the keyboard for the keypad in the same slot; 加上 stays above it.
+        tap("fixedFlowAmount")
+        keys("3000")
+        // The editor's identifier covers the slot's, so the keypad's top row stands for it.
+        let topKey = element("keypad_1")
+        XCTAssertTrue(topKey.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForStableFrame(add))
+        XCTAssertLessThanOrEqual(add.frame.maxY, topKey.frame.minY, "加上 \(add.frame) under the keypad \(topKey.frame)")
         XCTAssertTrue(add.isHittable)
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "fixedFlowKeyboard"; shot.lifetime = .keepAlways; self.add(shot)
         add.tap()
@@ -167,31 +176,30 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         label("settingsCycle", contains: "每月 15 日")
     }
 
-    func testCloudSwitchWithoutKeyOpensKeySheet() {
+    func testKeyRowEditsInPlace() {
         launch(["-YubaiSettingsFixture", "ai"])
         XCTAssertTrue(element("aiSettingsScroll").waitForExistence(timeout: 5))
-        label("openCloudKey", contains: "sk-…3f2a")
+        let key = element("openCloudKey")
+        XCTAssertTrue(UIConditionWait.run(timeout: 8, read: { (key.value as? String)?.contains("sk-…3f2a") == true }), "\(String(describing: key.value))")
         tap("assistantTone_温和")
         XCTAssertTrue(element("assistantTone_温和").isSelected)
+        // Tapping the row opens the field right there; no sheet slides up over the page.
         tap("openCloudKey")
-        XCTAssertTrue(element("apiKeySheet").waitForExistence(timeout: 5))
-        XCTAssertTrue(element("apiKeyCard").exists)
-        XCTAssertTrue(element("apiKeyTest").exists)
-        XCTAssertTrue(element("apiKeyDelete").exists)
-        tap("apiKeyReplace")
         XCTAssertTrue(element("apiKeyField").waitForExistence(timeout: 5))
-        XCTAssertFalse(element("apiKeySave").isEnabled)
+        XCTAssertTrue(element("aiSettingsScroll").exists)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "apiKeyInline"; shot.lifetime = .keepAlways; add(shot)
     }
 
     func testAddAccountFromAssetsAndArchiveFromEdit() {
         launch(["-YubaiAssetsFixture"])
         tap("overviewAddAccount")
-        XCTAssertTrue(element("accountAddSheet").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("accountAddPage").waitForExistence(timeout: 5))
         tap("accountType_credit")
         keys("1200")
         label("accountBalance", contains: "1,200")
         tap("saveAccount")
-        XCTAssertTrue(waitForDisappearance(element("accountAddSheet")))
+        XCTAssertTrue(waitForDisappearance(element("accountAddPage")))
         XCTAssertTrue(element("overviewAccount_信用卡").waitForExistence(timeout: 5))
         label("overviewAccount_信用卡", contains: "−1,200.00")
         tap("overviewAccount_信用卡")
@@ -238,10 +246,11 @@ final class Batch4SettingsRebuildTests: YubaiUITestCase {
         label("onboardSavingAmount", contains: "3,700")
         tap("onboardNext")
         waitForStepCrossfade()
+        // The balance opens in place under the tile and takes the keypad; tapping the tile again folds it.
         tap("onboardAccount_储蓄卡"); tap("onboardAccount_储蓄卡")
-        XCTAssertTrue(element("accountAddSheet").waitForExistence(timeout: 5))
-        keys("32180"); tap("saveAccount")
-        XCTAssertTrue(waitForDisappearance(element("accountAddSheet")))
+        XCTAssertTrue(element("onboardBalancePanel").waitForExistence(timeout: 5))
+        keys("32180"); tap("onboardAccount_储蓄卡")
+        XCTAssertTrue(waitForDisappearance(element("onboardBalancePanel")))
         label("onboardLiquidCash", contains: "32,180.00")
         tap("onboardNext")
         XCTAssertTrue(waitForDisappearance(element("onboardScene")))

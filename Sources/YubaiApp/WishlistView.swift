@@ -50,7 +50,7 @@ struct WishlistView: View {
                     }.buttonStyle(TextLinkStyle()).accessibilityLabel("写一个心愿").accessibilityIdentifier("addWishButton")
                 }
             }
-            .dsDrawerSheet(isPresented: $addingWish, style: .tall) { NavigationStack { WishEditor() }.environment(store).appErrors().yubaiSheetBackground() }
+            .navigationDestination(isPresented: $addingWish) { WishEditor().pushedForm() }
             .onChange(of: phase) { _, value in if value == .active { now = Dates.now } }
     }
     private func followUpCard(_ wish: WishItem) -> some View {

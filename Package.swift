@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Yubai",
-    platforms: [.macOS(.v14), .iOS(.v26)],
+    platforms: [.macOS(.v15), .iOS(.v26)],
     products: [
         .library(name: "YubaiCore", targets: ["YubaiCore"]),
         .library(name: "CUITestWatchdog", targets: ["CUITestWatchdog"])

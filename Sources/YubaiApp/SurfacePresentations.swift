@@ -53,6 +53,8 @@ struct SurfacePresentations {
 
 struct SurfaceNavigation {
     fileprivate weak var host: SurfacePresentationState? = nil
+    /// This surface has a stack to push onto.
+    var available: Bool { host != nil }
     @MainActor func push<Content: View>(@ViewBuilder content: () -> Content) {
         guard let host else { assertionFailure("Missing stable navigation host"); return }
         host.destination = SurfacePresentation(content: AnyView(content()))
