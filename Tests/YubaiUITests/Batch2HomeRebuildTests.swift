@@ -73,13 +73,17 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         let shopping = wait("editBudget_购物", type: .button)
         let food = wait("editBudget_吃饭", type: .button)
         XCTAssertLessThan(food.frame.minY, shopping.frame.minY)
-        // List.onMove outside EditMode reorders through the system drag session, which proposes the drop
-        // only after the finger rests on the target: hold before lifting, and drop on the upper part of 吃饭
-        // (its center lands after it). Releasing on arrival, as before, put 购物 back where it was.
-        let shoppingHandle = wait("dragBudget_购物").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let aboveFood = wait("dragBudget_吃饭").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
-        shoppingHandle.press(forDuration: 1, thenDragTo: aboveFood, withVelocity: .default, thenHoldForDuration: 1)
-        XCTAssertTrue(UIConditionWait.run(timeout: 6, read: { shopping.frame.minY < food.frame.minY }))
+        // List.onMove outside EditMode reorders through the system drag session: press to lift, rest on the
+        // upper part of 吃饭 (its center lands after it) until the drop is proposed, then let go. On a loaded
+        // CI simulator about 1 lift in 10 never becomes a drag and the row settles back unchanged, so retry.
+        var moved = false
+        for _ in 1...3 where !moved {
+            wait("dragBudget_购物").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 1.5, thenDragTo: wait("dragBudget_吃饭").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)),
+                       withVelocity: .slow, thenHoldForDuration: 1.5)
+            moved = UIConditionWait.run(timeout: 4, read: { shopping.frame.minY < food.frame.minY })
+        }
+        XCTAssertTrue(moved, "购物 should move above 吃饭")
         shopping.tap()
         let keypadAmount = wait("budgetKeypadAmount")
         let cancel = wait("cancelBudgetKeypad", type: .button)
