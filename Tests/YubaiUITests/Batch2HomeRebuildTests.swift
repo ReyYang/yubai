@@ -73,7 +73,11 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         let shopping = wait("editBudget_购物", type: .button)
         let food = wait("editBudget_吃饭", type: .button)
         XCTAssertLessThan(food.frame.minY, shopping.frame.minY)
-        wait("dragBudget_购物").press(forDuration: 1, thenDragTo: wait("dragBudget_吃饭"))
+        // List.onMove outside EditMode reorders through the system drag session: hold to lift, move slowly,
+        // and pause before lifting the finger. Drop on the upper part of 吃饭, since its center lands after it.
+        let shoppingHandle = wait("dragBudget_购物").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let aboveFood = wait("dragBudget_吃饭").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+        shoppingHandle.press(forDuration: 1, thenDragTo: aboveFood, withVelocity: .slow, thenHoldForDuration: 0.5)
         XCTAssertTrue(UIConditionWait.run(timeout: 6, read: { shopping.frame.minY < food.frame.minY }))
         shopping.tap()
         let keypadAmount = wait("budgetKeypadAmount")
