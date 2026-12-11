@@ -62,8 +62,11 @@ final class SettingsHubTests: YubaiUITestCase {
         openProfile()
         XCTAssertEqual(back.count, 1)
         XCTAssertTrue(waitForStableFrame(back.firstMatch))
+        // The synthesized drag stops dead before it lifts, so the pop completes on distance alone (past half the
+        // width). On a loaded simulator the gesture is recognized late and tracks short of the finger: a swipe to 70%
+        // was seen to leave the page at about half and snap back. Swipe nearly across so the tracked part stays well past half.
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 2, dy: 0))
-        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: app.frame.width * 0.7, dy: 0)))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: app.frame.width * 0.95, dy: 0)))
         XCTAssertTrue(any("wishesHubPage").waitForExistence(timeout: 5))
         XCTAssertTrue(waitForDisappearance(any("profilePage")))
     }
