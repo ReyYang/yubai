@@ -1,9 +1,9 @@
 #if os(iOS) && canImport(AppIntents)
 import AppIntents
 
-/// Intents here are shared by the app and the widget extension. Both declare a package that includes
-/// this one, so Xcode extracts these intents' metadata into each bundle.
-public struct YubaiWidgetSupportIntents: AppIntentsPackage {}
+// Shared by the app and the widget extension through a static library: Xcode merges these intents'
+// metadata into each bundle that links it, so no AppIntentsPackage is declared (Apple, WWDC25
+// "Get to know App Intents": the package type is for code not compiled into a static library).
 
 public enum CaptureDestination: String, AppEnum {
     case add, screenshot

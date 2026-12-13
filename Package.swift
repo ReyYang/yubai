@@ -33,8 +33,9 @@ let package = Package(
 #if !os(Linux)
 package.products.append(.library(name: "YubaiDesignSystem", targets: ["YubaiDesignSystem"]))
 package.targets.append(.target(name: "YubaiDesignSystem", dependencies: ["YubaiCore"], exclude: ["AGENTS.md", "CLAUDE.md"]))
-// Shared by the app and the widget extension: the snapshot bridge and the control intents.
-package.products.append(.library(name: "YubaiWidgetSupport", targets: ["YubaiWidgetSupport"]))
+// Shared by the app and the widget extension: the snapshot bridge and the control intents. Static, so
+// Xcode merges the intents' App Intents metadata into both bundles without an AppIntentsPackage.
+package.products.append(.library(name: "YubaiWidgetSupport", type: .static, targets: ["YubaiWidgetSupport"]))
 package.targets.append(.target(name: "YubaiWidgetSupport", dependencies: ["YubaiCore"]))
 package.targets.append(.executableTarget(
     name: "YubaiApp",

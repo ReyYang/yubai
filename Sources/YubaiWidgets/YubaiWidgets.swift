@@ -6,10 +6,6 @@ import YubaiCore
 import YubaiDesignSystem
 import YubaiWidgetSupport
 
-/// The control intents live in YubaiWidgetSupport; including its package extracts them into the extension.
-struct YubaiWidgetIntents: AppIntentsPackage {
-    static var includedPackages: [any AppIntentsPackage.Type] { [YubaiWidgetSupportIntents.self] }
-}
 @main struct YubaiWidgets: WidgetBundle {
     var body: some Widget {
         CaptureWidget()

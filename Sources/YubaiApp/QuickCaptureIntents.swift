@@ -137,10 +137,6 @@ struct ScreenshotCaptureIntent: AppIntent {
         AppStore.shared.requestCaptureSheet(.screenshotCapture(bytes)); return .result()
     }
 }
-/// The control intents live in YubaiWidgetSupport; including its package extracts them into the app.
-struct YubaiAppIntents: AppIntentsPackage {
-    static var includedPackages: [any AppIntentsPackage.Type] { [YubaiWidgetSupportIntents.self] }
-}
 struct YubaiQuickShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: CaptureEntryIntent(), phrases: ["用\(.applicationName)记一笔", "\(.applicationName)记一笔"], shortTitle: "记一笔", systemImageName: "plus")
