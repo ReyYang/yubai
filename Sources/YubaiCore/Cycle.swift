@@ -96,7 +96,7 @@ extension Finance {
             return confirmations[day] == nil && (current.map { original > $0.occurrence } ?? true)
         }
         // A weekend payday moved to Friday is due, and ends the cycle, on that Friday.
-        let arrival: (Date) -> Date = ledger.preferences.shiftsWeekendPayday && plan.frequency == .monthly ? CycleStart.shifted : { $0 }
+        let arrival: (Date) -> Date = ledger.preferences.shiftsWeekendPayday && plan.frequency == .monthly ? { CycleStart.shifted($0) } : { $0 }
         let late = remaining.first { arrival($0) <= today && plan.originalOccurrenceDate(on: $0) >= since }
         let next = remaining.first { arrival($0) > max(start, today) }.map(arrival) ?? Dates.addDays(1, to: base.end)
         return CycleInfo(start: start, end: late == nil ? Dates.addDays(-1, to: next) : today,

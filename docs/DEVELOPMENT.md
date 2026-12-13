@@ -1,6 +1,6 @@
 # 开发与验证
 
-Xcode 26 / Apple SDK，Swift 5 语言模式；最低 iOS 26，只做 iPhone。`Package.swift` 声明 macOS 15（`ScrollPosition` 需 macOS 15）并保留 `#if os(iOS)` 外壳，仅用于在 Mac / CI 上跑 `swift test`（`YubaiAppTests`）；App 本身无 Mac 版。Linux 的 Core 构建与单元测试走下方 SwiftPM 路径；Apple 应用与 UI 在 Xcode 或 macOS CI 验证。
+Xcode 26 / Apple SDK；包级 Swift 5 语言模式，`YubaiCore` 单目标为 Swift 6（严格并发检查）；最低 iOS 26，只做 iPhone。`Package.swift` 声明 macOS 15（`ScrollPosition` 需 macOS 15）并保留 `#if os(iOS)` 外壳，仅用于在 Mac / CI 上跑 `swift test`（`YubaiAppTests`）；App 本身无 Mac 版。Linux 的 Core 构建与单元测试走下方 SwiftPM 路径；Apple 应用与 UI 在 Xcode 或 macOS CI 验证。
 
 ## 目录职责
 
@@ -8,7 +8,8 @@ Xcode 26 / Apple SDK，Swift 5 语言模式；最低 iOS 26，只做 iPhone。`P
 - `Sources/YubaiApp/State`：App 状态，按块拆成各自 `@Observable` 的对象，`AppStore` 只做组合与协调；规则见 [State/AGENTS.md](../Sources/YubaiApp/State/AGENTS.md)。
 - `Sources/YubaiDesignSystem`：独立设计系统模块（Apple 平台专用，只依赖 `YubaiCore`）：`Tokens/` 里的 `DSTheme` / `DSMotion` 由 `design-tokens.json` 生成，另有 `DS*` 组件、Remix Icon 路径与修饰符；App 与小组件链接 `YubaiDesignSystem` 产品，hosted 快照测试复用宿主 App 里的那一份。规则见 [YubaiDesignSystem/AGENTS.md](../Sources/YubaiDesignSystem/AGENTS.md)。
 - `Sources/YubaiCore`：纯 Swift 业务核心（**schema 4**，兼容 schema 1–3）、独立双池财务计算、导入解析与去重、ChangeSet、助手工具、加密备份与原子存储。持久化不变量与计算边界见 [YubaiCore/AGENTS.md](../Sources/YubaiCore/AGENTS.md)。
-- `Sources/YubaiWidgets`：iOS 26 锁屏 / 主屏小组件与 ControlWidget，通过 App Group 共享只读快照。
+- `Sources/YubaiWidgetSupport`：App 与小组件共用的包产品（Apple 平台专用，只依赖 `YubaiCore`）：快照桥 `CaptureSnapshotBridge` 与控件意图 `OpenCaptureControlIntent`（声明 `AppIntentsPackage`，App 启动时向 `CaptureControlRouter` 注册打开方式）。共享代码一律走包产品，生成器不把某个 target 的源文件编进另一个 target。
+- `Sources/YubaiWidgets`：iOS 26 锁屏 / 主屏小组件与 ControlWidget，通过 App Group 共享只读快照；App Group 是否启用只看 Info.plist 的 `YubaiAppGroupIdentifier`（`YUBAI_APP_GROUP = NO` 时为空），不靠编译条件。
 - `Tests/YubaiCoreTests`：核心计算、迁移、整理、撤销、隐私与备份单测（全合成夹具，`SampleData.swift` 仅属测试目标）。
 - `Tests/YubaiAppTests`：macOS SwiftPM App 状态与交互逻辑单测。
 - `Tests/YubaiDesignSystemTests` / `Tests/YubaiUITests`：hosted 快照测试与离线 UI 流程测试。

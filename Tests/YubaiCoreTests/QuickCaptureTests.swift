@@ -222,3 +222,16 @@ final class QuickCaptureTests: XCTestCase {
         XCTAssertTrue(ledger.classificationMemory.isEmpty)
     }
 }
+
+final class QuickCaptureSharingTests: XCTestCase {
+    func testOnlyAnExpandedGroupIdentifierEnablesTheSharedSnapshot() {
+        XCTAssertEqual(QuickCaptureSharing.appGroupIdentifier(infoValue: "group.app.yubai.personal"), "group.app.yubai.personal")
+        XCTAssertEqual(QuickCaptureSharing.appGroupIdentifier(infoValue: " group.app.yubai.personal\n"), "group.app.yubai.personal")
+        // YUBAI_APP_GROUP = NO leaves the Info.plist value empty: entry-only widgets, no container access.
+        XCTAssertNil(QuickCaptureSharing.appGroupIdentifier(infoValue: ""))
+        XCTAssertNil(QuickCaptureSharing.appGroupIdentifier(infoValue: nil))
+        XCTAssertNil(QuickCaptureSharing.appGroupIdentifier(infoValue: "$(YUBAI_APP_GROUP_IDENTIFIER)"))
+        XCTAssertNil(QuickCaptureSharing.appGroupIdentifier(infoValue: "app.yubai.personal"))
+        XCTAssertNil(QuickCaptureSharing.appGroupIdentifier(infoValue: 1))
+    }
+}

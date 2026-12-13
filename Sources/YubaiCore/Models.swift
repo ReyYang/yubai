@@ -25,17 +25,18 @@ public enum Money {
         return cents
     }
     /// 「¥1,234.56」, or with `currency: false` 「1,234.56」; negative 「-¥12.00」 / 「-12.00」.
+    /// Pure integer arithmetic: no shared formatter, locale or ICU state, so any thread may call it.
     public static func text(_ cents: Int64, currency: Bool = true) -> String {
-        (currency ? withSymbol : plain).string(from: NSDecimalNumber(decimal: Decimal(cents) / 100)) ?? "0.00"
-    }
-    // Made once: lists format an amount per row. Formatting is thread-safe.
-    nonisolated(unsafe) private static let withSymbol = formatter(.currency)
-    nonisolated(unsafe) private static let plain = formatter(.decimal)
-    private static func formatter(_ style: NumberFormatter.Style) -> NumberFormatter {
-        let f = NumberFormatter(); f.locale = Locale(identifier: "zh_CN")
-        f.numberStyle = style; f.currencySymbol = "¥"
-        f.minimumFractionDigits = 2; f.maximumFractionDigits = 2; f.roundingMode = .halfUp
-        return f
+        let magnitude = cents.magnitude
+        let whole = String(magnitude / 100)
+        var text = cents < 0 ? "-" : ""
+        if currency { text += "¥" }
+        for (index, digit) in whole.enumerated() {
+            if index > 0, (whole.count - index) % 3 == 0 { text.append(",") }
+            text.append(digit)
+        }
+        let fraction = magnitude % 100
+        return text + (fraction < 10 ? ".0" : ".") + String(fraction)
     }
     public static func input(_ cents: Int64) -> String { NSDecimalNumber(decimal: Decimal(cents) / 100).stringValue }
     /// Ungrouped text with exactly two decimal places for editable amounts.

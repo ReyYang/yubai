@@ -1,6 +1,6 @@
 import Foundation
 #if canImport(FoundationNetworking)
-import FoundationNetworking
+@preconcurrency import FoundationNetworking
 #endif
 
 /// Bounded retries for import organization only. Header values never enter logs.
@@ -573,7 +573,7 @@ public struct DeepSeekClient: ChatTransport {
 
     /// `DEEPSEEK_BASE_URL` should be the API root (e.g. `https://api.deepseek.com` or `…/v1`), not the full completions path.
     public static func chatCompletionsURL(baseURL: URL) -> URL {
-        var root = baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let root = baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         if root.hasSuffix("/chat/completions") {
             return URL(string: root)!
         }

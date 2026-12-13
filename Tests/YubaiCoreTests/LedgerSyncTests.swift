@@ -354,3 +354,30 @@ extension LedgerSyncTests {
         }
     }
 }
+
+final class FileLedgerVersionSourceConcurrencyTests: XCTestCase {
+    func testConcurrentListingAndValidationShareOneConsistentSnapshot() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yubai-version-source-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = LedgerRepository(directory: root)
+        var ledger = Ledger(); let account = Account(name: "现金"); ledger.accounts = [account]
+        ledger.entries = [Entry(amount: 1234, accountID: account.id, title: "午饭")]
+        try repository.save(ledger)
+        let source = FileLedgerVersionSource(repository: repository)
+        XCTAssertThrowsError(try source.validate(), "nothing listed yet, so the file on disk counts as changed")
+        let failures = NSLock(); nonisolated(unsafe) var errors: [Error] = []
+        DispatchQueue.concurrentPerform(iterations: 64) { index in
+            do {
+                if index.isMultiple(of: 2) { XCTAssertEqual(try source.versions().map(\.id), ["current"]) }
+                else { _ = try? source.validate(); try source.markResolved() }
+            } catch { failures.withLock { errors.append(error) } }
+        }
+        XCTAssertTrue(errors.isEmpty, "\(errors)")
+        XCTAssertNoThrow(try source.validate())
+        var changed = ledger; changed.entries[0].title = "晚饭"
+        try repository.save(changed)
+        XCTAssertThrowsError(try source.validate()) { XCTAssertEqual($0 as? LedgerSyncError, .changed) }
+        _ = try source.versions()
+        XCTAssertNoThrow(try source.validate())
+    }
+}

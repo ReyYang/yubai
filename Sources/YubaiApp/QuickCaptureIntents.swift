@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import YubaiCore
 import YubaiDesignSystem
+import YubaiWidgetSupport
 
 struct CaptureEntryIntent: AppIntent {
     static let title: LocalizedStringResource = "记一笔"
@@ -135,6 +136,10 @@ struct ScreenshotCaptureIntent: AppIntent {
         if let bytes, bytes.count > 50 * 1024 * 1024 { throw YubaiError.invalid("图片请小于 50 MB。") }
         AppStore.shared.requestCaptureSheet(.screenshotCapture(bytes)); return .result()
     }
+}
+/// The control intents live in YubaiWidgetSupport; including its package extracts them into the app.
+struct YubaiAppIntents: AppIntentsPackage {
+    static var includedPackages: [any AppIntentsPackage.Type] { [YubaiWidgetSupportIntents.self] }
 }
 struct YubaiQuickShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
