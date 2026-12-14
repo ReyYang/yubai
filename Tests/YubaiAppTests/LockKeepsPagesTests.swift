@@ -1,6 +1,7 @@
 #if DEBUG
 import XCTest
 import YubaiCore
+import YubaiDesignSystem
 @testable import YubaiApp
 
 /// YHU-31: the lock covers the app from its own window and takes nothing down. Whatever was open when the app
