@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Canvas numbers the shared components draw with. The app adds its page-only
-/// numbers in an extension in `Sources/YubaiApp/HomeSpec.swift`.
+/// numbers in an extension in `Sources/YubaiApp/Features/Home/HomeSpec.swift`.
 public enum HomeSpec {
     public static let heroLabelGap: CGFloat = 2 // canvas Home.dc.html: 还能花 label
     static let heroDailyBottom: CGFloat = 5 // canvas Home.dc.html: daily allowance

@@ -16,7 +16,7 @@
 | 视觉品味、Token/图标/动效、键盘承载、无障碍底线与评审流程 | [DESIGN.md](DESIGN.md) |
 | 现行界面统一词汇表与禁止旧词 | [CONTEXT.md](CONTEXT.md) |
 | `YubaiCore` 持久化不变量、Schema 4 与核心计算边界 | [Sources/YubaiCore/AGENTS.md](Sources/YubaiCore/AGENTS.md) |
-| `YubaiApp/State` 状态分域与 `AppStore` 协调规则 | [Sources/YubaiApp/State/AGENTS.md](Sources/YubaiApp/State/AGENTS.md) |
+| `YubaiApp/State` 状态分域与 `AppStore` 协调规则 | [Sources/YubaiApp/App/State/AGENTS.md](Sources/YubaiApp/App/State/AGENTS.md) |
 | `YubaiDesignSystem` Token、组件与动效角色速查及模块边界 | [Sources/YubaiDesignSystem/AGENTS.md](Sources/YubaiDesignSystem/AGENTS.md) |
 | 本地构建、签名、iCloud、存储与 CI 说明 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
 | 助手工具、长期记忆、外发脱敏与隐私边界 | [docs/ASSISTANT.md](docs/ASSISTANT.md) |
@@ -39,7 +39,7 @@ python3 scripts/check_docs.py                     # 文档断链、行数门禁�
 python3 -m unittest discover -s scripts/tests     # 脚本与工程生成器单测
 ```
 
-- 增删 `Sources/YubaiApp`、`Sources/YubaiWidgets` 或测试 Swift 文件后，运行 `python3 scripts/generate-project.py` 并提交更新后的 `Yubai.xcodeproj`；修改 `design-tokens.json` 后运行 `python3 scripts/generate-design-tokens.py`；在模块目录增删 `.md` 时同步更新 `Package.swift` 的 `exclude` 列表。
+- Xcode 工程用文件夹同步组，增删或搬动 Swift 文件不用改 `Yubai.xcodeproj`；只有改 target、编译设置或同步组例外时才运行 `python3 scripts/generate-project.py` 并提交结果；修改 `design-tokens.json` 后运行 `python3 scripts/generate-design-tokens.py`；在模块目录增删 `.md` 时同步更新 `Package.swift` 的 `exclude` 列表并重跑生成器（同步组把 `.md` 排除出包）。
 - **分层 CI（公开仓免费；若改私有仓先问 owner）**：
   - **常规 PR 自动快检**：`Linux Core`（工程一致性 + 静态与文档门禁 + `YubaiCore` 单测）与 `macOS PR`（`YubaiAppTests` + iOS Simulator 轻量编译）随 `pull_request` 自动运行。
   - **UI 改版按需全检**：给 PR 打 `ios-verify` 标签触发 `.github/workflows/ios-verify.yml`（全套单测 + `YubaiUITests` + 导出截图）；重型快照/录屏 `.github/workflows/design-system.yml` 保持手动触发。

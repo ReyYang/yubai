@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Canvas numbers the shared components draw with. The app adds its page-only
-/// numbers in an extension in `Sources/YubaiApp/EntrySpec.swift`.
+/// numbers in an extension in `Sources/YubaiApp/Features/Entry/EntrySpec.swift`.
 public enum EntrySpec {
     public static let midpoint: CGFloat = 0.5 // SPEC §§2, 6, center tab and pill rows
     public static let gap: CGFloat = 6 // SPEC §§3–4

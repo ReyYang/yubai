@@ -10,7 +10,7 @@ docs/brand-icons/svg/ 保留彩色原稿，Assets.xcassets 里放本脚本的输
 
 用法（依赖 picosvg、skia-pathops，pip 安装）：
   python3 scripts/brand-glyphs.py <彩色 SVG 目录> <输出目录>
-输出后人工比对一遍再拷进 Sources/YubaiApp/Assets.xcassets/Brand-<slug>.imageset/。
+输出后人工比对一遍再拷进 Sources/YubaiApp/App/Assets.xcassets/Brand-<slug>.imageset/。
 """
 import re, sys, glob, os, json
 from picosvg.svg import SVG

@@ -40,8 +40,7 @@ package.targets.append(.target(name: "YubaiWidgetSupport", dependencies: ["Yubai
 package.targets.append(.executableTarget(
     name: "YubaiApp",
     dependencies: ["YubaiCore", "YubaiDesignSystem", "YubaiWidgetSupport", "CUITestWatchdog"],
-    exclude: ["Info.plist", "Assets.xcassets", "State/AGENTS.md", "State/CLAUDE.md", "PrivacyInfo.xcprivacy", "Yubai-iCloud.entitlements",
-              "Yubai-AppGroup.entitlements", "Yubai-iCloud-AppGroup.entitlements"]
+    exclude: ["App/Assets.xcassets", "App/PrivacyInfo.xcprivacy", "App/State/AGENTS.md", "App/State/CLAUDE.md"]
 ))
 package.targets.append(.testTarget(name: "YubaiAppTests", dependencies: ["YubaiApp", "YubaiDesignSystem"]))
 #endif

@@ -5,7 +5,7 @@
 ## 目录与边界
 
 - `Tokens/`：`DSTheme.swift`、`DSMotion.swift`（由 `design-tokens.json` 生成，不手改）、`DSInteraction`、`DSLayout`（整数数量常量，不把几何 token 强转 `Int`）及存量 `Yubai*` 。
-- `Specs/`：共享部件数字规格；页面独有规格留 `Sources/YubaiApp/<名称>Spec.swift`。
+- `Specs/`：共享部件数字规格；页面独有规格留 `Sources/YubaiApp/Features/<功能>/<名称>Spec.swift`。
 - `Components/`、`Modifiers/`、`Surfaces/`、`Styles/`、`Layouts/`、`Gestures/`、`Input/`、`Icons/`、`Environment/`：通用组件与修饰符，命名与主类型保持一致。
 - `Testing/`：`DSUITestHooks.swift` 由 App 启动注入，模块不直接读启动参数（仅 `Diagnostics/OverviewRenderCounts.swift` 例外）。
 - **依赖方向**：不 import 业务页面、`AppStore`、`Destination`、`UITestSupport`，不放 fixture 与业务规则；仅将 App / 小组件 / 测试必需的类型与 `init` 标 `public`。

@@ -4,8 +4,12 @@ Xcode 26 / Apple SDK；包级 Swift 5 语言模式，`YubaiCore` 单目标为 Sw
 
 ## 目录职责
 
-- `Sources/YubaiApp`：SwiftUI 界面（延续余白设计语言与 `DS*` 组件体系，详见 [DESIGN.md](../DESIGN.md)）、共享组件、小组件与快捷入口支持。
-- `Sources/YubaiApp/State`：App 状态，按块拆成各自 `@Observable` 的对象，`AppStore` 只做组合与协调；规则见 [State/AGENTS.md](../Sources/YubaiApp/State/AGENTS.md)。
+- `Sources/YubaiApp`：SwiftUI 界面（延续余白设计语言与 `DS*` 组件体系，详见 [DESIGN.md](../DESIGN.md)），按业务垂直切片：
+  - `App/`：入口与根导航（`YubaiApp.swift`）、`State/`、锁屏、同步、备份、每周推送、App Intents 与 UI 测试支持，以及 `Assets.xcassets` / `PrivacyInfo.xcprivacy`。
+  - `Features/Home`（账本）、`Features/Entry`（记一笔、拍票据、导入）、`Features/Overview`（全景、存钱、预算、心愿单）、`Features/Ask`（问余白）、`Features/Settings`、`Features/Onboarding`：每个功能自带页面、`*Spec.swift` 与 `*Fixture.swift`。
+  - `Shared/`：两个以上功能共用的页面骨架、键盘与弹层容器、输入部件。
+  - 功能之间只经 `Destination` 路由与 `AppStore` 协调，不互相调用对方的页面内部实现；只被一个功能用的代码放回那个功能。
+- `Sources/YubaiApp/App/State`：App 状态，按块拆成各自 `@Observable` 的对象，`AppStore` 只做组合与协调；规则见 [State/AGENTS.md](../Sources/YubaiApp/App/State/AGENTS.md)。
 - `Sources/YubaiDesignSystem`：独立设计系统模块（Apple 平台专用，只依赖 `YubaiCore`）：`Tokens/` 里的 `DSTheme` / `DSMotion` 由 `design-tokens.json` 生成，另有 `DS*` 组件、Remix Icon 路径与修饰符；App 与小组件链接 `YubaiDesignSystem` 产品，hosted 快照测试复用宿主 App 里的那一份。规则见 [YubaiDesignSystem/AGENTS.md](../Sources/YubaiDesignSystem/AGENTS.md)。
 - `Sources/YubaiCore`：纯 Swift 业务核心（**schema 4**，兼容 schema 1–3）、独立双池财务计算、导入解析与去重、ChangeSet、助手工具、加密备份与原子存储。持久化不变量与计算边界见 [YubaiCore/AGENTS.md](../Sources/YubaiCore/AGENTS.md)。
 - `Sources/YubaiWidgetSupport`：App 与小组件共用的包产品（Apple 平台专用，只依赖 `YubaiCore`）：快照桥 `CaptureSnapshotBridge` 与控件意图 `OpenCaptureControlIntent`（静态库，Xcode 把意图元数据并入链接它的 App 与小组件，不声明 `AppIntentsPackage`；App 启动时向 `CaptureControlRouter` 注册打开方式）。共享代码一律走包产品，生成器不把某个 target 的源文件编进另一个 target。
@@ -13,7 +17,8 @@ Xcode 26 / Apple SDK；包级 Swift 5 语言模式，`YubaiCore` 单目标为 Sw
 - `Tests/YubaiCoreTests`：核心计算、迁移、整理、撤销、隐私与备份单测（全合成夹具，`SampleData.swift` 仅属测试目标）。
 - `Tests/YubaiAppTests`：macOS SwiftPM App 状态与交互逻辑单测。
 - `Tests/YubaiDesignSystemTests` / `Tests/YubaiUITests`：hosted 快照测试与离线 UI 流程测试。
-- `scripts/generate-project.py`：生成 App、Widget 与各测试 target 的工程引用与共享 scheme。增删 Swift 源文件后运行并提交生成结果。
+- `Config/App`、`Config/Widgets`：App 与小组件的 `Info.plist` 和 entitlements，放在所有同步文件夹之外，免得被当作资源拷进包。
+- `scripts/generate-project.py`：生成 target、编译设置、包产品链接、文件夹同步组骨架与共享 scheme。每个 target 读一个文件夹同步组（`PBXFileSystemSynchronizedRootGroup`），工程里不列任何 Swift 文件；增删、搬动 Swift 文件 `project.pbxproj` 零改动。同步组例外：各文件夹里的 `*.md`（不进包）、`Tests/YubaiDesignSystemTests/__Snapshots__`（参考图从源码目录读）；`Tests/YubaiCoreTests/Fixtures` 整个文件夹拷进测试包，与 `swift test` 一样按 `Fixtures/` 子目录查找。
 - `scripts/testflight.sh [ios]`：付费团队配置完成后归档并上传 TestFlight，详见 [TESTFLIGHT.md](TESTFLIGHT.md)。
 
 ## 本地构建与测试

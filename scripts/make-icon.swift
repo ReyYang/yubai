@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-let iconset = root.appendingPathComponent("Sources/YubaiApp/Assets.xcassets/AppIcon.appiconset")
+let iconset = root.appendingPathComponent("Sources/YubaiApp/App/Assets.xcassets/AppIcon.appiconset")
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 func render(_ size: Int, opaque: Bool = false) throws -> Data {
     // The flattened iOS App Store icon must have no alpha channel.
