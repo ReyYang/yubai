@@ -79,9 +79,9 @@ scripts/testflight.sh       # 默认只上传 iPhone / iPad 构建
 
 | Target | `YUBAI_ICLOUD = NO`（默认） | `YUBAI_ICLOUD = YES` |
 |---|---|---|
-| `Yubai`（`YUBAI_APP_GROUP = YES`，默认） | `Sources/YubaiApp/Yubai-AppGroup.entitlements` | `Sources/YubaiApp/Yubai-iCloud-AppGroup.entitlements` |
-| `Yubai`（`YUBAI_APP_GROUP = NO`） | 无附加 entitlement 文件 | `Sources/YubaiApp/Yubai-iCloud.entitlements` |
-| `YubaiWidgets`（`YUBAI_APP_GROUP = YES`，默认） | `Sources/YubaiWidgets/YubaiWidgets.entitlements` | `Sources/YubaiWidgets/YubaiWidgets.entitlements` |
+| `Yubai`（`YUBAI_APP_GROUP = YES`，默认） | `Config/App/Yubai-AppGroup.entitlements` | `Config/App/Yubai-iCloud-AppGroup.entitlements` |
+| `Yubai`（`YUBAI_APP_GROUP = NO`） | 无附加 entitlement 文件 | `Config/App/Yubai-iCloud.entitlements` |
+| `YubaiWidgets`（`YUBAI_APP_GROUP = YES`，默认） | `Config/Widgets/YubaiWidgets.entitlements` | `Config/Widgets/YubaiWidgets.entitlements` |
 | `YubaiWidgets`（`YUBAI_APP_GROUP = NO`） | 无附加 entitlement 文件 | 无附加 entitlement 文件 |
 
 测试目标只包含团队设置（`Config/Signing.xcconfig`），不继承应用的 iCloud 或 App Group 权限。只填写团队不会开启 iCloud；启用 App Group 时需在付费团队同时登记 `app.yubai.personal.widgets` 与共享组 `group.app.yubai.personal`。

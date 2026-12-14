@@ -6,7 +6,8 @@ final class InterfaceVocabularyTests: XCTestCase {
     func testAppStringLiteralsUseCurrentVocabulary() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let directory = root.appendingPathComponent("Sources/YubaiApp")
-        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        let files = (FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?.allObjects ?? [])
+            .compactMap { $0 as? URL }
             .filter { $0.pathExtension == "swift" }
         XCTAssertFalse(files.isEmpty)
         let banned = ["始终留着", "保守可动用", "还能自在支配", "软线", "柔性提醒", "提案", "待明确", "待整理", "回访", "管家的话", "余白助手", "使用指南", "\u{6211}\u{7684}\u{6d88}\u{8d39}\u{89c2}", "\u{5e38}\u{8bb0}\u{7684}\u{51e0}\u{7b14}", "\u{8fdb}\u{51fa}\u{8bb0}\u{5f55}", "\u{85cf}\u{8d77}\u{6765}\u{7684}", "\u{5206}\u{4e00}\u{5206}", "\u{4e00}\u{4e2a}\u{4e2a}\u{5206}", "\u{6309}\u{5bf9}\u{65b9}\u{5206}", "\u{4f59}\u{767d}\u{60f3}\u{8fd9}\u{6837}\u{6539}", "\u{6574}\u{7406}\u{597d}\u{4e86}", "\u{5f85}\u{5904}\u{7406}"]

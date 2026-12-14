@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Canvas numbers the shared components draw with. The app adds its page-only
-/// numbers in an extension in `Sources/YubaiApp/OverviewSpec.swift`.
+/// numbers in an extension in `Sources/YubaiApp/Features/Overview/OverviewSpec.swift`.
 public enum OverviewSpec {
     public static let headingGap: CGFloat = 2 // canvas Review.dc.html: title to number
     public static let alertVertical: CGFloat = 14 // canvas Review.dc.html: anomaly card vertical inset

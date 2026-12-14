@@ -90,7 +90,7 @@ final class BillCatalogTests: XCTestCase {
     /// Every everyday icon ships as a one-path template glyph inside the 24 grid, so the tile tints it like the rest.
     func testEverydayIconsHaveATemplateGlyphInTheAssetCatalog() throws {
         let assets = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/YubaiApp/Assets.xcassets")
+            .appendingPathComponent("Sources/YubaiApp/App/Assets.xcassets")
         for icon in BrandIcons.life {
             let set = assets.appendingPathComponent("Brand-\(icon.slug).imageset")
             let contents = try String(contentsOf: set.appendingPathComponent("Contents.json"), encoding: .utf8)

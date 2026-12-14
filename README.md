@@ -74,7 +74,7 @@ AI 负责理解和整理，数字永远由代码来算。
 
 ```text
 Sources/
-├── YubaiApp/           SwiftUI 界面、State 分域状态、App Intents
+├── YubaiApp/           SwiftUI 界面：App/（入口、State、App Intents）、Features/<功能>/、Shared/
 ├── YubaiDesignSystem/  独立设计系统（Token、动效、Remix Icon、DS* 组件）
 ├── YubaiCore/          纯 Swift 业务核心（含 Assistant/ 助手与整理）
 ├── YubaiWidgetSupport/ App 与小组件共用的快照桥和控件意图

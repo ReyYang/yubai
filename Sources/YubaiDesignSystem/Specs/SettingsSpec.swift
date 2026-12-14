@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Canvas numbers the shared components draw with. The app adds its page-only
-/// numbers in an extension in `Sources/YubaiApp/SettingsSpec.swift`.
+/// numbers in an extension in `Sources/YubaiApp/Features/Settings/SettingsSpec.swift`.
 public enum SettingsSpec {
     static let knobInset: CGFloat = 2 // canvas Settings.dc.html: switch knob inset
     public static let disabledOpacity = 0.4 // SPEC §5: chips while cloud AI is off

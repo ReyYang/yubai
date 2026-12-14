@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -229,7 +230,35 @@ class HostedProjectTests(unittest.TestCase):
         self.assertIn(ident('snapshot-link'), obj('snapshot-frameworks'))
         self.assertIn('BUNDLE_LOADER = "$(TEST_HOST)"', obj('snapshot-config:Debug'))
         self.assertIn('TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Yubai.app/Yubai"', obj('snapshot-config:Debug'))
-        self.assertIn(ident('Sources/YubaiApp/DesignSystemGalleryView.swift'), pbx)
+        # Folder synchronized groups: the project names folders, never a Swift file.
+        self.assertNotRegex(pbx, r'\.swift\b')
+        synced = {name: obj(name) for name in ('app-group', 'widgets-group', 'ui-test-group', 'core-test-group', 'snapshot-group')}
+        for name, value in synced.items():
+            self.assertIn('isa = PBXFileSystemSynchronizedRootGroup;', value, name)
+        self.assertIn('path = "Sources/YubaiApp";', synced['app-group'])
+        self.assertIn('explicitFolders = ("Fixtures",);', synced['core-test-group'])
+        self.assertIn('"App/State/AGENTS.md","App/State/CLAUDE.md",', obj('app-group-exceptions'))
+        self.assertIn('"__Snapshots__",', obj('snapshot-group-exceptions'))
+        for target, folder in (('target', 'app-group'), ('widget-target', 'widgets-group'), ('ui-target', 'ui-test-group'),
+                               ('core-test-target', 'core-test-group'), ('snapshot-target', 'snapshot-group')):
+            self.assertIn(f'fileSystemSynchronizedGroups = ({ident(folder)},);', obj(target), target)
+        # Only the app's own target reads Sources/YubaiApp; the widget and UI tests share no App source.
+        app_group_users = [t for t in ('target', 'widget-target', 'ui-target', 'core-test-target', 'snapshot-target') if ident('app-group') in obj(t)]
+        self.assertEqual(app_group_users, ['target'])
+        # Plists and entitlements sit outside every synchronized folder.
+        self.assertIn('INFOPLIST_FILE = Config/App/Info.plist;', obj('target-config:Debug'))
+        self.assertIn('INFOPLIST_FILE = Config/Widgets/Info.plist;', obj('widget-config:Debug'))
+        for folder in ('Sources/YubaiApp', 'Sources/YubaiWidgets'):
+            self.assertEqual(sorted(p.name for p in (ROOT / folder).rglob('*') if p.suffix in ('.plist', '.entitlements')), [])
+        # YubaiWidgetSupport is linked by the app and the widget, never by the hosted snapshot bundle.
+        support = set(re.findall(r'^([0-9A-F]{24}) = \{isa = XCSwiftPackageProductDependency; [^\n]*productName = YubaiWidgetSupport;', pbx, re.M))
+        self.assertEqual(support, {ident('widget-support-dependency'), ident('widget-support')})
+        self.assertIn(ident('widget-support-link'), obj('frameworks'))
+        self.assertIn(ident('widget-support-link-extension'), obj('widget-frameworks'))
+        support_links = {m for p in support for m in re.findall(r'^([0-9A-F]{24}) = \{isa = PBXBuildFile; productRef = ' + p + ';', pbx, re.M)}
+        for ref in support | support_links:
+            for name in ('snapshot-target', 'snapshot-frameworks', 'ui-target', 'ui-test-frameworks', 'core-test-target', 'core-test-frameworks'):
+                self.assertNotIn(ref, obj(name), name)
         # The app and the widget link the design-system product; the hosted
         # snapshot bundle uses the host's copy instead of linking a second one.
         self.assertIn('productName = YubaiDesignSystem;', obj('design-system-dependency'))
@@ -245,6 +274,25 @@ class HostedProjectTests(unittest.TestCase):
         self.assertNotIn('Sources/YubaiDesignSystem', pbx)
         testables = ET.parse(paths[1]).findall('./TestAction/Testables/TestableReference/BuildableReference')
         self.assertIn('YubaiDesignSystemTests', [element.attrib['BlueprintName'] for element in testables])
+
+    def test_adding_or_moving_swift_files_leaves_the_project_untouched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            shutil.copy(ROOT / 'scripts/generate-project.py', root / 'scripts')
+            (root / 'Sources/YubaiApp/App/State').mkdir(parents=True)
+            (root / 'Sources/YubaiApp/App/State/AGENTS.md').write_text('rules')
+            def generate():
+                subprocess.run([sys.executable, str(root / 'scripts/generate-project.py')], check=True, capture_output=True)
+                return (root / 'Yubai.xcodeproj/project.pbxproj').read_bytes()
+            before = generate()
+            (root / 'Sources/YubaiApp/Features/Home').mkdir(parents=True)
+            (root / 'Sources/YubaiApp/Features/Home/Added.swift').write_text('struct Added {}')
+            (root / 'Tests/YubaiUITests').mkdir(parents=True)
+            (root / 'Tests/YubaiUITests/AddedTests.swift').write_text('final class AddedTests {}')
+            self.assertEqual(generate(), before)
+            (root / 'Sources/YubaiApp/Features/Home/Added.swift').rename(root / 'Sources/YubaiApp/Moved.swift')
+            self.assertEqual(generate(), before)
 
 
 class RecordingResultTests(unittest.TestCase):
