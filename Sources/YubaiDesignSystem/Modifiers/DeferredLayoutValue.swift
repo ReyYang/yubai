@@ -3,7 +3,7 @@ import YubaiCore
 
 private struct DeferredGeometryChange<Value: Equatable>: ViewModifier {
     let transform: (GeometryProxy) -> Value
-    let action: @MainActor (Value) -> Void
+    let action: @MainActor @Sendable (Value) -> Void
     @State private var publication = DeferredLayoutValue<Value>()
     func body(content: Content) -> some View {
         content.onGeometryChange(for: Value.self, of: transform) { value in
@@ -13,7 +13,7 @@ private struct DeferredGeometryChange<Value: Equatable>: ViewModifier {
 }
 
 private struct DeferredPreferenceChange<Key: PreferenceKey>: ViewModifier where Key.Value: Equatable {
-    let action: @MainActor (Key.Value) -> Void
+    let action: @MainActor @Sendable (Key.Value) -> Void
     @State private var publication = DeferredLayoutValue<Key.Value>()
     func body(content: Content) -> some View {
         // SwiftUI types this callback @Sendable but delivers it on the main thread, where the value lives.
@@ -25,10 +25,10 @@ private struct DeferredPreferenceChange<Key: PreferenceKey>: ViewModifier where 
 
 extension View {
     public func deferredGeometryChange<Value: Equatable>(for type: Value.Type, of transform: @escaping (GeometryProxy) -> Value,
-                                                 action: @escaping @MainActor (Value) -> Void) -> some View {
+                                                 action: @escaping @MainActor @Sendable (Value) -> Void) -> some View {
         modifier(DeferredGeometryChange(transform: transform, action: action))
     }
-    func deferredPreferenceChange<Key: PreferenceKey>(_ key: Key.Type, action: @escaping @MainActor (Key.Value) -> Void) -> some View where Key.Value: Equatable {
+    func deferredPreferenceChange<Key: PreferenceKey>(_ key: Key.Type, action: @escaping @MainActor @Sendable (Key.Value) -> Void) -> some View where Key.Value: Equatable {
         modifier(DeferredPreferenceChange<Key>(action: action))
     }
 }
@@ -36,7 +36,7 @@ extension View {
 #if os(iOS)
 private struct DeferredScrollGeometryChange<Value: Equatable>: ViewModifier {
     let transform: (ScrollGeometry) -> Value
-    let action: @MainActor (Value) -> Void
+    let action: @MainActor @Sendable (Value) -> Void
     @State private var publication = DeferredLayoutValue<Value>()
     func body(content: Content) -> some View {
         content.onScrollGeometryChange(for: Value.self, of: transform) { _, value in
@@ -47,7 +47,7 @@ private struct DeferredScrollGeometryChange<Value: Equatable>: ViewModifier {
 
 extension View {
     public func deferredScrollGeometryChange<Value: Equatable>(for type: Value.Type, of transform: @escaping (ScrollGeometry) -> Value,
-                                                       action: @escaping @MainActor (Value) -> Void) -> some View {
+                                                       action: @escaping @MainActor @Sendable (Value) -> Void) -> some View {
         modifier(DeferredScrollGeometryChange(transform: transform, action: action))
     }
 }
