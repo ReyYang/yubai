@@ -24,4 +24,11 @@ final class RetainedDraftTests: XCTestCase {
     func testDefaultsReadTheMonotonicClockNow() {
         XCTAssertEqual(RetainedDraft("午饭 32").draft(lifetime: tenMinutes), "午饭 32")
     }
+
+    func testCrossesConcurrencyDomainsWhenItsDraftIsSendable() async {
+        let retained = RetainedDraft("午饭 32", at: kept)
+        let lifetime = tenMinutes, now = kept
+        let restored = await Task.detached { retained.draft(at: now, lifetime: lifetime) }.value
+        XCTAssertEqual(restored, "午饭 32")
+    }
 }

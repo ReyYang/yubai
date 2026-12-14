@@ -26,18 +26,27 @@ public protocol LedgerVersionSource: Sendable {
     func markResolved() throws
 }
 
+/// `@unchecked Sendable` because `NSFileVersion` is not Sendable: everything the user was shown
+/// (`seen`) is guarded by `lock`. The lock is held only to copy that snapshot in or out, never across
+/// `repository.access`, file I/O or another lock, so it cannot deadlock or re-enter coordination.
 public final class FileLedgerVersionSource: LedgerVersionSource, @unchecked Sendable {
+    private struct Seen {
+        var fingerprint: String?
+        #if !os(Linux)
+        var conflicts: [NSFileVersion] = []
+        #endif
+    }
     private let repository: LedgerRepository
-    private var fingerprint: String?
-    #if !os(Linux)
-    private var conflicts: [NSFileVersion] = []
-    #endif
+    private let lock = NSLock()
+    private var seen = Seen()
     public init(repository: LedgerRepository) { self.repository = repository }
+    private var snapshot: Seen { lock.withLock { seen } }
+    private func record(_ value: Seen) { lock.withLock { seen = value } }
     #if !os(Linux)
     private func unresolved() -> [NSFileVersion] {
         repository.isUbiquitous ? NSFileVersion.unresolvedConflictVersionsOfItem(at: repository.file) ?? [] : []
     }
-    private func sameConflicts(_ latest: [NSFileVersion]) -> Bool {
+    private static func same(_ latest: [NSFileVersion], as conflicts: [NSFileVersion]) -> Bool {
         latest.count == conflicts.count && conflicts.allSatisfy { old in
             latest.contains { (old.persistentIdentifier as? NSObject)?.isEqual($0.persistentIdentifier) == true }
         }
@@ -46,41 +55,44 @@ public final class FileLedgerVersionSource: LedgerVersionSource, @unchecked Send
     public func versions() throws -> [LedgerVersion] {
         try repository.access(writing: false) { root in
             let file = root.appendingPathComponent("ledger.json")
+            var next = Seen()
             #if !os(Linux)
-            conflicts = unresolved()
+            next.conflicts = unresolved()
             #endif
-            guard repository.containsFile(file) else {
-                fingerprint = nil; return []
-            }
+            guard repository.containsFile(file) else { record(next); return [] }
             let payloads = root.appendingPathComponent("Attachments", isDirectory: true)
             let current = try repository.read(file, attachmentDirectory: payloads)
-            fingerprint = try LedgerCodec.checksum(Data(contentsOf: file))
+            next.fingerprint = try LedgerCodec.checksum(Data(contentsOf: file))
             #if os(Linux)
+            record(next)
             return [LedgerVersion(id: "current", ledger: current)]
             #else
             let native = repository.isUbiquitous ? NSFileVersion.currentVersionOfItem(at: file) : nil
             var result = [LedgerVersion(id: "current", ledger: current, date: native?.modificationDate, deviceName: native?.localizedNameOfSavingComputer)]
-            for (index, version) in conflicts.enumerated() {
+            for (index, version) in next.conflicts.enumerated() {
                 let ledger = try repository.read(version.url, attachmentDirectory: payloads)
                 result.append(LedgerVersion(id: "conflict-\(index)", ledger: ledger, date: version.modificationDate, deviceName: version.localizedNameOfSavingComputer))
             }
+            // Published only once every version read, so validate() never compares against a half-read listing.
+            record(next)
             return result
             #endif
         }
     }
     public func validate() throws {
         // Invoked under the repository's write coordination, immediately before replacement.
+        let expected = snapshot
         let file = repository.file
         let latest = FileManager.default.fileExists(atPath: file.path) ? try LedgerCodec.checksum(Data(contentsOf: file)) : nil
-        guard latest == fingerprint else { throw LedgerSyncError.changed }
+        guard latest == expected.fingerprint else { throw LedgerSyncError.changed }
         #if !os(Linux)
-        guard sameConflicts(unresolved()) else { throw LedgerSyncError.changed }
+        guard Self.same(unresolved(), as: expected.conflicts) else { throw LedgerSyncError.changed }
         #endif
     }
     public func markResolved() throws {
         // Only the versions the user saw are marked resolved. Never delete newly arriving versions.
         #if !os(Linux)
-        for version in conflicts { version.isResolved = true }
+        for version in snapshot.conflicts { version.isResolved = true }
         #endif
     }
 }

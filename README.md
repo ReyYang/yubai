@@ -66,6 +66,7 @@ AI 负责理解和整理，数字永远由代码来算。
 | `Sources/YubaiApp` | SwiftUI App，只做 iPhone。最低 iOS 26；延续余白现有视觉语言与 `DS*` 组件体系，原生控件体验明显更优时按需采用。 |
 | `Sources/YubaiDesignSystem` | 独立设计系统模块：由 `design-tokens.json` 生成的语义色板 / 弹簧动效、Remix Icon 4.9.1 路径、修饰符与通用 `DS*` 组件，App 与小组件共用。 |
 | `Sources/YubaiCore` | 纯 Swift 业务核心（schema 4）：账本模型与迁移、独立双池财务计算、导入解析与去重、整理与助手工具、加密备份、原子存储与恢复版本。**不依赖 UI，可在 Linux 上编译和测试。** |
+| `Sources/YubaiWidgetSupport` | App 与小组件共用的快照桥与控制中心按钮意图（包产品）。 |
 | `Sources/YubaiWidgets` | 小组件与控制中心按钮，通过 App Group 共享快照。 |
 | `Sources/CArchive` | 读取 XLSX 用的极小 C 解压层。 |
 | 云端智能 | DeepSeek Chat API（默认 `deepseek-flash` / `deepseek-v4-pro`），无联网搜索。 |
@@ -76,6 +77,7 @@ Sources/
 ├── YubaiApp/           SwiftUI 界面、State 分域状态、App Intents
 ├── YubaiDesignSystem/  独立设计系统（Token、动效、Remix Icon、DS* 组件）
 ├── YubaiCore/          纯 Swift 业务核心（含 Assistant/ 助手与整理）
+├── YubaiWidgetSupport/ App 与小组件共用的快照桥和控件意图
 ├── YubaiWidgets/       小组件与控制中心按钮
 └── CArchive/           XLSX 解压
 Tests/
@@ -89,7 +91,7 @@ Tests/
 
 ### 环境
 
-- macOS + Xcode 26（Apple SDK），Swift 5 语言模式
+- macOS + Xcode 26（Apple SDK），包级 Swift 5 语言模式（`YubaiCore` 为 Swift 6）
 - 免费 Apple ID 的 **Personal Team** 就够用，不需要付费开发者账号
 
 ### 在 iPhone / 模拟器上运行

@@ -2,9 +2,11 @@
 // https://developer.apple.com/help/account/reference/supported-capabilities-ios
 // Config/Local.xcconfig 在本文件之后加载，可设为 NO 回退为仅显示入口。
 YUBAI_APP_GROUP = YES
-YUBAI_APP_GROUP_IDENTIFIER = group.app.yubai.personal
-YUBAI_APP_GROUP_CONDITION_NO =
-YUBAI_APP_GROUP_CONDITION_YES = YUBAI_APP_GROUP
+// 共享代码在 SwiftPM 模块里，看不到 target 的编译条件，只读 Info.plist 的 YubaiAppGroupIdentifier：
+// NO 时它为空，快照桥不碰任何共享容器，小组件只显示入口。
+YUBAI_APP_GROUP_IDENTIFIER_NO =
+YUBAI_APP_GROUP_IDENTIFIER_YES = group.app.yubai.personal
+YUBAI_APP_GROUP_IDENTIFIER = $(YUBAI_APP_GROUP_IDENTIFIER_$(YUBAI_APP_GROUP))
 YUBAI_IOS_ENTITLEMENTS_NO_NO =
 YUBAI_IOS_ENTITLEMENTS_NO_YES = Sources/YubaiApp/Yubai-AppGroup.entitlements
 YUBAI_IOS_ENTITLEMENTS_YES_NO = Sources/YubaiApp/Yubai-iCloud.entitlements

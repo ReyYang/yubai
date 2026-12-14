@@ -4,6 +4,7 @@ import SwiftUI
 import WidgetKit
 import YubaiCore
 import YubaiDesignSystem
+import YubaiWidgetSupport
 
 @main struct YubaiWidgets: WidgetBundle {
     var body: some Widget {

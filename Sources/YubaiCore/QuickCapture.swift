@@ -26,6 +26,18 @@ public enum QuickCaptureResult: Equatable, Sendable {
     case needsFollowUp
     case drafts([EntryDraft])
 }
+/// Where the app and widget extension share the quick-capture snapshot. The App Group comes from the
+/// host's Info.plist, which the build fills only when `YUBAI_APP_GROUP = YES`; any other value means
+/// App Groups are off, so neither side may touch a shared container.
+public enum QuickCaptureSharing {
+    public static let infoKey = "YubaiAppGroupIdentifier"
+    public static let snapshotFileName = "quick-capture.json"
+    public static func appGroupIdentifier(infoValue: Any?) -> String? {
+        guard let value = (infoValue as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              value.hasPrefix("group."), !value.contains("$(") else { return nil }
+        return value
+    }
+}
 public struct QuickCaptureSnapshot: Codable, Equatable, Sendable {
     public struct Frequent: Codable, Equatable, Sendable {
         public var purpose: String; public var amount: Int64; public var category: String

@@ -19,3 +19,5 @@ public struct RetainedDraft<Draft> {
         return elapsed >= .zero && elapsed < lifetime ? draft : nil
     }
 }
+
+extension RetainedDraft: Sendable where Draft: Sendable {}

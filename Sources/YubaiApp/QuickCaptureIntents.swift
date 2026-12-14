@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import YubaiCore
 import YubaiDesignSystem
+import YubaiWidgetSupport
 
 struct CaptureEntryIntent: AppIntent {
     static let title: LocalizedStringResource = "记一笔"

@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import YubaiCore
 import YubaiDesignSystem
+import YubaiWidgetSupport
 
 /// 账本数据：当前账本、它的切片、派生值缓存，以及加载、锁定、写盘、撤销这些账本级状态。
 /// 只由 AppStore（和它的 extension）改；视图只读。切片和各 revision 让视图只在自己读的那块变了时重算。

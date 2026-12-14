@@ -1,6 +1,6 @@
 # YubaiCore
 
-纯 Swift 业务核心，零 SwiftUI / UIKit 依赖；必须在 Linux（`swift test`）与 Apple 平台均可编译测试。Linux 加密走 `swift-crypto`，Apple 平台走 CryptoKit / CommonCrypto。
+纯 Swift 业务核心，零 SwiftUI / UIKit 依赖；必须在 Linux（`swift test`）与 Apple 平台均可编译测试。本目标用 Swift 6 语言模式：跨线程共享的可变状态用锁或 actor 保护，`@unchecked Sendable` 只用于锁已保护全部可变字段的类型并写明理由。Linux 加密走 `swift-crypto`，Apple 平台走 CryptoKit / CommonCrypto。
 
 ## 持久化与存储不变量
 

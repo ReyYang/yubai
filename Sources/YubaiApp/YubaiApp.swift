@@ -3,6 +3,7 @@ import Observation
 import LocalAuthentication
 import YubaiCore
 import YubaiDesignSystem
+import YubaiWidgetSupport
 #if os(iOS)
 import UIKit
 import BackgroundTasks
@@ -98,6 +99,9 @@ enum AppSheet: Identifiable {
         // Builds before 余白 dropped currencies queued a daily rate refresh and kept its state here.
         #if os(iOS)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: "app.yubai.personal.rates")
+        CaptureControlRouter.register { destination in
+            AppStore.shared.requestCaptureSheet(destination == .add ? .addEntry : .screenshotCapture(nil))
+        }
         #endif
         UserDefaults.standard.removeObject(forKey: "yubai.rateSync")
     }

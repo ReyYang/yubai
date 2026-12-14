@@ -4,7 +4,7 @@
 
 ## 核心边界（只锁底线，其余交给工程判断与 CI）
 
-1. **平台与运行环境**：仅做 **iPhone（最低 iOS 26）**，Xcode 26 / Swift 5 语言模式；`Package.swift` 声明 macOS 仅用于跑 `swift test`（`YubaiAppTests`），无 Mac 版。默认免费 Personal Team 配置（`YUBAI_ICLOUD = NO`、`YUBAI_APP_GROUP = YES`）。
+1. **平台与运行环境**：仅做 **iPhone（最低 iOS 26）**，Xcode 26 / 包级 Swift 5 语言模式（`YubaiCore` 单目标 Swift 6）；`Package.swift` 声明 macOS 仅用于跑 `swift test`（`YubaiAppTests`），无 Mac 版。默认免费 Personal Team 配置（`YUBAI_ICLOUD = NO`、`YUBAI_APP_GROUP = YES`）。
 2. **公开仓零隐私**：不向仓库提交个人签名配置、账号/设备信息、密钥或私有服务链接（如 OpenArtifacts 地址，统一放 Linear）；细项由静态门禁自动校验。
 3. **风格延续与分级评审**：延续余白现有视觉语言、`DS*` 与 Remix Icon，不无故推翻为系统默认外观；遇到原生控件体验明显更优时，鼓励主动提出并按需采用。**新页面或较大交互改版**先在 OpenArtifacts 出原型经 owner 确认再写代码；已有设计定稿、局部微调、排障及纯数据/工程改动直接写代码。
 4. **唯一真源与干净交付**：业务逻辑与算式以 `YubaiCore` 源码及测试为唯一真源；任务结束保持工作区干净（不留临时产物或独立验证文档），在 PR 描述中写清改动范围与验证结果。

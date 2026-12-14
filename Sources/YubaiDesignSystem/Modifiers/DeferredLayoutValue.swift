@@ -16,8 +16,9 @@ private struct DeferredPreferenceChange<Key: PreferenceKey>: ViewModifier where 
     let action: (Key.Value) -> Void
     @State private var publication = DeferredLayoutValue<Key.Value>()
     func body(content: Content) -> some View {
+        // SwiftUI types this callback @Sendable but delivers it on the main thread, where the value lives.
         content.onPreferenceChange(Key.self) { value in
-            publication.submit(value, apply: action)
+            MainActor.assumeIsolated { publication.submit(value, apply: action) }
         }.onDisappear { publication.cancel() }
     }
 }
