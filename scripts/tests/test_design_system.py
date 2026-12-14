@@ -293,6 +293,9 @@ class HostedProjectTests(unittest.TestCase):
             self.assertEqual(generate(), before)
             (root / 'Sources/YubaiApp/Features/Home/Added.swift').rename(root / 'Sources/YubaiApp/Moved.swift')
             self.assertEqual(generate(), before)
+            (root / 'Sources/YubaiApp/Moved.swift').unlink()
+            (root / 'Tests/YubaiUITests/AddedTests.swift').unlink()
+            self.assertEqual(generate(), before)
 
 
 class RecordingResultTests(unittest.TestCase):
