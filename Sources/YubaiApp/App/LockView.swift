@@ -75,6 +75,8 @@ struct LockView: View {
         }
         // Measured from the screen edges, as the canvas draws it.
         .ignoresSafeArea()
+        // A container, so 解锁 and 用手机密码 keep their own identifiers instead of taking the page's.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("lockedPage")
         .onAppear { store.refreshLockBiometry() }
         // Back from Settings (a lockout cleared, Face ID turned on): the buttons follow the phone again.
