@@ -49,12 +49,12 @@ enum RecoveryVersionsText {
 
 /// 恢复版本 (canvas C1-Versions / -Confirm / -Restoring / -AX): the kept versions by day; a tap asks once, then
 /// restores and goes home.
-/// 恢复版本's confirm sheet state. The sheet is hosted by the page, or by the root when no page is up.
+/// 恢复版本's confirm sheet state. The sheet is hosted by the page.
 struct VersionRestoreState {
     let recovery: Recovery
     var restoring = false
-    /// The sheet has started to leave. Set at once, so a lock that takes the view down mid-close (and its
-    /// completion with it) does not bring the sheet back after unlock.
+    /// The sheet has started to leave. Set at once, so a page that goes away mid-close (and its completion with
+    /// it) does not bring the sheet back when it opens again.
     var closing = false
     /// Why the last try did not work: shown in place of the consequence line, with 再试一次.
     var failure: String?
@@ -112,11 +112,9 @@ struct RecoveryVersionsView: View {
         #endif
         .accessibilityIdentifier("recoveryVersions")
         .onAppear {
-            store.navigation.versionPagesShown += 1
             // A sheet that was leaving when its view went away does not come back.
             if store.navigation.versionRestore?.closing == true { store.navigation.versionRestore = nil }
         }
-        .onDisappear { store.navigation.versionPagesShown -= 1 }
         .task {
             if let fixture = store.redrawFixture {
                 recoveries = fixture.recoveries
@@ -175,18 +173,6 @@ struct RecoveryVersionsView: View {
     private func operation(_ recovery: Recovery) -> some View {
         Text(RecoveryVersionsText.operation(recovery)).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-    }
-}
-
-/// The root's stand-in: a restore whose page went away (a lock takes the pages down) still shows its sheet,
-/// its spinner, or its failure with 再试一次.
-struct RecoveryConfirmRootHost: View {
-    @Environment(AppStore.self) private var store
-
-    var body: some View {
-        if !store.ledger.locked, store.navigation.versionPagesShown == 0, let state = store.navigation.versionRestore, !state.closing {
-            RecoveryConfirmSheet(recovery: state.recovery).id(state.recovery.id)
-        }
     }
 }
 

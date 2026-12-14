@@ -435,11 +435,35 @@ extension AppStore {
         ledger.storageBusy = false
         if sync.syncAvailabilityNeedsRefresh { Task { await configureSync() } }
     }
+    /// Going to the background with the lock on. The lock only covers the app from its own window (`SecurityShield`):
+    /// pages, sheets, cards, 问余白 and unsaved drafts all stay underneath as they were. What was already saved or
+    /// discarded was only animating away, so it goes now: after unlocking it would come back unsavable, or reopen
+    /// what the person had just closed. A shortcut waiting on a draft stays bound to it and asks again after
+    /// unlocking (`NavigationState.reissueCaptureAfterUnlock`); one whose 不保存 was accepted opens after unlocking
+    /// (`NavigationState.dropOrphanedCapture`).
+    func lockForBackground() {
+        if let sheet = entry.entrySheet, sheet.didSave || sheet.leaving { entry.entrySheet = nil }
+        navigation.removeClosingDrafts()
+        cancelEntrySaveMotion()
+        // 问余白 stops what it is asking (nothing goes out while locked); the conversation stays.
+        ask.cancel()
+        navigation.toast = nil; navigation.warning = nil
+        ledger.locked = true
+    }
+    /// Back after `away` in the background: unsaved drafts left longer than `EntrySpec.draftLifetime` are dropped.
+    func dropDraftsLeft(for away: Duration) {
+        guard away >= EntrySpec.draftLifetime else { return }
+        entry.entrySheet = nil; entry.retainedEntryDraft = nil
+        navigation.fixedFlowEditor = nil; navigation.receipt = nil
+    }
     /// A tap on 解锁 (`useBiometrics`) or 用手机密码. The lock screen's amber bar goes away on the tap and comes
     /// back only for what the person can act on (canvas C1-Lock-Fail / -Locked); a cancel shows nothing.
     /// The biometry state is read again after every try, so a lockout stays shown past a cancelled passcode prompt.
     func unlock(useBiometrics: Bool = true) async {
         navigation.lockFeedback = nil
+        #if DEBUG && targetEnvironment(simulator)
+        if UITestSupport.scriptedLock { ledger.locked = false; return }
+        #endif
         let context = LAContext()
         context.localizedFallbackTitle = "用设备密码"
         let policy: LAPolicy = useBiometrics ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
@@ -451,7 +475,8 @@ extension AppStore {
         }
         do {
             if try await context.evaluatePolicy(available ? policy : .deviceOwnerAuthentication, localizedReason: "解锁你的余白账本") {
-                ledger.locked = false; if sync.syncChoice != nil { navigation.sheet = .syncVersions }
+                // The lock kept whatever sheet was open; the sync banner offers the choice when one is.
+                ledger.locked = false; if sync.syncChoice != nil, navigation.sheet == nil { navigation.sheet = .syncVersions }
             }
         } catch let error as LAError {
             switch error.code {
@@ -489,6 +514,9 @@ extension AppStore {
     /// keeping those private while the person asked for a lock costs nothing and leaks nothing.
     var lockActive: Bool {
         guard settingsFixture == nil else { return ledger.current.preferences.lockEnabled }
+        #if DEBUG && targetEnvironment(simulator)
+        if UITestSupport.scriptedLock { return true }
+        #endif
         return ledger.current.preferences.lockEnabled && Self.devicePasscodeSet
     }
 }

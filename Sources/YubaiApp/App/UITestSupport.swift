@@ -440,6 +440,9 @@ enum UITestSupport {
     // at every SwiftUI environment read was measured in main-thread stalls.
     static let launchEnvironment = ProcessInfo.processInfo.environment
     static let reduceMotion = script != nil && launchEnvironment["YUBAI_UI_TEST_REDUCE_MOTION"] == "1"
+    /// The simulator has no passcode, so the ledger lock never engages and Face ID cannot answer. With a script and
+    /// `YUBAI_UI_TEST_LOCK=1`, the lock is on and 解锁 / 用手机密码 open it at once (`AppStore.unlock`).
+    static let scriptedLock = script != nil && launchEnvironment["YUBAI_UI_TEST_LOCK"] == "1"
     /// Opt in only with a valid, isolated UI script; replies remain offline.
     static var allowsBackground: Bool {
         script != nil && ProcessInfo.processInfo.environment["YUBAI_UI_ALLOW_BACKGROUND"] == "1"

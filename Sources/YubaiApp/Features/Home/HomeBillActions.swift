@@ -129,7 +129,7 @@ struct BillActionOverlays: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if !store.ledger.locked, let request = store.navigation.billMenu,
+                if let request = store.navigation.billMenu,
                    let entry = store.ledger.current.activeEntries.first(where: { $0.id == request.entryID }) {
                     HomeBillMenuOverlay(request: request, entry: entry, close: { store.navigation.billMenu = nil })
                         .id(request.entryID)

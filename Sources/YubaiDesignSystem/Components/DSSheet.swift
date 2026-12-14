@@ -242,12 +242,6 @@ private struct DSDrawerFlight {
     func removeImmediately(id: UUID) {
         entries.removeAll { $0.id == id }
     }
-
-    public func clearAll() {
-        let pending = entries
-        entries.removeAll()
-        for entry in pending { entry.finishClose() }
-    }
 }
 
 private struct DSDrawerOverlayView: View {
@@ -398,7 +392,6 @@ private struct DSDrawerPositionModifier: ViewModifier {
 }
 
 private struct DSDrawerHostModifier: ViewModifier {
-    let clearOn: Bool
     @State private var host = DSDrawerHostState()
 
     func body(content: Content) -> some View {
@@ -415,9 +408,6 @@ private struct DSDrawerHostModifier: ViewModifier {
                     }
                     .environment(\.dsDrawerHost, host)
                 }
-            }
-            .onChange(of: clearOn) { _, shouldClear in
-                if shouldClear { host.clearAll() }
             }
     }
 }
@@ -563,8 +553,8 @@ private struct DSDrawerItemPresenter<Item: Identifiable, SheetContent: View>: Vi
 
 extension View {
     /// Installs the root drawer stack overlay above navigation bars and tab bars (YHU-11 #7 / 5A).
-    public func dsDrawerHost(clearOn trigger: Bool = false) -> some View {
-        modifier(DSDrawerHostModifier(clearOn: trigger))
+    public func dsDrawerHost() -> some View {
+        modifier(DSDrawerHostModifier())
     }
 
     /// Presents a fitted drawer sheet with the unified `DSMotion.smooth` drag physics.

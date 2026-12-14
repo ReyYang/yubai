@@ -105,13 +105,6 @@ enum AppSheet: Identifiable {
         #endif
         UserDefaults.standard.removeObject(forKey: "yubai.rateSync")
     }
-    private var colorScheme: ColorScheme? {
-        switch store.ledger.preferences.appearance {
-        case "dark": .dark
-        case "light": .light
-        default: nil
-        }
-    }
     var body: some Scene {
         WindowGroup { launchRoot }
     }
@@ -142,17 +135,32 @@ enum AppSheet: Identifiable {
         applicationRoot
         #endif
     }
-    private var rootColorScheme: ColorScheme? {
-        #if DEBUG
-        if store.isDesignFixture { return EntryFixture.launchTheme ?? colorScheme }
-        #endif
-        return colorScheme
-    }
-    private var applicationRoot: some View {
+    @ViewBuilder private var applicationRoot: some View {
         // A ledger boundary discards all tab NavigationPaths and pager state together.
-        RootView().id(store.navigation.navigationRevision).environment(store).tint(YubaiColor.brandInk)
-            .preferredColorScheme(rootColorScheme)
+        let root = RootView().id(store.navigation.navigationRevision).environment(store).tint(YubaiColor.brandInk)
+            .preferredColorScheme(store.rootColorScheme)
             .modifier(RedrawFixtureTypeSize(size: store.redrawFixture?.typeSize))
+        #if os(iOS)
+        // The lock and the app-switcher cover: their own window above this one (`SecurityShield`).
+        root.modifier(SecurityShieldHost()).environment(store)
+        #else
+        root
+        #endif
+    }
+}
+
+extension AppStore {
+    /// 外观 as chosen in settings; a design fixture's launch theme wins. The app's window and the lock's window both use it.
+    var rootColorScheme: ColorScheme? {
+        let chosen: ColorScheme? = switch ledger.preferences.appearance {
+        case "dark": .dark
+        case "light": .light
+        default: nil
+        }
+        #if DEBUG
+        if isDesignFixture { return EntryFixture.launchTheme ?? chosen }
+        #endif
+        return chosen
     }
 }
 
@@ -162,8 +170,6 @@ private struct UnlockClearsWarning: ViewModifier {
     func body(content: Content) -> some View {
         content.onChange(of: store.ledger.locked) { _, locked in if !locked {
             store.navigation.warning = nil; store.navigation.lockFeedback = nil
-            // A confirm sheet that was closing when the lock took it down stays closed.
-            if store.navigation.versionRestore?.closing == true { store.navigation.versionRestore = nil }
         } }
     }
 }
@@ -177,7 +183,7 @@ private struct RootCoveredByOverlay: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .accessibilityHidden((store.entry.entrySheet != nil || store.navigation.billCardID != nil || store.navigation.billMenu != nil || store.showsOverviewOverlay || store.ask.request != nil) && !store.ledger.locked)
+            .accessibilityHidden(store.entry.entrySheet != nil || store.navigation.billCardID != nil || store.navigation.billMenu != nil || store.showsOverviewOverlay || store.ask.request != nil)
     }
 }
 
@@ -198,16 +204,17 @@ struct RootView: View {
     /// When the locked app went to the background (monotonic, as `RetainedDraft`); an unsaved 记一笔 left
     /// longer than `EntrySpec.draftLifetime` is dropped on return.
     @State private var backgroundedAt: ContinuousClock.Instant?
-    private var hasToast: Bool { !store.ledger.locked && !store.showsOverviewOverlay && (store.navigation.unsortedUndo != nil || store.navigation.billUndo != nil || store.navigation.toast != nil) }
+    /// The pages have been shown unlocked. Until then a lock keeps them unmounted, so a cold start under the lock
+    /// never draws the ledger, not even for the frame before the lock's window is up. After that a lock only
+    /// covers them (`SecurityShield`).
+    @State private var pagesShown = false
+    private var hasToast: Bool { !store.showsOverviewOverlay && (store.navigation.unsortedUndo != nil || store.navigation.billUndo != nil || store.navigation.toast != nil) }
     #if os(iOS)
     @State private var keyboardVisible = false
     @State private var tabBarHeight = HomeSpec.tabHeight
     private var tabBarHidden: Bool { tabPaths[store.navigation.destination]?.isEmpty == false }
-    /// The amber bar: above the undo bar on the pages, near the bottom edge on the lock screen.
-    private var warningBottomPadding: CGFloat {
-        if store.ledger.locked { return DS.Space.s20 }
-        return toastBottomPadding + (hasToast ? toastHeight : .zero)
-    }
+    /// The amber bar: above the undo bar.
+    private var warningBottomPadding: CGFloat { toastBottomPadding + (hasToast ? toastHeight : .zero) }
     private var toastBottomPadding: CGFloat {
         if store.ask.request != nil { return keyboardVisible ? YubaiSpace.none : AskSpec.composerHeight }
         if keyboardVisible || tabBarHidden { return YubaiSpace.none }
@@ -219,21 +226,15 @@ struct RootView: View {
         // Keep the one AppSheet presenter on a concrete, stable host outside
         // the tab stacks, including while their root pages are off screen.
         ZStack {
-            ZStack {
-                if store.ledger.loadingLedger { LedgerLoadingPlaceholder() }
-                else if store.ledger.locked {
-                    // Unlocking fades the lock away over the page as it was (an open 记一笔 included).
-                    LockView().zIndex(1)
-                        .transition(AnyTransition.opacity.passingTouchesWhenLeaving
-                            .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)))
-                }
-                else if let failure = store.ledger.loadFailure { LedgerUnreadableView(reason: failure) }
-                else if store.ledger.needsOnboarding { OnboardView().transition(AnyTransition.opacity.passingTouchesWhenLeaving) }
-                else { mainContentWithInboxLifecycle }
-            }
-            .modifier(RootCoveredByOverlay())
-            // 恢复版本's confirm sheet when its page is gone (a lock took the pages down): the restore lives on.
-            RecoveryConfirmRootHost()
+            // The lock is not here: it covers this window from its own (`SecurityShield`), with everything kept as it was.
+            if store.ledger.loadingLedger || (store.ledger.locked && !pagesShown) { LedgerLoadingPlaceholder() }
+            else if let failure = store.ledger.loadFailure { LedgerUnreadableView(reason: failure) }
+            else if store.ledger.needsOnboarding { OnboardView().transition(AnyTransition.opacity.passingTouchesWhenLeaving) }
+            else { mainContentWithInboxLifecycle }
+        }
+        .modifier(RootCoveredByOverlay())
+        .onChange(of: store.ledger.loadingLedger || store.ledger.locked, initial: true) { _, hidden in
+            if !hidden { pagesShown = true }
         }
         .environment(\.yubaiToastClearance, hasToast ? toastHeight : 0)
         .surfacePresentations()
@@ -283,25 +284,12 @@ struct RootView: View {
                 Task { await store.configureSync(); store.runCycleMaintenance() }
             }
             if newValue == .background && store.lockActive {
-                // The lock only covers the screen: an open 记一笔 and its draft wait underneath. A sheet that
-                // already saved or was already leaving was only animating away, so it goes now: after unlock it
-                // would come back unsavable, or reopen what the person had just closed. A cancelled draft is retained.
-                if let sheet = store.entry.entrySheet, sheet.didSave || sheet.leaving { store.entry.entrySheet = nil }
-                // 固定收支 and 拍小票 stay under the lock with their drafts (`RevealSheetHosts`), unless already saved.
-                // One already saved or discarded was only closing: it goes now. A shortcut waiting on a draft stays
-                // bound to it (`NavigationState.captureAwaitingDiscard`) and asks again after unlocking; one whose
-                // draft goes here (导入's 拍小票 goes with 导入) is dropped with it, never opened unasked.
-                // A shortcut whose 不保存 was already accepted opens after unlocking (`NavigationState.dropOrphanedCapture`).
-                store.navigation.removeClosingDrafts()
-                store.cancelEntrySaveMotion(); store.navigation.sheet = nil; store.navigation.billCardID = nil; store.navigation.billMenu = nil; store.overview.reviewPeriodSheet = nil; store.overview.accountValuationTarget = nil; store.navigation.settingsSheet = nil; store.ask.request = nil; store.ask.cancel(); store.navigation.toast = nil; store.navigation.warning = nil; store.ledger.locked = true
+                store.lockForBackground()
                 backgroundedAt = .now
             }
             if newValue == .active, let left = backgroundedAt {
                 backgroundedAt = nil
-                if left.duration(to: .now) >= EntrySpec.draftLifetime {
-                    store.entry.entrySheet = nil; store.entry.retainedEntryDraft = nil
-                    store.navigation.fixedFlowEditor = nil; store.navigation.receipt = nil
-                }
+                store.dropDraftsLeft(for: left.duration(to: .now))
             }
         }
         .task(id: phase == .active && !store.ledger.locked) {
@@ -322,7 +310,7 @@ struct RootView: View {
         .modifier(RootSyncBannerHost())
         .modifier(BillActionOverlays())
         .modifier(RootBillCardHost())
-        .dsDrawerHost(clearOn: store.ledger.locked)
+        .dsDrawerHost()
         .modifier(RootEntrySheetHost())
         .modifier(RevealSheetHosts())
         .modifier(RootOverviewSheetsHost())
@@ -332,8 +320,8 @@ struct RootView: View {
         }
         .overlay(alignment: .bottom) {
             // The amber bar sits where the undo bar sits, above it when both show, and above the custom sheets.
-            // On the lock screen it says why unlocking failed (the reason only, no ledger content).
-            if store.navigation.errorHosts.count <= 1, let bar = store.navigation.warning {
+            // Under the lock, the lock's window draws it instead (`SecurityShield`).
+            if !store.ledger.locked, store.navigation.errorHosts.count <= 1, let bar = store.navigation.warning {
                 WarningBarView(bar: bar)
                     #if os(iOS)
                     .padding(.bottom, warningBottomPadding)
@@ -342,7 +330,6 @@ struct RootView: View {
                     #endif
             }
         }
-        .overlay { LedgerPrivacyCover() }
         .onOpenURL { url in
             if store.ledger.loadingLedger { store.navigation.pendingOpenURL = url }
             else { openURL(url) }
@@ -590,7 +577,7 @@ private struct AskOverlayHost: ViewModifier {
     @Environment(AppStore.self) private var store
     func body(content: Content) -> some View {
         content.overlay {
-            if !store.ledger.locked, let request = store.ask.request {
+            if let request = store.ask.request {
                 AskSheetOverlay(request: request, close: { if store.ask.request?.id == request.id { store.ask.request = nil } }).id(request.id)
             }
         }
@@ -605,7 +592,7 @@ private struct RootToastOverlayHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
-            if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.unsortedUndo {
+            if !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.unsortedUndo {
                 Toast(text: notice.label, onUndo: { store.undoUnsorted(notice.id) }, onDismiss: {
                     if store.navigation.unsortedUndo?.id == notice.id { store.navigation.unsortedUndo = nil }
                 }, messageIdentifier: "unsortedUndoMessage", undoIdentifier: "quickSortUndo")
@@ -614,7 +601,7 @@ private struct RootToastOverlayHost: ViewModifier {
                     #if os(iOS)
                     .padding(.bottom, toastBottomPadding)
                     #endif
-            } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.billUndo {
+            } else if !store.showsOverviewOverlay, store.entry.entrySheet == nil, let notice = store.navigation.billUndo {
                 Toast(text: notice.label, onUndo: { store.undoBillDeletion(notice.id) }, onDismiss: {
                     if store.navigation.billUndo?.id == notice.id { store.navigation.billUndo = nil }
                 }, undoIdentifier: "billUndo", deadline: notice.deadline)
@@ -624,7 +611,7 @@ private struct RootToastOverlayHost: ViewModifier {
                     .padding(.bottom, toastBottomPadding)
                     #endif
                     .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.passingTouchesWhenLeaving.animation(DSMotion.animation(.dismiss, reduceMotion: reduceMotion, property: .opacity))))
-            } else if !store.ledger.locked, !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
+            } else if !store.showsOverviewOverlay, store.entry.entrySheet == nil, let toast = store.navigation.toast {
                 Toast(text: toast, onUndo: store.ledger.undoLabel == nil ? nil : { store.undo() }, onDismiss: { if store.navigation.toast == toast { store.navigation.toast = nil } }, deadline: store.navigation.toastDeadline)
                     .id(store.navigation.toastRevision)
                     .deferredGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toastHeight = $0 }
@@ -640,7 +627,7 @@ private struct RootSyncBannerHost: ViewModifier {
     @Environment(AppStore.self) private var store
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
-            if !store.ledger.locked, store.entry.entrySheet == nil, store.sync.syncBusy || store.sync.syncChoice != nil {
+            if store.entry.entrySheet == nil, store.sync.syncBusy || store.sync.syncChoice != nil {
                 VStack(spacing: YubaiSpace.gapGroup) {
                     if store.sync.syncBusy { ProgressView(store.sync.syncStatus ?? "正在从 iCloud 读取…") }
                     if store.sync.syncChoice != nil { Button("选择同步账本版本") { store.navigation.sheet = .syncVersions }.accessibilityIdentifier("openSyncVersionChoice") }
@@ -653,7 +640,7 @@ private struct RootBillCardHost: ViewModifier {
     @Environment(AppStore.self) private var store
     func body(content: Content) -> some View {
         content.overlay {
-            if !store.ledger.locked, let id = store.navigation.billCardID,
+            if let id = store.navigation.billCardID,
                let entry = store.ledger.current.entries.first(where: { $0.id == id }) {
                 let opening = store.navigation.billCardOpening
                 BillFloatingCardOverlay(entry: entry, onClose: { if store.navigation.billCardOpening == opening { store.navigation.billCardID = nil } }).id(opening)
@@ -665,7 +652,7 @@ private struct RootEntrySheetHost: ViewModifier {
     @Environment(AppStore.self) private var store
     func body(content: Content) -> some View {
         content.overlay {
-            if !store.ledger.locked, let model = store.entry.entrySheet {
+            if let model = store.entry.entrySheet {
                 EntrySheetOverlay(model: model, onClose: { store.closeEntrySheet(model.id) }, onReceipt: {
                     guard let screenshot = model.draft.screenshot else { return }
                     model.retainDraft()
@@ -681,34 +668,22 @@ private struct RootOverviewSheetsHost: ViewModifier {
     @Environment(AppStore.self) private var store
     func body(content: Content) -> some View {
         content.overlay {
-            if !store.ledger.locked {
-                if let selection = store.overview.reviewPeriodSheet {
-                    let opening = store.overview.reviewPeriodOpening
-                    ReviewPeriodSheetOverlay(ledger: store.ledger.current, now: store.ledger.financialNow,
-                                             selection: selection, rememberedRange: store.overview.customRange,
-                                             settled: store.overviewFixture == .period, apply: store.overview.applyPeriod,
-                                             close: { if store.overview.reviewPeriodOpening == opening { store.overview.reviewPeriodSheet = nil } })
-                        .id(opening)
-                } else if let target = store.overview.accountValuationTarget,
-                          let account = store.accountBeingValued {
-                    AccountValuationSheetOverlay(target: target, account: account, book: store.ledger.balance(account),
-                                                  initial: store.overview.accountValuationInitial, close: { store.overview.accountValuationTarget = nil })
-                        .id(target)
-                } else if let sheet = store.navigation.settingsSheet {
-                    SettingsSheetHost(sheet: sheet).id(sheet)
-                }
+            if let selection = store.overview.reviewPeriodSheet {
+                let opening = store.overview.reviewPeriodOpening
+                ReviewPeriodSheetOverlay(ledger: store.ledger.current, now: store.ledger.financialNow,
+                                         selection: selection, rememberedRange: store.overview.customRange,
+                                         settled: store.overviewFixture == .period, apply: store.overview.applyPeriod,
+                                         close: { if store.overview.reviewPeriodOpening == opening { store.overview.reviewPeriodSheet = nil } })
+                    .id(opening)
+            } else if let target = store.overview.accountValuationTarget,
+                      let account = store.accountBeingValued {
+                AccountValuationSheetOverlay(target: target, account: account, book: store.ledger.balance(account),
+                                              initial: store.overview.accountValuationInitial, close: { store.overview.accountValuationTarget = nil })
+                    .id(target)
+            } else if let sheet = store.navigation.settingsSheet {
+                SettingsSheetHost(sheet: sheet).id(sheet)
             }
         }
     }
 }
 private struct WeeklyPushKey: Equatable { let enabled: Bool; let time: WeeklyReviewTime }
-private struct LedgerPrivacyCover: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.scenePhase) private var phase
-    var body: some View {
-        if (phase != .active || store.ledger.locked) && store.ledger.preferences.lockEnabled {
-            if phase != .active { ZStack { YubaiColor.canvas.ignoresSafeArea(); BrandMark(size: YubaiSize.tapMin * 2 + YubaiSpace.space8).accessibilityLabel("账本已保护") } }
-        }
-    }
-}
-
