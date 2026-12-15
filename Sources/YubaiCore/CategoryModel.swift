@@ -303,7 +303,10 @@ enum CategoryReferences {
         })
         for i in ledger.pendingChanges.indices { ledger.pendingChanges[i].items = items(ledger.pendingChanges[i].items) }
         for i in ledger.imports.indices {
-            if ledger.imports[i].undo != nil { ledger.imports[i].undo!.entries = ledger.imports[i].undo!.entries.map(entry) }
+            if ledger.imports[i].undo != nil {
+                ledger.imports[i].undo!.entries = ledger.imports[i].undo!.entries.map(entry)
+                ledger.imports[i].undo!.appliedEntries = ledger.imports[i].undo!.appliedEntries?.map(entry)
+            }
         }
         for i in ledger.cards.indices {
             guard var question = ledger.cards[i].importQuestion else { continue }

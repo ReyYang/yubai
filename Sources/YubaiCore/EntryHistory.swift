@@ -64,9 +64,15 @@ public enum RecentlyDeleted {
     public static func cutoff(now: Date = Dates.now, calendar: Calendar = Dates.calendar) -> Date {
         calendar.date(byAdding: .day, value: -30, to: now)!
     }
+    /// Merged transfer evidence is not a deletion: it keeps the import's
+    /// fingerprints and only leaves with its kept record or that batch's undo.
+    static func isMergeEvidence(_ entry: Entry, kept: Set<UUID>) -> Bool {
+        entry.mergedIntoID.map(kept.contains) ?? false
+    }
     public static func entries(in ledger: Ledger, now: Date = Dates.now, calendar: Calendar = Dates.calendar) -> [Entry] {
         let cutoff = cutoff(now: now, calendar: calendar)
-        return ledger.entries.filter { $0.deletedAt.map { $0 > cutoff } ?? false }.sorted {
+        let kept = Set(ledger.entries.map(\.id))
+        return ledger.entries.filter { entry in entry.deletedAt.map { $0 > cutoff } ?? false && !isMergeEvidence(entry, kept: kept) }.sorted {
             if $0.deletedAt != $1.deletedAt { return $0.deletedAt! > $1.deletedAt! }
             return $0.id.uuidString < $1.id.uuidString
         }
@@ -80,14 +86,20 @@ public enum RecentlyDeleted {
               let deleted = ledger.entries[index].deletedAt, deleted > cutoff(now: now, calendar: calendar) else {
             throw YubaiError.invalid("这笔已清掉")
         }
-        ledger.entries[index].deletedAt = nil
+        let kept = Set(ledger.entries.map(\.id))
+        guard !isMergeEvidence(ledger.entries[index], kept: kept) else { throw YubaiError.invalid("这笔已并入一笔转账") }
+        ledger.entries[index].deletedAt = nil; ledger.entries[index].mergedIntoID = nil
     }
     @discardableResult public static func purge(in ledger: inout Ledger, now: Date = Dates.now, calendar: Calendar = Dates.calendar) -> Int {
         let cutoff = cutoff(now: now, calendar: calendar); let count = ledger.entries.count
-        ledger.entries.removeAll { $0.deletedAt.map { $0 <= cutoff } ?? false }
+        let kept = Set(ledger.entries.map(\.id))
+        ledger.entries.removeAll { entry in entry.deletedAt.map { $0 <= cutoff } ?? false && !isMergeEvidence(entry, kept: kept) }
         return count - ledger.entries.count
     }
-    public static func clear(in ledger: inout Ledger) { ledger.entries.removeAll { $0.deletedAt != nil } }
+    public static func clear(in ledger: inout Ledger) {
+        let kept = Set(ledger.entries.map(\.id))
+        ledger.entries.removeAll { $0.deletedAt != nil && !isMergeEvidence($0, kept: kept) }
+    }
 }
 
 extension EntryHistory {

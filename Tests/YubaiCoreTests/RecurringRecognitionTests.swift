@@ -73,12 +73,12 @@ final class RecurringRecognitionTests: XCTestCase {
     func testImportMergeKeepsManualPurposeCategoryIDAndUndoesWithBatch() throws {
         var ledger = FutureLedgerFixture.ledger(); let original = manual(ledger); ledger.entries = [original]
         let before = ledger
-        let (data, preview) = try preview("日期,金额,收支,用途\n2026-11-20 10:00,32.00,支出,某某技术有限公司\n", in: ledger)
+        let (data, preview) = try preview("日期,金额,收支,用途\n2026-11-20 10:00,32.00,支出,某某餐厅 午饭\n", in: ledger)
         let batch = try BillImporter.commit(preview, data: data, to: &ledger, now: now)
         XCTAssertEqual(ledger.activeEntries.count, 1)
         let result = try XCTUnwrap(ledger.activeEntries.first)
         XCTAssertEqual(result.id, original.id); XCTAssertEqual(result.purpose, original.purpose)
-        XCTAssertEqual(result.category, original.category); XCTAssertEqual(result.title, "某某技术有限公司")
+        XCTAssertEqual(result.category, original.category); XCTAssertEqual(result.title, "某某餐厅 午饭")
         XCTAssertEqual(result.batchID, batch.id); XCTAssertFalse(result.fingerprint.isEmpty)
         XCTAssertEqual(batch.undo?.entries, [original])
         XCTAssertEqual(try BillImporter.preview(data: data, filename: "流水.csv", accountID: ledger.accounts[0].id, ledger: ledger).duplicateCount, 1)
@@ -86,8 +86,11 @@ final class RecurringRecognitionTests: XCTestCase {
     }
     func testSameTimestampManualRowIsReadyForMerge() throws {
         var ledger = FutureLedgerFixture.ledger(); ledger.entries = [manual(ledger)]
-        let (_, result) = try preview("日期,金额,收支,用途\n2026-11-19 12:00,32.00,支出,商户\n", in: ledger)
+        let (_, result) = try preview("日期,金额,收支,用途\n2026-11-19 12:00,32.00,支出,午饭\n", in: ledger)
         XCTAssertEqual(result.readyCount, 1); XCTAssertEqual(result.selectedEntries.count, 1)
+        // Same moment, but nothing names the same purpose: the user decides.
+        let (_, other) = try preview("日期,金额,收支,用途\n2026-11-19 12:00,32.00,支出,商户\n", in: ledger)
+        XCTAssertEqual(other.rows[0].status, .possibleDuplicate); XCTAssertTrue(other.selectedEntries.isEmpty)
     }
     func testManualMatchingAccountUnknownAmbiguityAndDayBoundary() {
         var ledger = FutureLedgerFixture.ledger(); let row = manual(ledger, date: "2026-11-19 23:59"); ledger.entries = [row]
@@ -127,7 +130,7 @@ final class RecurringRecognitionTests: XCTestCase {
     }
     func testTwoImportedRowsCannotConsumeOneManualRecord() throws {
         var ledger = FutureLedgerFixture.ledger(); ledger.entries = [manual(ledger)]
-        let (data, result) = try preview("日期,金额,收支,用途\n2026-11-20 10:00,32.00,支出,商户甲\n2026-11-20 11:00,32.00,支出,商户乙\n", in: ledger)
+        let (data, result) = try preview("日期,金额,收支,用途\n2026-11-20 10:00,32.00,支出,午饭 商户甲\n2026-11-20 11:00,32.00,支出,午饭 商户乙\n", in: ledger)
         _ = try BillImporter.commit(result, data: data, to: &ledger, now: now)
         XCTAssertEqual(ledger.activeEntries.count, 3)
     }
