@@ -213,6 +213,7 @@ struct FixedFlowEditor: View {
         let _ = RedrawRenderCounts.hit("planSheet")
         FormPage(title: planID == nil ? "加固定收支" : "改固定收支", action: planID == nil ? "加上" : "保存", enabled: canSave,
                  dirty: dirty, draft: draft, confirmsDiscard: RedrawFixture.current == .planDiscard,
+                 swipesBack: !panelUp, asksDiscard: { dismissInput(); closePanels() },
                  identifier: "fixedFlowEditor", actionIdentifier: "fixedFlowSave", save: save) {
             formContent
         }
@@ -225,11 +226,6 @@ struct FixedFlowEditor: View {
             if !store.ledger.locked, planID == nil, form.trimmedTitle.isEmpty, fixture == nil || fixture == .plan { focus = .title }
         }
         .onChange(of: form.anchorInputs) { _, _ in refreshAnchorLock() }
-        // A shortcut asks over this page: the panels on top step aside so its confirm is not under them.
-        .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
-            guard store.navigation.captureAwaitingDiscard?.owner == draft else { return }
-            dismissInput(); closePanels()
-        }
         .onChange(of: store.ledger.ledgerRevision) { _, _ in refreshAnchorLock() }
         .onChange(of: store.ledger.timeRevision) { _, _ in refreshAnchorLock() }
         .onChange(of: focus) { old, new in
@@ -273,6 +269,9 @@ struct FixedFlowEditor: View {
     private func closePanels() {
         categoryPicker = nil; pickingIcon = false; pickingAccount = false; stopping = false
     }
+
+    /// A panel is up over the page: the edge swipe must not take the page back from under it.
+    private var panelUp: Bool { pickingAccount || pickingIcon || categoryPicker != nil || stopping }
 
     private var formContent: some View {
         VStack(spacing: DS.Space.s12) {

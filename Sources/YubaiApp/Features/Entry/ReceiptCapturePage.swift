@@ -223,6 +223,7 @@ struct ReceiptCapturePage: View {
     var body: some View {
         let _ = RedrawRenderCounts.hit("receiptSheet")
         FormPage(title: "拍小票", action: "记下 \(count) 笔", enabled: canSave, dirty: dirty, draft: draft,
+                 swipesBack: !panelUp, asksDiscard: closePanels,
                  identifier: "receiptCapturePage", actionIdentifier: "saveReceiptEntries", save: save) {
             Group {
                 switch phase {
@@ -257,10 +258,6 @@ struct ReceiptCapturePage: View {
         .onChange(of: unavailable) { _, reason in if reason != nil { request?.cancel(); reading = false; if lines.isEmpty { prepared = [] } } }
         .onChange(of: store.ledger.current.id) { _, _ in request?.cancel(); close() }
         .onChange(of: store.ledger.locked) { _, locked in lockChanged(locked) }
-        // A shortcut asks over this page: the panels on top step aside so its confirm is not under them.
-        .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
-            if store.navigation.captureAwaitingDiscard?.owner == draft { closePanels() }
-        }
         .onDisappear { request?.cancel() }
     }
 
@@ -285,6 +282,9 @@ struct ReceiptCapturePage: View {
     private func closePanels() {
         categoryPicker = nil; pickingAccount = false; confirmingRetake = false; confirmingSettings = false
     }
+
+    /// A panel or a confirm is up over the page: the edge swipe must not take the page back from under it.
+    private var panelUp: Bool { pickingAccount || categoryPicker != nil || confirmingRetake || confirmingSettings }
 
     private var retakeButton: some View {
         Button(action: requestRetake) {

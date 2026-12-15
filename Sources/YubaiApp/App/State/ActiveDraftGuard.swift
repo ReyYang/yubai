@@ -88,11 +88,18 @@ extension NavigationState: ActiveDraftGuard {
         if drafts.contains(where: { $0.id == id }) { drafts.removeAll { $0.id == id } }
     }
 
-    /// Root pages no longer on any tab's stack (popped by 返回 or the edge swipe) leave the registry too.
-    func keepRootDrafts(_ ids: Set<UUID>) {
-        if drafts.contains(where: { $0.host == .root && !ids.contains($0.id) }) {
-            drafts.removeAll { $0.host == .root && !ids.contains($0.id) }
+    /// Root pages taken off a tab's stack (返回, the edge swipe) leave the registry too: only those that were on a
+    /// stack before this change and are not now. Never judged against the stack as a whole: a page just opened is
+    /// registered before the stack shows it, and must not be taken for one that was popped.
+    func closePoppedDrafts(from before: [TabRoute], to after: [TabRoute]) {
+        let popped = Self.draftIDs(in: before).subtracting(Self.draftIDs(in: after))
+        if drafts.contains(where: { $0.host == .root && popped.contains($0.id) }) {
+            drafts.removeAll { $0.host == .root && popped.contains($0.id) }
         }
+    }
+
+    static func draftIDs(in routes: [TabRoute]) -> Set<UUID> {
+        Set(routes.compactMap { if case .draft(let route) = $0 { route.id } else { nil } })
     }
 
     func captureOwner() -> UUID? { drafts.last(where: \.dirty)?.id }

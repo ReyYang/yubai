@@ -206,11 +206,43 @@ final class ActiveDraftGuardTests: XCTestCase {
         let store = try store()
         let editor = open(editor(store), dirty: true, in: store)
         let imported = open(.receipt(nil), on: ImportView.receiptHost, dirty: false, in: store)
-        store.navigation.keepRootDrafts([editor])
+        let shown = try XCTUnwrap(store.navigation.tabRouteRequest)
+        store.navigation.closePoppedDrafts(from: [], to: [shown])
         XCTAssertEqual(store.navigation.drafts.map(\.id), [editor, imported])
         // 返回 or the edge swipe took it off the stack: only root pages are judged by the tab's stack.
-        store.navigation.keepRootDrafts([])
+        store.navigation.closePoppedDrafts(from: [.recurring, shown], to: [.recurring])
         XCTAssertEqual(store.navigation.drafts.map(\.id), [imported])
+    }
+
+    /// 放弃改动 on a page with changes, for a shortcut that opens another draft page: the old page coming off the
+    /// stack must not take the new one with it, though the new one is registered before the stack shows it.
+    func testDiscardingForAnotherDraftKeepsTheNewPage() throws {
+        let store = try store()
+        let first = open(editor(store), dirty: true, in: store)
+        let firstRoute = try XCTUnwrap(store.navigation.tabRouteRequest)
+        store.navigation.tabRouteRequest = nil
+        store.requestCapture(.receipt(Data([1])))
+        let token = try XCTUnwrap(store.navigation.captureAwaitingDiscard?.id)
+        XCTAssertTrue(store.navigation.leaveDraft(first, answering: token))
+        // What the queue opener does next frame.
+        let queued = try XCTUnwrap(store.navigation.queuedCapture)
+        store.navigation.queuedCapture = nil
+        store.requestCapture(queued)
+        let second = try XCTUnwrap(store.navigation.drafts.last?.id)
+        XCTAssertNotEqual(second, first)
+        // The stack lost the old page before it shows the new one; then it shows the new one.
+        store.navigation.closePoppedDrafts(from: [firstRoute], to: [])
+        XCTAssertEqual(store.navigation.drafts.map(\.id), [second], "the new page is not popped with the old one")
+        let secondRoute = try XCTUnwrap(store.navigation.tabRouteRequest)
+        store.navigation.closePoppedDrafts(from: [], to: [secondRoute])
+        XCTAssertEqual(store.navigation.drafts.map(\.id), [second])
+    }
+
+    func testDraftIDsReadOnlyDraftRoutes() throws {
+        let store = try store()
+        let id = open(.receipt(nil), dirty: false, in: store)
+        let route = try XCTUnwrap(store.navigation.tabRouteRequest)
+        XCTAssertEqual(NavigationState.draftIDs(in: [.recurring, route, .aiSettings]), [id])
     }
 
     func testLedgerSwitchClearsDraftsAndTheirShortcut() throws {

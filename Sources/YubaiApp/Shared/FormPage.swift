@@ -19,6 +19,10 @@ struct FormPage<Content: View>: View {
     var draft: UUID? = nil
     /// The confirm is up as the page opens (a design board).
     var confirmsDiscard = false
+    /// The edge swipe may take the page back: false while a panel of the page's own is up over it.
+    var swipesBack = true
+    /// The confirm is going up: input of the page's own (the slot's keypad) steps down so nothing stays over it.
+    var asksDiscard: (() -> Void)? = nil
     var identifier: String
     var actionIdentifier: String
     let save: () -> Void
@@ -45,12 +49,13 @@ struct FormPage<Content: View>: View {
         .overlay {
             if confirmingDiscard { DiscardConfirm(keep: keep, discard: discard) }
         }
-        .dsEdgeSwipeBack(enabled: !dirty)
+        .dsEdgeSwipeBack(enabled: !dirty && swipesBack)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
         .modifier(DraftRegistration(draft: draft, dirty: dirty, confirming: $confirmingDiscard, askingFor: $askingFor))
         .onAppear { if confirmsDiscard { confirmingDiscard = true } }
+        .onChange(of: confirmingDiscard) { _, asking in if asking { asksDiscard?() } }
         // A container, so the action and the fields keep their own identifiers.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)

@@ -367,16 +367,17 @@ struct RootView: View {
             }
             // Draft pages live on the tab's stack and in the registry (`ActiveDraftGuard`): one that leaves the registry
             // (saved, replaced, expired) is popped; one popped by 返回 or the edge swipe leaves the registry.
-            .onChange(of: store.navigation.drafts.map(\.id)) { _, ids in
-                let alive = Set(ids)
+            .onChange(of: store.navigation.drafts.map(\.id)) { _, _ in
+                // Read now, not from the change: a page opened since must not be judged by an older list.
+                let alive = Set(store.navigation.drafts.map(\.id))
                 for tab in Array(tabPaths.keys) {
                     guard let path = tabPaths[tab] else { continue }
                     let kept = path.filter { if case .draft(let route) = $0 { alive.contains(route.id) } else { true } }
                     if kept.count != path.count { tabPaths[tab] = kept }
                 }
             }
-            .onChange(of: tabPaths) { _, paths in
-                store.navigation.keepRootDrafts(Set(paths.values.joined().compactMap { if case .draft(let route) = $0 { route.id } else { nil } }))
+            .onChange(of: tabPaths) { old, new in
+                store.navigation.closePoppedDrafts(from: Array(old.values.joined()), to: Array(new.values.joined()))
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in keyboardVisible = false }
