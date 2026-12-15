@@ -68,17 +68,28 @@ extension Reserve {
     }
     /// YHU-33: a put-back made in the withdrawal's cycle or later (manual 存进去, 上期多剩 · 并进存着) pays it
     /// back first-in first-out, so neither the payday question nor an accepted make-up asks for it again.
-    /// Put-backs that answered a payday question, and withdrawals already forgiven or declined, are left out.
+    /// A withdrawal only takes put-backs made while it was still open (before it was forgiven, declined or its
+    /// make-up closed), and never more than what its make-up has not yet paid at a close, so a settled
+    /// withdrawal neither swallows later put-backs nor hands back ones it already used.
+    /// Put-backs that answered a payday question are left out.
     private static func netted(_ items: [ReservePaybackOffer], in ledger: Ledger, now: Date) -> [ReservePaybackOffer] {
         let answerTransfers = Set(ledger.savingsTopupDecisions.compactMap(\.transferID))
         var deposits = ledger.savingsTransfers
             .filter { $0.direction == .putBack && $0.date <= now && !answerTransfers.contains($0.id) }
             .sorted { $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date < $1.date }
-            .map { (cycleStart: $0.cycleStart, left: $0.amount) }
+            .map { (date: $0.date, cycleStart: $0.cycleStart, left: $0.amount) }
         guard !deposits.isEmpty, !items.isEmpty else { return items }
-        let settled = Set(ledger.savingsTopupDecisions.flatMap(\.withdrawals) +
-            (ledger.reservePaybacks ?? []).filter { !$0.isActive(at: now) }.map(\.withdrawal))
-        let currentStart = Finance.cycle(in: ledger, now: now).start
+        var settledAt: [ReserveWithdrawal: Date] = [:]
+        func settle(_ withdrawal: ReserveWithdrawal, at date: Date) {
+            settledAt[withdrawal] = min(settledAt[withdrawal] ?? date, date)
+        }
+        for decision in ledger.savingsTopupDecisions { decision.withdrawals.forEach { settle($0, at: decision.date) } }
+        var paid: [ReserveWithdrawal: Int64] = [:]
+        for row in ledger.reservePaybacks ?? [] {
+            if row.cycles == nil { settle(row.withdrawal, at: row.decidedAt) }
+            if let closed = row.closedAt { settle(row.withdrawal, at: closed) }
+            paid[row.withdrawal, default: 0] += (row.payments ?? []).filter { $0.date <= now }.reduce(Int64(0)) { $0 + $1.amount }
+        }
         func cycleStart(of item: ReservePaybackOffer) -> Date {
             switch item.withdrawal {
             case .cover(let id):
@@ -90,17 +101,23 @@ extension Reserve {
             if let closed = ledger.savingHistory.first(where: {
                 $0.cycleStart <= item.date && item.date < Dates.addDays(1, to: $0.cycleEnd)
             }) { return closed.cycleStart }
-            return item.date >= currentStart ? currentStart : Dates.day(item.date)
+            return Finance.cycle(in: ledger, now: item.date).start
         }
         let order = items.indices.sorted {
             items[$0].date == items[$1].date ? items[$0].withdrawal.key < items[$1].withdrawal.key : items[$0].date < items[$1].date
         }
         var result = items
-        for index in order where !settled.contains(items[index].withdrawal) {
-            let start = cycleStart(of: items[index]).addingTimeInterval(-36 * 3600)
-            for d in deposits.indices where result[index].amount > 0 && deposits[d].left > 0 && deposits[d].cycleStart >= start {
-                let used = min(deposits[d].left, result[index].amount)
+        for index in order {
+            let item = items[index]
+            var capacity = max(0, item.amount - paid[item.withdrawal, default: 0])
+            guard capacity > 0 else { continue }
+            let start = cycleStart(of: item).addingTimeInterval(-36 * 3600)
+            let openUntil = settledAt[item.withdrawal] ?? .distantFuture
+            for d in deposits.indices where capacity > 0 && deposits[d].left > 0 && deposits[d].date < openUntil &&
+                (deposits[d].cycleStart >= start || deposits[d].date >= item.date) {
+                let used = min(deposits[d].left, capacity)
                 deposits[d].left -= used
+                capacity -= used
                 result[index].amount -= used
             }
         }

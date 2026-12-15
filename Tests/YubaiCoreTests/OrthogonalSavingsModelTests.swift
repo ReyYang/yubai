@@ -924,4 +924,65 @@ final class OrthogonalSavingsModelTests: XCTestCase {
         XCTAssertEqual(Reserve.overview(ledger, now: nextMonth).lines.first { $0.id.hasPrefix("monthly:") }?.amount, 500_000)
         assertReserveInvariant(ledger, at: nextMonth)
     }
+
+    /// Review round 1, blocker 1: a settled withdrawal neither swallows later put-backs nor hands back ones it used.
+    func testSettledWithdrawalsKeepTheirOwnPutBacksOnly() throws {
+        let payday = d("2026-12-10 12:00:00")
+        var (ledger, bank, salary) = paydayLedger()
+        ledger.entries.append(salaryEntry(salary, bank: bank, occurrence: "2026-12-10", date: "2026-12-10 09:00:00"))
+        let first = try Reserve.transfer(.take, amount: 200_000, in: &ledger, now: d("2026-11-20 10:00:00"))
+        let offer = try XCTUnwrap(Reserve.topupOffer(ledger, now: payday))
+        try Reserve.resolveTopup(offer, choice: .makeUpNextCycle, in: &ledger, now: payday)
+        let janClose = d("2027-01-10 00:00:00").addingTimeInterval(-0.001)
+
+        // A: the make-up was fully paid at January's close; a February 一取一存 nets to zero.
+        var paidOff = ledger
+        paidOff.reservePaybacks![0].payments = [ReservePaybackPayment(cycleStart: d("2026-12-10"), date: janClose, amount: 200_000)]
+        try paidOff.validate()
+        let second = try Reserve.transfer(.take, amount: 200_000, in: &paidOff, now: d("2027-01-15 10:00:00"))
+        try Reserve.transfer(.putBack, amount: 200_000, in: &paidOff, now: d("2027-01-15 10:05:00"))
+        let febWithdrawals = Reserve.withdrawals(paidOff, now: d("2027-02-10 12:00:00"))
+        XCTAssertNil(febWithdrawals.first { $0.withdrawal == .transfer(second.id) })
+        XCTAssertEqual(Reserve.paybackProgress(paidOff, now: d("2027-02-10 12:00:00")).first?.completed, true)
+
+        // B: a put-back used against the first withdrawal before its make-up closed stays used.
+        var expired = ledger
+        try Reserve.transfer(.putBack, amount: 50_000, in: &expired, now: d("2026-12-20 10:00:00"))
+        expired.reservePaybacks![0].closedAt = janClose
+        let later = try Reserve.transfer(.take, amount: 100_000, in: &expired, now: d("2027-01-15 10:00:00"))
+        let rows = Reserve.withdrawals(expired, now: d("2027-02-10 12:00:00"))
+        XCTAssertEqual(rows.first { $0.withdrawal == .transfer(later.id) }?.amount, 100_000)
+        XCTAssertEqual(rows.first { $0.withdrawal == .transfer(first.id) }?.amount, 150_000)
+    }
+
+    /// Review round 1, blocker 2: a purchase in a cycle that never entered history still nets a later put-back of its cycle.
+    func testPurchaseOutsideHistoryNetsSameCyclePutBack() throws {
+        var (ledger, bank, _) = paydayLedger()
+        var purchase = Entry(date: d("2026-11-20 10:00:00"), amount: 100_000, accountID: bank.id, title: "相机", fromReserve: true)
+        purchase.recordedAt = purchase.date
+        ledger.entries.append(purchase)
+        try Reserve.transfer(.putBack, amount: 100_000, in: &ledger, now: d("2026-11-25 10:00:00"))
+        XCTAssertTrue(ledger.savingHistory.isEmpty)
+        XCTAssertTrue(Reserve.withdrawals(ledger, now: d("2026-12-10 12:00:00")).isEmpty)
+        XCTAssertTrue(Reserve.withdrawals(ledger, now: d("2027-01-10 12:00:00")).isEmpty)
+    }
+
+    /// Review round 1, blocker 3: deleting a deposit already spent by a later purchase is blocked even when 存着 looks unchanged.
+    func testDeletingSpentDepositIsBlockedWhenTotalLooksUnchanged() throws {
+        var (ledger, bankA, _, _, _) = baseLedger(saved: 0)
+        func income(_ date: String, _ amount: Int64) -> Entry {
+            var entry = Entry(date: d(date), amount: amount, nature: .income, accountID: bankA.id, title: "奖金", intoFixedSavings: true)
+            entry.recordedAt = entry.date
+            return entry
+        }
+        let first = income("2026-11-05 10:00:00", 200_000)
+        var purchase = Entry(date: d("2026-11-10 10:00:00"), amount: 200_000, accountID: bankA.id, title: "相机", fromReserve: true)
+        purchase.recordedAt = purchase.date
+        ledger.entries = [first, purchase, income("2026-11-15 10:00:00", 300_000)]
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 300_000)
+        XCTAssertThrowsError(try EntryRecovery.delete(first.id, from: &ledger, now: now)) {
+            XCTAssertEqual($0 as? YubaiError, .invalid("后面的存取用到了这笔钱，请用「拿来花」调整。"))
+        }
+        XCTAssertNoThrow(try EntryRecovery.delete(purchase.id, from: &ledger, now: now))
+    }
 }

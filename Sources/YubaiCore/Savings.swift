@@ -471,7 +471,7 @@ public enum Savings {
                 ($0.cycleStart <= previous.end && previous.start <= $0.cycleEnd)
         }
         guard previous.end < Dates.day(now), !alreadyClosed else { return }
-        let hadCashAccount = ledger.accounts.contains { $0.holdsCash && $0.hasOpeningBalance && $0.anchorDate <= close }
+        let hadCashAccount = ledger.accounts.contains { $0.holdsCash && $0.hasOpeningBalance && $0.opened(onOrBefore: close) }
         if !hadCashAccount {
             let cashAccountIDs = Set(ledger.accounts.lazy.filter(\.holdsCash).map(\.id))
             let hadCashPosting = ledger.entries.contains { entry in
