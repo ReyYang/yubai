@@ -19,7 +19,6 @@ final class SyncRestoreSafetyTests: XCTestCase {
 
     override func tearDown() async throws {
         UserDefaults.standard.removeObject(forKey: locationKey)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         try? FileManager.default.removeItem(at: directory)
     }
 
@@ -121,9 +120,11 @@ final class SyncRestoreSafetyTests: XCTestCase {
 
     func testShortcutCaptureThatCannotBeWrittenIsNotReportedAsSaved() async throws {
         let store = try store()
-        // A first write puts the ledger on disk; then the folder refuses writes.
+        // A first write puts the ledger on disk; then the next one cannot keep its 恢复前 snapshot (a file stands
+        // where the recovery folder goes), so the write fails. Folder permissions would not do: the repository
+        // sets its own folder back to 0700 before writing.
         _ = try await store.captureUpdate("记一笔") { $0.preferences.onboardingComplete = true }
-        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        try Data("x".utf8).write(to: directory.appendingPathComponent("Recovery"))
         do {
             _ = try await store.captureUpdate("Apple Pay 记一笔") {
                 try QuickCapture.applePay(merchant: "便利店", amount: "12.50", card: "招行", date: Dates.parse("2026-12-10")!, in: &$0)
