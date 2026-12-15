@@ -465,6 +465,12 @@ public enum EntrySaveMapper {
         edited.savingsSide = draft.savingsSide
         edited.pendingRecovery = draft.pendingRecovery
         edited.personalExpense = draft.personalExpense ?? (draft.nature == original.nature ? original.personalExpense : nil)
+        if original.pendingRecovery == .split, edited.pendingRecovery != .split {
+            // 个人实付 only meant something while the bill was 待 AA: without it the whole payment is the person's again,
+            // unless a linked rent sets the share.
+            edited.personalExpense = nil
+            LedgerOperations.recordPersonalShare(&edited, ledger: ledger)
+        }
         if edited.pendingRecovery != .split {
             edited.recoveryParticipants = nil
         } else if edited.amount != original.amount || edited.personalExpense != original.personalExpense || original.pendingRecovery != .split {
@@ -506,7 +512,14 @@ public enum EntrySaveMapper {
 
         if let nature = input.recordedNature {
             let category = nature.paired ? "内部移动" : input.category
-            let destination = input.destinationAccountID.flatMap { id in ledger.accounts.first { $0.id == id } }
+            var source = source
+            var destination = input.destinationAccountID.flatMap { id in ledger.accounts.first { $0.id == id } }
+            // The sheet hands 从 → 到. An inflow pair (赎回、借入、收回借款) is stored on its receiving cash account,
+            // so a route given in money-flow order is turned around; one already in storage order stays.
+            if nature.paired, nature.inflow, let incoming = destination, incoming.holdsCash, !source.holdsCash {
+                destination = source
+                source = incoming
+            }
             let isInvestBuy = (nature == .investBuy && source.holdsCash)
                 || (nature == .transfer && source.holdsCash && destination?.kind == .investment)
             let isInvestSell = (nature == .investSell && source.holdsCash)
@@ -523,7 +536,7 @@ public enum EntrySaveMapper {
                 ? (resolvedSide == .savings)
                 : (nature == .expense && input.exception == .reserve)
             var change = try ManualBookkeeping.change(
-                amount: cents, nature: nature, accountID: source.id, otherAccountID: input.destinationAccountID,
+                amount: cents, nature: nature, accountID: source.id, otherAccountID: destination?.id ?? input.destinationAccountID,
                 day: input.date, purpose: input.purpose, category: category, now: now,
                 intoFixedSavings: intoFixedSavings, fromReserve: fromReserve
             )
@@ -637,10 +650,11 @@ public enum EntrySaveMapper {
                   destination.id != source.id else {
                 throw YubaiError.invalid("转账的两个账户必须不同。")
             }
-            let isCashOrBank = source.kind == .cash || source.kind == .bank
-            let nature: Nature = (isCashOrBank && destination.kind == .credit) ? .repayment : .transfer
-            let isInvestBuy = isCashOrBank && destination.kind == .investment
-            let isInvestSell = source.kind == .investment && destination.holdsCash
+            // 从 → 到 decides the nature and the stored order, exactly as imports and merges do.
+            let route = Nature.pairedRoute(from: source, to: destination)
+            let nature = route.nature
+            let isInvestBuy = nature == .investBuy
+            let isInvestSell = nature == .investSell
             let resolvedSide: SavingsSide? = isInvestBuy
                 ? (input.savingsSide ?? (input.exception == .reserve ? .savings : .spendable))
                 : isInvestSell
@@ -651,8 +665,8 @@ public enum EntrySaveMapper {
             var change = try ManualBookkeeping.change(
                 amount: cents,
                 nature: nature,
-                accountID: source.id,
-                otherAccountID: destination.id,
+                accountID: route.accountID,
+                otherAccountID: route.otherAccountID,
                 day: input.date,
                 purpose: input.purpose,
                 category: "内部移动",

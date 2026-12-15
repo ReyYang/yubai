@@ -131,8 +131,10 @@ private struct BillCardContent: View {
     var body: some View {
         let _ = HomeRenderCounts.increment("billBody")
         let category = ledger.normalizedCategory(for: entry)
-        let source = ledger.accounts.first { $0.id == entry.accountID }
-        let destination = ledger.accounts.first { $0.id == entry.otherAccountID }
+        // 从 → 到 as the money went: a 赎回 starts at the investment, not at the cash it lands in.
+        let flow = entry.directionalRoute
+        let source = ledger.accounts.first { $0.id == flow.from }
+        let destination = ledger.accounts.first { $0.id == flow.to }
         let status = EntryRecovery.status(for: entry, in: ledger, now: now)
         let effect = impact(status)
         let labels = metadata(category: category, account: destination == nil ? source?.name : nil)
@@ -271,7 +273,7 @@ private struct BillRecoveryCard: View {
     private var title: String {
         if status.remaining == 0 { return status.kind == .split ? "已收回" : "报销到账了" }
         if status.kind == .reimbursement { return "待报销" }
-        let outstanding = status.people.filter { $0.receipt == nil }.count
+        let outstanding = status.people.filter(\.isPending).count
         if status.people.isEmpty { return "待 AA" }
         return outstanding == status.people.count ? "待收回 · \(outstanding) 人" : "还差 \(outstanding) 人"
     }
@@ -282,16 +284,16 @@ private struct BillRecoveryCard: View {
     }
 
     private func personRow(_ person: EntryRecovery.Person) -> some View {
-        let pending = person.receipt == nil && !status.isSettled
+        let pending = person.isPending && !status.isSettled
         return HStack(spacing: DS.Space.s8) {
             Text(person.participant.name).dsText(DS.Font.tSubStrong).lineLimit(1)
                 .foregroundStyle(pending ? DS.Color.warnInk : DS.Color.accentInk)
                 .frame(width: HomeSpec.tile32, height: HomeSpec.tile32)
                 .dsPill(pending ? DS.Color.raised : DS.Color.accentSoft)
             VStack(alignment: .leading, spacing: HomeSpec.heroLabelGap) {
-                Text(Money.text(person.participant.amount, currency: false))
+                Text(Money.text(pending && person.received > 0 ? person.outstanding : person.participant.amount, currency: false))
                     .dsText(DS.Font.tBody).fontWeight(.semibold).monospacedDigit().foregroundStyle(DS.Color.ink)
-                Text(person.receipt.map(receiptLabel) ?? (pending ? "待收回" : "已收回")).dsText(DS.Font.tCaption)
+                Text(pending ? "待收回" : person.receipt.map(receiptLabel) ?? "已收回").dsText(DS.Font.tCaption)
                     .foregroundStyle(pending ? DS.Color.warnInk : DS.Color.accentInk)
             }.dsFillWidth()
             if pending {

@@ -244,4 +244,73 @@ final class EntrySheetRulesTests: XCTestCase {
             model.dismissCategoryPanel()
         }
     }
+
+    // YHU-35: a bill read back shows 从 → 到 as the money went.
+    func testEditedRedemptionShowsInvestmentAsSourceAndStaysARedemption() {
+        var (ledger, bank, bank2, _, invest, _) = ledger()
+        var sell = Entry(date: now, amount: 20_000, nature: .investSell, accountID: bank.id, title: "赎回", category: "内部移动")
+        sell.otherAccountID = invest.id
+        sell.savingsSide = .spendable
+        ledger.entries.append(sell)
+        let draft = EntrySheetDraft(prefill: QuickEntryPrefill(copying: sell, date: now, keepLink: true), ledger: ledger)
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: draft, now: now, editingID: sell.id)
+        XCTAssertEqual(model.draft.accountID, invest.id, "从 基金")
+        XCTAssertEqual(model.draft.destinationID, bank.id, "到 招行")
+        XCTAssertEqual(model.investmentDirection, .redeem)
+        model.selectAccount(bank2.id, destination: true)
+        XCTAssertEqual(model.investmentDirection, .redeem, "another cash account is still a 赎回, never a 申购")
+        XCTAssertFalse(model.savesAsDeposit)
+    }
+
+    func testEditedRedemptionPreviewDoesNotCountTheBillTwice() {
+        var (ledger, bank, _, _, invest, _) = ledger()
+        var sell = Entry(date: now, amount: 20_000, nature: .investSell, accountID: bank.id, title: "赎回", category: "内部移动")
+        sell.otherAccountID = invest.id
+        sell.savingsSide = .spendable
+        ledger.entries.append(sell)
+        let draft = EntrySheetDraft(prefill: QuickEntryPrefill(copying: sell, date: now, keepLink: true), ledger: ledger)
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: draft, now: now, editingID: sell.id)
+        let unchanged = Finance.funds(ledger, now: now).spendable.rawR
+        XCTAssertEqual(model.investmentPreviewText?.text, "还能花 " + Money.text(unchanged, currency: false))
+    }
+
+    func testEditedLendWithAnotherCashAccountKeepsTheBorrower() throws {
+        var (ledger, bank, bank2, _, _, _) = ledger()
+        let lent = try LendingOperations.lend(30_000, from: bank.id, to: "小王", in: &ledger, date: now, now: now)
+        let borrower = try XCTUnwrap(lent.otherAccountID)
+        let draft = EntrySheetDraft(prefill: QuickEntryPrefill(copying: lent, date: now, keepLink: true), ledger: ledger)
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: draft, now: now, editingID: lent.id)
+        XCTAssertEqual(model.draft.destinationID, borrower)
+        model.selectAccount(bank2.id, destination: false)
+        XCTAssertEqual(model.draft.accountID, bank2.id)
+        XCTAssertEqual(model.draft.destinationID, borrower, "the person stays; only the cash account changed")
+    }
+
+    func testCardRepaymentWordsOfferARepayment() {
+        let (ledger, bank, _, credit, _, _) = ledger()
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: expense(bank, purpose: "还信用卡"), now: now)
+        XCTAssertEqual(model.repaymentTarget?.id, credit.id)
+        model.switchToRepayment()
+        XCTAssertEqual(model.draft.type, .transfer)
+        XCTAssertEqual(model.draft.accountID, bank.id)
+        XCTAssertEqual(model.draft.destinationID, credit.id)
+        XCTAssertEqual(model.draft.purpose, "还信用卡")
+        XCTAssertNil(model.repaymentTarget)
+        XCTAssertTrue(model.save())
+        XCTAssertEqual(model.ledger.entries.last?.nature, .repayment)
+        XCTAssertNil(EntrySheetViewModel(fixtureLedger: ledger, draft: expense(bank, purpose: "午饭"), now: now).repaymentTarget)
+    }
+
+    func testPersonalShareCanBeZero() {
+        let (ledger, bank, _, _, _, _) = ledger()
+        var draft = expense(bank)
+        draft.exception = .split
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: draft, now: now)
+        XCTAssertEqual(model.myShare, 1_400, "untouched: split evenly")
+        model.drawer = .split
+        model.pressAmountKey("0")
+        XCTAssertEqual(model.myShare, 0, "paid it all for a friend")
+        model.pressAmountKey("⌫")
+        XCTAssertEqual(model.myShare, 1_400, "cleared: back to an even split")
+    }
 }
