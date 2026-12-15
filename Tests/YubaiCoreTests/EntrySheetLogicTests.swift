@@ -367,7 +367,7 @@ final class EntrySheetLogicTests: XCTestCase {
 
             let imported = Entry(date: Dates.addDays(1, to: now), amount: manual.amount, nature: nature,
                                  accountID: account.id, title: "导入", category: Classification.pendingCategory)
-            XCTAssertTrue(BillImporter.manualMatches(manual, imported: imported, accountIsUnknown: false))
+            XCTAssertTrue(BillImporter.manualShapeMatches(manual, imported: imported, accountIsUnknown: false))
             let merged = BillImporter.mergedImport(imported, preserving: manual, accountIsUnknown: false)
             XCTAssertEqual(merged.id, manual.id)
             XCTAssertEqual(merged.date, imported.date)

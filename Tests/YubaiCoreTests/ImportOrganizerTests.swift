@@ -2242,3 +2242,42 @@ extension ImportOrganizerTests {
         XCTAssertEqual(direct.entries[4].otherAccountID, credit.id)
     }
 }
+
+extension ImportOrganizerTests {
+    /// YHU-36: a bank repayment and the card's incoming credit become one two-sided repayment.
+    func testRepaymentOutflowPairsWithCreditCardInflow() async throws {
+        let opening = Dates.parse("2026-11-01 00:00:00")!
+        let now = Dates.parse("2026-11-20 12:00:00")!
+        var ledger = Ledger()
+        let bank = Account(name: "招行储蓄", kind: .bank, balance: 1_000_000, at: opening)
+        let credit = Account(name: "招行信用卡", kind: .credit, balance: -50_000, at: opening)
+        ledger.accounts = [bank, credit]
+        var batch = ImportBatch(filename: "还款.csv", importedCount: 2, duplicateCount: 0, skippedCount: 0)
+        batch.needsOrganization = true; batch.undo = ImportUndo(updatedAt: ledger.updatedAt)
+        ledger.imports = [batch]
+        func imported(_ day: String, _ nature: Nature, _ account: Account, _ title: String) -> Entry {
+            var entry = Entry(date: Dates.parse(day)!, amount: 50_000, nature: nature, accountID: account.id, title: title)
+            entry.batchID = batch.id; return entry
+        }
+        let out = imported("2026-11-08 10:00:00", .unknownOut, bank, "招行信用卡还款")
+        let into = imported("2026-11-08 10:05:00", .unknownIn, credit, "还款入账")
+        ledger.entries = [out, into]
+        let script = ImportScript(entries: ledger.entries) { request in
+            if request.purpose == "导入短评" { return .object(["cards": .array([])]) }
+            return .object([
+                "rows": .array([]),
+                "items": .array([.object(["kind": .string("pair_transfer"), "entry": .string(out.id.uuidString),
+                                          "other_entry": .string(into.id.uuidString), "nature": .string("transfer")])])
+            ])
+        }
+        let result = try await ImportOrganizer(transport: script).organize(ledger: ledger, entryIDs: [out.id, into.id], now: now)
+        XCTAssertEqual(result.pairCount, 1, result.skipped.joined(separator: "；"))
+        _ = try result.changeSet.apply(to: &ledger)
+        let kept = try XCTUnwrap(ledger.activeEntries.first)
+        XCTAssertEqual(ledger.activeEntries.count, 1)
+        XCTAssertEqual(kept.id, out.id); XCTAssertEqual(kept.nature, .repayment); XCTAssertEqual(kept.otherAccountID, credit.id)
+        XCTAssertEqual(ledger.entries.first { $0.id == into.id }?.mergedIntoID, out.id)
+        // Two cash accounts still never pair with a repayment row.
+        XCTAssertFalse(ImportOrganizer.pairsAsRepayment(out.id, UUID(), in: ledger))
+    }
+}

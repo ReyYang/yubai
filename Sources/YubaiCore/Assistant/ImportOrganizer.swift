@@ -65,6 +65,8 @@ public struct ImportUndo: Codable, Equatable, Sendable {
     public var plans: [Plan]? = nil
     public var cardIDs: [UUID] = []
     public var memoryIDs: [UUID]? = nil
+    /// What the import left in each of `entries`, so undo can tell later user edits apart.
+    public var appliedEntries: [Entry]? = nil
     public init(updatedAt: Date) { self.updatedAt = updatedAt }
 }
 
@@ -127,9 +129,15 @@ public struct ImportOrganization: Codable, Equatable, Sendable {
         guard let i = ledger.imports.firstIndex(where: { $0.id == batchID }), var undo = ledger.imports[i].undo else { return }
         let current = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
         var recorded = Set(undo.entries.map(\.id))
-        for old in before.entries where old.batchID != batchID && current[old.id] != old && recorded.insert(old.id).inserted {
-            undo.entries.append(old)
+        var applied = Dictionary((undo.appliedEntries ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for old in before.entries where current[old.id] != old {
+            if old.batchID != batchID, recorded.insert(old.id).inserted { undo.entries.append(old) }
+            // Only this step's own changes move the import's result; edits made in between stay the user's.
+            guard recorded.contains(old.id), let now = current[old.id] else { continue }
+            applied[old.id] = applied[old.id].map { BillImporter.fieldwise(keep: $0, reference: old, current: now) } ?? now
         }
+        let appliedEntries = undo.entries.compactMap { applied[$0.id] }
+        undo.appliedEntries = appliedEntries.isEmpty ? nil : appliedEntries
         let currentPlans = Dictionary(uniqueKeysWithValues: ledger.plans.map { ($0.id, $0) })
         let capturedPlans = Set((undo.plans ?? []).map(\.id)).union(undo.planIDs)
         let changedPlans = before.plans.filter { !capturedPlans.contains($0.id) && currentPlans[$0.id] != $0 }
@@ -365,6 +373,16 @@ public struct ImportOrganizer: Sendable {
         !entry.userEdited && !entry.nature.inflow && entry.otherAccountID == nil &&
         entry.planID == nil && entry.rentID == nil && entry.relatedEntryID == nil &&
         !referenced.contains(entry.id) && repaymentKeywords.contains(where: entry.title.contains)
+    }
+    /// A repayment's cash outflow may join the card's incoming credit as one two-sided repayment.
+    static func pairsAsRepayment(_ a: UUID, _ b: UUID, in ledger: Ledger) -> Bool {
+        guard let first = ledger.entries.first(where: { $0.id == a && $0.deletedAt == nil }),
+              let second = ledger.entries.first(where: { $0.id == b && $0.deletedAt == nil }),
+              first.amount == second.amount, first.nature.inflow != second.nature.inflow else { return false }
+        let outgoing = first.nature.inflow ? second : first, incoming = first.nature.inflow ? first : second
+        guard let from = ledger.accounts.first(where: { $0.id == outgoing.accountID }),
+              let to = ledger.accounts.first(where: { $0.id == incoming.accountID }) else { return false }
+        return Nature.paired(from: from.kind, to: to.kind) == .repayment
     }
     private static func knownCategories(for batch: [Entry], ledger: Ledger) -> [UUID: String] {
         let resolver = CategoryResolver(ledger: ledger)
@@ -712,7 +730,11 @@ public struct ImportOrganizer: Sendable {
             default:
                 if items.contains(proposed) { return }
                 if !Set(proposed.entryIDs).isDisjoint(with: repaymentIDs) {
-                    switch proposed { case .pairTransfer, .linkRefund, .linkRent: return; default: break }
+                    switch proposed {
+                    case .pairTransfer(let a, let b, _) where Self.pairsAsRepayment(a, b, in: working): break
+                    case .pairTransfer, .linkRefund, .linkRent: return
+                    default: break
+                    }
                 }
                 do {
                     let change = ChangeSet(source: "导入整理", reason: "根据账单用途与关联证据整理", items: [proposed])

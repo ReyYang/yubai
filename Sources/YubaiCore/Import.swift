@@ -260,6 +260,8 @@ public enum BillImporter {
             if !entry.externalID.isEmpty { knownIDs[sourceKey(entry)] = entry }
             if !entry.fingerprint.isEmpty { knownHashes.insert(entry.fingerprint) }
         }
+        let activeByAmount = Dictionary(grouping: ledger.activeEntries, by: \.amount)
+        let entriesByAmount = Dictionary(grouping: ledger.entries, by: \.amount)
         var rows: [ImportRow] = []; var occurrences: [String: Int] = [:]
         var firstDate: Date?, lastDate: Date?
         var firstLatestBalance: ImportBalance?, lastLatestBalance: ImportBalance?
@@ -307,7 +309,8 @@ public enum BillImporter {
                 guard signed != 0 else { throw YubaiError.invalid("金额为零") }
                 let direction = inferredDirection.isEmpty ? field(directionCol) : inferredDirection
                 let type = field(typeCol)
-                let natureHint = type.isEmpty ? field(summaryCol) : type
+                var natureHint = type.isEmpty ? field(summaryCol) : type
+                var neutralRow = false
                 let method = ["", "/", "-", "--"].contains(field(paymentCol)) ? "" : field(paymentCol)
                 func transferAccount(_ name: String) -> UUID? {
                     guard !name.isEmpty else { return nil }
@@ -333,9 +336,12 @@ public enum BillImporter {
                 else if signed < 0 { inflow = false }
                 else if signedAmounts { inflow = true }
                 else if ["不计收支", "/", "中性交易"].contains(direction) {
-                    if natureHint.contains("退款") { inflow = true }
-                    else if ["提现", "还款", "充值"].contains(where: natureHint.contains) { inflow = false }
-                    else { throw YubaiError.invalid("不计收支记录方向不明，需要手动补记") }
+                    // Alipay statements carry no type column: category, item and status decide.
+                    // Only these rows read them; elsewhere a user's category must not change the nature.
+                    let neutral = [type, field(summaryCol), field(categoryCol), counterpartyTitle(field(merchantCol)), field(titleCol), status]
+                        .filter { !["", "/", "-", "--"].contains($0) }.joined(separator: " ")
+                    guard let neutralInflow = neutralDirection(neutral) else { throw YubaiError.invalid("不计收支记录方向不明，需要手动补记") }
+                    inflow = neutralInflow; natureHint = neutral; neutralRow = true
                 } else { throw YubaiError.invalid("缺少收入/支出方向，请使用模板的收支列") }
                 let rawCounterparty = field(merchantCol)
                 let titleParts = [counterpartyTitle(rawCounterparty), field(titleCol)].filter { !$0.isEmpty && $0 != "/" && $0 != "-" }
@@ -356,8 +362,13 @@ public enum BillImporter {
                 } else {
                     mappedRoute = nil
                 }
-                let classification = mappedRoute.map { Classification(category: "内部移动", nature: $0.nature, reason: "按已映射账户类型确定资金性质") }
+                var classification = mappedRoute.map { Classification(category: "内部移动", nature: $0.nature, reason: "按已映射账户类型确定资金性质") }
                     ?? Classifier.classify(inflow: inflow, hint: natureHint)
+                // 不计收支 is neither spending nor earning unless a refund or yield says so.
+                if neutralRow, mappedRoute == nil {
+                    if classification.nature == .expense { classification.nature = .unknownOut }
+                    else if classification.nature == .income, !ImportSemantics.yieldKeywords.contains(where: natureHint.contains) { classification.nature = .unknownIn }
+                }
                 let rawMain = field(categoryCol), rawSub = field(subcategoryCol)
                 let rawCategory = rawSub.isEmpty ? rawMain : rawSub
                 let sourceCategory = rawCategory.isEmpty ? classification.category : rawCategory
@@ -397,10 +408,18 @@ public enum BillImporter {
                     else { rowStatus = .duplicate; message = old.deletedAt != nil ? "已删除的记录，保留你的删除决定" : (old.userEdited ? "已存在，保留你的修改" : "交易单号已存在") }
                 } else if needsMapping { rowStatus = .needsAccount; message = isPairedRow ? "请对应转出账户“\(fromName)”和转入账户“\(toName)”" : "请选择“\(method)”对应的实际账户" }
                 else if knownHashes.contains(entry.fingerprint) { rowStatus = .duplicate; message = "同来源、时间、金额和用途已存在" }
-                else if ledger.activeEntries.contains(where: { $0.source != source && $0.amount == entry.amount && $0.nature.inflow == entry.nature.inflow && abs($0.date.timeIntervalSince(date)) < 60 && $0.accountID == effectiveAccount }) {
-                    rowStatus = .possibleDuplicate; message = "另一来源有同时间同金额记录，核对后可选中导入"
+                else if (activeByAmount[entry.amount] ?? []).contains(where: { other in
+                    // Day-level bank postings land up to a day after the wallet's timestamp.
+                    other.source != source && other.nature.inflow == entry.nature.inflow && other.accountID == effectiveAccount &&
+                        (dayDistance(other.date, date) == 0 || (dayDistance(other.date, date) == 1 && corroborates([other.title, other.purpose ?? ""], [title])))
+                }) {
+                    rowStatus = .possibleDuplicate; message = "另一来源在相近日期有同金额记录，核对后可选中导入"
                 }
-                if rowStatus == .possibleDuplicate, manualMergeCandidate(for: entry, in: ledger) != nil { rowStatus = .ready }
+                let sameAmount = entriesByAmount[entry.amount] ?? []
+                if rowStatus == .possibleDuplicate, manualMergeCandidate(for: entry, accountIsUnknown: false, among: sameAmount, in: ledger) != nil { rowStatus = .ready }
+                if [.ready, .possibleDuplicate].contains(rowStatus), let manual = unconfirmedManualMatch(for: entry, accountIsUnknown: false, among: sameAmount, in: ledger) {
+                    rowStatus = .possibleDuplicate; message = "可能和手记的“\(manual.purpose ?? manual.title)”是同一笔，核对后可选中导入"
+                }
                 if rowStatus == .ready && status.contains("退款") && entry.nature != .refund { message += "；含退款状态，退款明细需另行导入或补记" }
                 rows.append(ImportRow(line: line, entry: entry, status: rowStatus, message: message, included: rowStatus == .ready, paymentMethod: isPairedRow ? (fromAccount == nil ? fromName : (toAccount == nil ? toName : "")) : method, sourceCategory: sourceCategory))
                 if rowStatus == .ready {
@@ -487,7 +506,7 @@ public enum BillImporter {
         let unknown = Dictionary(uniqueKeysWithValues: preview.rows.filter(\.included).compactMap { row in row.entry.map { ($0.id, row.accountIsUnknown) } })
         var matches: [UUID: Entry] = [:]
         for entry in preview.selectedEntries {
-            let candidates = (manual[entry.amount] ?? []).filter { manualMatches($0, imported: entry, accountIsUnknown: unknown[entry.id] == true) }
+            let candidates = (manual[entry.amount] ?? []).filter { manualMatches($0, imported: entry, accountIsUnknown: unknown[entry.id] == true, in: ledger) }
             if candidates.count == 1 { matches[entry.id] = candidates[0] }
         }
         let owners = Dictionary(grouping: matches, by: { $0.value.id }).mapValues(\.count)
@@ -517,27 +536,61 @@ public enum BillImporter {
         ImportOrganization.recordUndo(batchID: batch.id, before: before, in: &ledger)
         try ledger.validate(); return ledger.imports.first { $0.id == batch.id }!
     }
+    /// Direction of a 「不计收支」 row from the payment account's side: money comes
+    /// back on refunds and yield; transfers into or out of wallets, top-ups,
+    /// withdrawals and repayments leave the account that the row names.
+    static func neutralDirection(_ text: String) -> Bool? {
+        let lowered = text.lowercased()
+        if (ImportSemantics.refundKeywords + ["退回", "收益发放"]).contains(where: lowered.contains) { return true }
+        if ImportSemantics.yieldKeywords.contains(where: lowered.contains) { return true }
+        let outward = ImportSemantics.cashToolKeywords + ["转入", "转出", "提现", "充值", "还款"]
+        if outward.contains(where: lowered.contains) { return false }
+        return nil
+    }
     public static func undo(batchID: UUID, in ledger: inout Ledger, now: Date = Dates.now) {
         guard let batch = ledger.imports.first(where: { $0.id == batchID }) else { return }
         if let undo = batch.undo {
             let originals = Set(undo.entries.map(\.id))
-            ledger.entries.removeAll { $0.batchID == batchID && !originals.contains($0.id) }
-            for original in undo.entries {
-                if let i = ledger.entries.firstIndex(where: { $0.id == original.id }) { ledger.entries[i] = original }
-                else { ledger.entries.append(original) }
+            let removed = ledger.entries.filter { $0.batchID == batchID && !originals.contains($0.id) }
+            let removedIDs = Set(removed.map(\.id))
+            let applied = Dictionary((undo.appliedEntries ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            func undone(keepingLaterEdits: Bool) -> Ledger {
+                var next = ledger
+                next.entries.removeAll { removedIDs.contains($0.id) }
+                for original in undo.entries {
+                    if let i = next.entries.firstIndex(where: { $0.id == original.id }) {
+                        let current = next.entries[i]
+                        next.entries[i] = keepingLaterEdits ? applied[original.id].map { fieldwise(keep: original, reference: $0, current: current) } ?? original : original
+                    } else if original.batchID.map({ id in next.imports.contains { $0.id == id } }) ?? true {
+                        // A row whose own batch was already undone stays gone.
+                        next.entries.append(original)
+                    }
+                }
+                releasePairs(removed: removed, restored: originals, in: &next)
+                next.plans.removeAll { undo.planIDs.contains($0.id) }
+                for original in undo.plans ?? [] {
+                    if let i = next.plans.firstIndex(where: { $0.id == original.id }) { next.plans[i] = original }
+                }
+                next.cards.removeAll { undo.cardIDs.contains($0.id) }
+                for id in undo.memoryIDs ?? [] { Memory.reject(lineMemoryID: id, in: &next, now: now) }
+                next.attachments.removeAll { $0.id == batch.attachmentID }
+                next.imports.removeAll { $0.id == batchID }
+                next.updatedAt = undo.updatedAt
+                return next
             }
-            ledger.plans.removeAll { undo.planIDs.contains($0.id) }
-            for original in undo.plans ?? [] {
-                if let i = ledger.plans.firstIndex(where: { $0.id == original.id }) { ledger.plans[i] = original }
-            }
-            ledger.cards.removeAll { undo.cardIDs.contains($0.id) }
-            for id in undo.memoryIDs ?? [] { Memory.reject(lineMemoryID: id, in: &ledger, now: now) }
-            ledger.attachments.removeAll { $0.id == batch.attachmentID }
-            ledger.imports.removeAll { $0.id == batchID }
-            ledger.updatedAt = undo.updatedAt
+            // Edits made after the import stay, unless keeping them breaks the ledger.
+            let kept = undone(keepingLaterEdits: true)
+            ledger = (try? kept.validate()) != nil ? kept : undone(keepingLaterEdits: false)
         } else {
             // Legacy batches lack the originals needed for a complete restoration.
-            for i in ledger.entries.indices where ledger.entries[i].batchID == batchID && ledger.entries[i].deletedAt == nil { ledger.entries[i].deletedAt = now }
+            var removed: [Entry] = []
+            for i in ledger.entries.indices where ledger.entries[i].batchID == batchID && (ledger.entries[i].deletedAt == nil || ledger.entries[i].mergedIntoID != nil) {
+                if ledger.entries[i].deletedAt == nil { ledger.entries[i].deletedAt = now }
+                removed.append(ledger.entries[i])
+                // Undone evidence is no longer anyone's evidence.
+                ledger.entries[i].mergedIntoID = nil
+            }
+            releasePairs(removed: removed, restored: [], in: &ledger)
             if let i = ledger.imports.firstIndex(where: { $0.id == batchID }) { ledger.imports[i].undoneAt = now }
         }
     }
