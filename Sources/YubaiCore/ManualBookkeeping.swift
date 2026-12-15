@@ -124,9 +124,12 @@ public enum ManualBookkeeping {
         guard !text.isEmpty, repaymentKeywords.contains(where: text.contains) else { return nil }
         let cards = ledger.visibleAccounts.filter { $0.kind == .credit && !$0.archived }
         let brands = ["花呗", "白条", "信用卡"]
-        return cards.first { text.contains($0.name.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            ?? cards.first { card in brands.contains { text.contains($0) && card.name.contains($0) } }
-            ?? cards.first
+        if let named = cards.first(where: { text.contains($0.name.trimmingCharacters(in: .whitespacesAndNewlines)) })
+            ?? cards.first(where: { card in brands.contains { text.contains($0) && card.name.contains($0) } }) {
+            return named
+        }
+        // A bare 还款 (房贷还款、还款给朋友) names no card: only words that do pick the first card.
+        return brands.contains(where: text.contains) ? cards.first : nil
     }
     public static func entryDate(for day: Date, now: Date) -> Date {
         Dates.calendar.isDate(day, inSameDayAs: now) ? now : Dates.calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day)!

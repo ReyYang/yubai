@@ -307,7 +307,7 @@ struct EntryCategoryState: Equatable {
         store?.ledger.funds ?? Finance.funds(ledger, now: now)
     }
 
-    @ObservationIgnored private var fundsBeforeEditCache: (revision: UInt64, funds: Funds)?
+    @ObservationIgnored private var fundsBeforeEditCache: (revision: UInt64, day: Date, funds: Funds)?
 
     /// What the draft's preview starts from. Editing a bill starts from the ledger without it, so the
     /// bill is never counted once as saved and again as typed.
@@ -316,11 +316,12 @@ struct EntryCategoryState: Equatable {
             return currentFunds
         }
         let revision = store?.ledger.ledgerRevision
-        if let revision, let cached = fundsBeforeEditCache, cached.revision == revision { return cached.funds }
+        let day = Dates.day(now)
+        if let revision, let cached = fundsBeforeEditCache, cached.revision == revision, cached.day == day { return cached.funds }
         var before = ledger
         if let index = before.entries.firstIndex(where: { $0.id == editingID }) { before.entries[index].deletedAt = now }
         let funds = Finance.funds(before, now: now)
-        if let revision { fundsBeforeEditCache = (revision, funds) }
+        if let revision { fundsBeforeEditCache = (revision, day, funds) }
         return funds
     }
 
@@ -429,7 +430,8 @@ struct EntryCategoryState: Equatable {
         // A 借出 / 收回借款 read back keeps its borrower's 借出待收 on its side, so changing the cash account
         // never swaps the person for an ordinary account.
         let keptID = destination ? draft.keptRoute?.destinationID : draft.keptRoute?.accountID
-        for id in Set([originalID, keptID].compactMap { $0 }) where !pool.contains(where: { $0.id == id }) {
+        // Only while the draft is still a route: a 支出 or 收入 never lands on a 借出待收.
+        for id in Set([originalID, keptID].compactMap { $0 }) where draft.isRoute && !pool.contains(where: { $0.id == id }) {
             if let kept = ledger.accounts.first(where: { $0.id == id && $0.kind == .receivable }) { pool.append(kept) }
         }
         return pool.filter { account in
@@ -851,9 +853,15 @@ struct EntryCategoryState: Equatable {
         guard key != "+", key != "−", key != "-" else { return }
         var pad = shareKeypad ?? EntryKeypad()
         pad.press(key)
-        shareKeypad = pad
-        // A typed 0 is a real answer (paid it all for a friend); only clearing the keypad goes back to 平分.
-        draft.personalShare = key == "⌫" && pad.expression == "0" ? "" : pad.amount.map(Money.input) ?? ""
+        // A typed 0 is a real answer (paid it all for a friend); only clearing the keypad goes back to 平分,
+        // and then the field shows its empty placeholder again.
+        if key == "⌫" && pad.expression == "0" {
+            shareKeypad = nil
+            draft.personalShare = ""
+        } else {
+            shareKeypad = pad
+            draft.personalShare = pad.amount.map(Money.input) ?? ""
+        }
     }
 
     /// Why 记下 did nothing, so the sheet can point at the row that needs it.

@@ -286,6 +286,23 @@ final class EntrySheetRulesTests: XCTestCase {
         XCTAssertEqual(model.draft.destinationID, borrower, "the person stays; only the cash account changed")
     }
 
+    func testEditedLoanRecoveryTurnedIncomeLeavesTheBorrower() throws {
+        var (ledger, bank, _, _, _, _) = ledger()
+        _ = try LendingOperations.lend(30_000, from: bank.id, to: "小王", in: &ledger, date: now, now: now)
+        let back = try XCTUnwrap(LendingOperations.recover(10_000, from: XCTUnwrap(ledger.accounts.first { $0.kind == .receivable }?.id),
+                                                           into: bank.id, in: &ledger, now: now).first)
+        let borrower = try XCTUnwrap(back.otherAccountID)
+        let draft = EntrySheetDraft(prefill: QuickEntryPrefill(copying: back, date: now, keepLink: true), ledger: ledger)
+        let model = EntrySheetViewModel(fixtureLedger: ledger, draft: draft, now: now, editingID: back.id)
+        XCTAssertEqual(model.draft.accountID, borrower, "从 小王")
+        XCTAssertEqual(model.draft.destinationID, bank.id)
+        model.selectAccount(bank.id, destination: true)
+        XCTAssertEqual(model.draft.accountID, borrower, "the person stays while it is still a route")
+        model.select(.income)
+        XCTAssertNotEqual(model.draft.accountID, borrower, "a 收入 never lands on 借出待收")
+        XCTAssertTrue(model.account(model.draft.accountID)?.kind != .receivable)
+    }
+
     func testCardRepaymentWordsOfferARepayment() {
         let (ledger, bank, _, credit, _, _) = ledger()
         let model = EntrySheetViewModel(fixtureLedger: ledger, draft: expense(bank, purpose: "还信用卡"), now: now)
@@ -310,7 +327,9 @@ final class EntrySheetRulesTests: XCTestCase {
         model.drawer = .split
         model.pressAmountKey("0")
         XCTAssertEqual(model.myShare, 0, "paid it all for a friend")
+        XCTAssertEqual(model.shareText, "0")
         model.pressAmountKey("⌫")
         XCTAssertEqual(model.myShare, 1_400, "cleared: back to an even split")
+        XCTAssertEqual(model.shareText, "", "the field shows its placeholder, not a 0 it no longer means")
     }
 }

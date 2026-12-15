@@ -166,7 +166,42 @@ final class PairedDirectionTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(Finance.spendingAmount(edited, ledger: f.ledger), 0)
     }
 
+    func testCancellingSplitOnARentBillKeepsTheRentShare() throws {
+        var f = fixture()
+        let id = try splitBill(&f)
+        let rent = Rent(monthlyTotal: 10_000, personalShare: 4_000, startDate: start, nextDueDate: now, monthsPerPayment: 1)
+        f.ledger.rents = [rent]
+        let index = try XCTUnwrap(f.ledger.entries.firstIndex { $0.id == id })
+        f.ledger.entries[index].rentID = rent.id
+        f.ledger.entries[index].rentPeriod = start
+        try f.ledger.validate()
+        try EntrySaveMapper.edit(id, input: EntrySaveInput(type: .expense, amountCents: 10_000, purpose: "聚餐", category: "餐饮",
+                                                           accountID: f.bank.id, date: now),
+                                 in: &f.ledger, now: now)
+        let edited = try XCTUnwrap(f.ledger.entries.first { $0.id == id })
+        XCTAssertNil(edited.pendingRecovery)
+        XCTAssertEqual(edited.personalExpense, 4_000, "the rent's own share, not the old 待 AA share")
+    }
+
     // MARK: 3 · parts and 0
+
+    func testRaisingTheBillAfterAPartPaidKeepsWhatCameBack() throws {
+        var f = fixture()
+        let id = try splitBill(&f)
+        let person = try XCTUnwrap(f.ledger.entries.first { $0.id == id }?.recoveryParticipants?.first)
+        var part = Entry(date: now, amount: 2_000, nature: .refund, accountID: f.bank.id, title: "聚餐", category: "餐饮")
+        part.relatedEntryID = id
+        part.recoveryParticipantID = person.id
+        f.ledger.entries.append(part)
+        try EntrySaveMapper.edit(id, input: EntrySaveInput(type: .expense, amountCents: 12_000, purpose: "聚餐", category: "餐饮",
+                                                           accountID: f.bank.id, date: now, exception: .split, personalExpenseCents: 3_000),
+                                 in: &f.ledger, now: now)
+        let edited = try XCTUnwrap(f.ledger.entries.first { $0.id == id })
+        XCTAssertEqual(edited.recoveryParticipants?.map(\.amount), [9_000], "2 already back + the 7 still owed")
+        let status = try XCTUnwrap(EntryRecovery.status(for: edited, in: f.ledger, now: now))
+        XCTAssertEqual(status.remaining, 7_000)
+        XCTAssertEqual(status.people.first?.outstanding, 7_000)
+    }
 
     func testParticipantMayPayBackInParts() throws {
         var f = fixture()
@@ -229,6 +264,7 @@ final class PairedDirectionTests: XCTestCase {
         XCTAssertEqual(ManualBookkeeping.repaymentTarget(for: "还花呗", in: f.ledger)?.id, huabei.id)
         XCTAssertEqual(ManualBookkeeping.repaymentTarget(for: "招行信用卡还款", in: f.ledger)?.id, f.credit.id)
         XCTAssertNil(ManualBookkeeping.repaymentTarget(for: "午饭", in: f.ledger))
+        XCTAssertNil(ManualBookkeeping.repaymentTarget(for: "房贷还款", in: f.ledger), "a bare 还款 names no card")
         var noCard = f.ledger
         noCard.accounts.removeAll { $0.kind == .credit }
         XCTAssertNil(ManualBookkeeping.repaymentTarget(for: "还信用卡", in: noCard))
