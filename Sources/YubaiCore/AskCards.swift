@@ -119,12 +119,14 @@ public struct AskApproval: Equatable, Sendable {
     /// `collapsedCount` facts and opens these when the change has more items than that.
     public let details: [String]
     public static let collapsedCount = 3
-    /// The card offers 展开 only when facts alone cannot show every item.
-    public var needsExpansion: Bool { details.count > Self.collapsedCount }
+    /// The card offers 展开 when facts alone cannot show every item: more items than fit, or more touched
+    /// records than the facts list (two 配对 items touch four records).
+    public let needsExpansion: Bool
 
-    init(title: String, action: String, change: AskChange, facts: [AskFact], editEntryID: UUID?, details: [String]) {
+    init(title: String, action: String, change: AskChange, facts: [AskFact], editEntryID: UUID?, details: [String], truncated: Bool = false) {
         self.title = title; self.action = action; self.change = change; self.facts = facts
         self.editEntryID = editEntryID; self.details = details
+        needsExpansion = details.count > Self.collapsedCount || truncated
     }
 
     public static func make(_ proposed: ChangeSet, ledger: Ledger, now: Date) -> AskApproval {
@@ -135,7 +137,7 @@ public struct AskApproval: Equatable, Sendable {
         let line = AskChange(label: "还能花", from: before, to: after,
                              deferredTo: added.count == change.items.count ? AskChange.deferredDate(added, before: before, after: after, now: now) : nil)
         let entries = Dictionary(ledger.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let details = change.preview(in: ledger, showPreviousValues: true)
+        let details = change.preview(in: ledger, showPreviousValues: true, includeTotal: false)
         // A refund draft linked to an existing expense: 报销 or 退款 到账.
         for case .linkRefund(let refundID, let originalID) in change.items {
             guard let original = entries[originalID],
@@ -159,7 +161,7 @@ public struct AskApproval: Equatable, Sendable {
         let touched = change.items.flatMap(\.entryIDs).compactMap { entries[$0] }
         return AskApproval(title: change.reason, action: "确认", change: line,
                            facts: touched.prefix(collapsedCount).map { AskFact(key: monthDay($0.date), value: $0.displayTitle + " " + Money.text($0.amount, currency: false)) },
-                           editEntryID: touched.first?.id, details: details)
+                           editEntryID: touched.first?.id, details: details, truncated: touched.count > collapsedCount)
     }
 
     static func monthDay(_ date: Date) -> String {

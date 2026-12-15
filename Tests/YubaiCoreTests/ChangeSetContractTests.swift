@@ -169,4 +169,122 @@ final class ChangeSetContractTests: XCTestCase {
         XCTAssertTrue(again.contains { $0.contains("已经是这样") })
         XCTAssertEqual(AskApplyOutcome(total: 2, skipped: []).message(done: "已冲抵"), "已冲抵")
     }
+
+    // MARK: 评审返修（第 1 轮）
+
+    func testSetNatureCannotTurnARowIntoASingleLegMove() throws {
+        let ctx = AssistantFixtures.context()
+        let coffee = ctx.ledger.entries[1] // an unlinked card payment
+        let missing: JSONValue = .object(["reason": .string("这笔是还信用卡"), "items": .array([.object([
+            "kind": .string("set_nature"), "entry": .string(coffee.id.uuidString), "nature": .string("repayment")])])])
+        XCTAssertThrowsError(try ProposalTool.entryChanges.propose(missing, ctx)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("另一边"), error.localizedDescription)
+        }
+        let stray: JSONValue = .object(["reason": .string("改回支出"), "items": .array([.object([
+            "kind": .string("set_nature"), "entry": .string(coffee.id.uuidString), "nature": .string("expense"),
+            "other_account": .string(ctx.ledger.accounts[2].id.uuidString)])])])
+        XCTAssertThrowsError(try ProposalTool.entryChanges.propose(stray, ctx))
+        // With the card named, the row becomes a whole repayment.
+        let named: JSONValue = .object(["reason": .string("这笔是还信用卡"), "items": .array([.object([
+            "kind": .string("set_nature"), "entry": .string(coffee.id.uuidString), "nature": .string("repayment"),
+            "other_account": .string(ctx.ledger.accounts[2].id.uuidString)])])])
+        var applied = ctx.ledger
+        try ProposalTool.entryChanges.propose(named, ctx).apply(to: &applied)
+        XCTAssertEqual(applied.entries[1].nature, .repayment)
+        XCTAssertEqual(applied.entries[1].otherAccountID, ctx.ledger.accounts[2].id)
+
+        // Core: an assistant change set cannot write a single leg either; statement organizing still can.
+        for nature in Nature.allCases where nature.paired && !nature.inflow {
+            var change = ChangeSet(source: "问余白", reason: "改性质", items: [.setNature(entry: coffee.id, nature: nature, otherAccount: nil)])
+            change.createdAt = ctx.now
+            var copy = ctx.ledger
+            XCTAssertThrowsError(try change.apply(to: &copy), nature.rawValue)
+        }
+        var organizing = ChangeSet(source: "按商户整理", reason: "还款", items: [.setNature(entry: coffee.id, nature: .repayment, otherAccount: nil)])
+        organizing.createdAt = ctx.now
+        var copy = ctx.ledger
+        XCTAssertNoThrow(try organizing.apply(to: &copy))
+    }
+
+    func testProposedTransferIsRoutedByAccountKinds() throws {
+        let base = AssistantFixtures.context()
+        var ledger = base.ledger
+        let fund = Account(name: "合成基金", kind: .investment, balance: 50_000, at: Dates.addDays(-100, to: base.now))
+        ledger.accounts.append(fund)
+        let ctx = ToolContext(ledger: ledger, now: base.now, confirmedEntryAmount: 3000)
+        let bank = ledger.accounts[0].id, credit = ledger.accounts[2].id
+        func draft(_ account: UUID, _ other: UUID, nature: String = "transfer") throws -> EntryDraft {
+            let args: JSONValue = .object(["reason": .string("转一笔"), "title": .string("转账"), "amount": .string("30"),
+                                           "date": .string("2026-06-15"), "account": .string(account.uuidString),
+                                           "other_account": .string(other.uuidString), "nature": .string(nature)])
+            let change = try ProposalTool.entry.propose(args, ctx)
+            guard case .addEntry(let draft)? = change.items.first else { throw YubaiError.invalid("missing draft") }
+            var copy = ledger; XCTAssertNoThrow(try change.confirmingAmounts().apply(to: &copy))
+            return draft
+        }
+        let buy = try draft(bank, fund.id)
+        XCTAssertEqual(buy.nature, .investBuy); XCTAssertEqual(buy.savingsSide, .spendable)
+        XCTAssertEqual(buy.accountID, bank); XCTAssertEqual(buy.otherAccountID, fund.id)
+        let sell = try draft(fund.id, bank)
+        XCTAssertEqual(sell.nature, .investSell); XCTAssertEqual(sell.savingsSide, .spendable)
+        XCTAssertEqual(sell.accountID, bank); XCTAssertEqual(sell.otherAccountID, fund.id)
+        XCTAssertEqual(try draft(bank, credit).nature, .repayment)
+        XCTAssertEqual(try draft(bank, ledger.accounts[1].id).nature, .transfer)
+        XCTAssertThrowsError(try draft(credit, fund.id))
+    }
+
+    func testApprovalDetailsUseDisplayWordsAndCountOnlyItems() throws {
+        let ctx = AssistantFixtures.context()
+        var ledger = ctx.ledger
+        let ids = (0..<4).map { index -> UUID in
+            let row = Entry(date: Dates.addDays(-index, to: ctx.now), amount: 1000 + Int64(index), accountID: ledger.accounts[0].id,
+                            title: "星巴克", category: Classification.pendingCategory)
+            ledger.entries.append(row); return row.id
+        }
+        var change = ChangeSet(source: "问余白", reason: "归类", items: ids.map { .setCategory(entry: $0, category: "餐饮") })
+        change.createdAt = ctx.now
+        let card = AskApproval.make(change, ledger: ledger, now: ctx.now)
+        XCTAssertTrue(card.needsExpansion)
+        XCTAssertFalse(card.details.joined().contains(Classification.pendingCategory), "\(card.details)")
+        XCTAssertTrue(card.details.allSatisfy { $0.contains(Classification.displayCategory(Classification.pendingCategory) + " → 餐饮") }, "\(card.details)")
+
+        // Two new entries plus a link: three items, no 合计 line among them.
+        let bank = ledger.accounts[0].id
+        let drafts = (0..<2).map { EntryDraft(date: ctx.now, amount: 500 + Int64($0), accountID: bank, title: "便利店") }
+        var mixed = ChangeSet(source: "问余白", reason: "补记", items: drafts.map { .addEntry($0) } + [.setPurpose(entry: ids[0], text: "提神")])
+        mixed.createdAt = ctx.now
+        let mixedCard = AskApproval.make(mixed, ledger: ledger, now: ctx.now)
+        XCTAssertEqual(mixedCard.details.count, 3)
+        XCTAssertFalse(mixedCard.details.contains { $0.hasPrefix("合计") })
+
+        // Two pairings touch four records: the facts list cuts one, so the card opens the rest.
+        var pairs = ChangeSet(source: "问余白", reason: "重复", items: [.markDuplicate(entry: ids[0], of: ids[1]), .markDuplicate(entry: ids[2], of: ids[3])])
+        pairs.createdAt = ctx.now
+        let pairCard = AskApproval.make(pairs, ledger: ledger, now: ctx.now)
+        XCTAssertEqual(pairCard.details.count, 2)
+        XCTAssertTrue(pairCard.needsExpansion)
+
+        // A new two-sided move names both accounts.
+        var move = EntryDraft(date: ctx.now, amount: 3000, nature: .repayment, accountID: bank, title: "还信用卡")
+        move.otherAccountID = ledger.accounts[2].id
+        let line = ChangeSet(source: "问余白", reason: "还款", items: [.addEntry(move)]).preview(in: ledger)[0]
+        XCTAssertTrue(line.contains(ledger.accountName(bank) + " → " + ledger.accountName(ledger.accounts[2].id)), line)
+    }
+
+    func testRentDueDaysAtMonthEnds() throws {
+        let rent = Rent(monthlyTotal: 300_000, personalShare: 150_000, startDate: Dates.parse("2026-01-01")!,
+                        nextDueDate: Dates.parse("2026-01-31")!, monthsPerPayment: 1)
+        XCTAssertEqual(rent.paymentDueDay(for: Dates.parse("2026-02-10")!), Dates.parse("2026-02-28")!)
+        XCTAssertEqual(rent.paymentDueDay(for: Dates.parse("2026-04-01")!), Dates.parse("2026-04-30")!)
+        XCTAssertEqual(rent.paymentDueDay(for: Dates.parse("2028-02-01")!), Dates.parse("2028-02-29")!)
+        XCTAssertEqual(rent.paymentDueDay(for: Dates.parse("2025-12-31")!), Dates.parse("2025-12-31")!)
+    }
+
+    func testLinkRentStopsAtTheEndDate() throws {
+        var (l, rent, payment) = rentLedger()
+        l.rents[0].endDate = Dates.parse("2026-10-10")!
+        var change = ChangeSet(source: "问余白", reason: "这笔是房租", items: [.linkRent(entry: payment.id, rent: rent.id, period: Dates.parse("2026-10-01")!)])
+        change.createdAt = day
+        XCTAssertThrowsError(try change.apply(to: &l))
+    }
 }

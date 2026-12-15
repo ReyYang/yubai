@@ -170,6 +170,7 @@ struct AskApprovalCard: View {
                             .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin, alignment: .leading)
                             .contentShape(Rectangle())
                     }.dsPressStyle().accessibilityIdentifier("askApprovalExpand")
+                        .accessibilityValue(expanded ? "已展开" : "已收起")
                         .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
                 }
             }.overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }

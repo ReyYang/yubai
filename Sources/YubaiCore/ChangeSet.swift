@@ -127,7 +127,8 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
               (-2_208_988_800...7_258_118_400).contains(createdAt.timeIntervalSince1970) else { throw YubaiError.invalid("修改的来源、明细、时间或项目数量无效。") }
         for case .updatePlan(let plan) in items { try FixedFlows.validateUpdateFields(plan) }
     }
-    public func preview(in ledger: Ledger, showPreviousValues: Bool = false) -> [String] {
+    /// One line per item; `includeTotal` appends a 合计 line for several new entries (not an item itself).
+    public func preview(in ledger: Ledger, showPreviousValues: Bool = false, includeTotal: Bool = true) -> [String] {
         let entries = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
         func entry(_ id: UUID) -> String {
             guard let e = entries[id] else { return "已移除的记录" }
@@ -138,9 +139,9 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
             switch item {
             case .setCategory(let id, let category):
                 if showPreviousValues, let original = entries[id] {
-                    return entry(id) + " · " + original.category + " → " + category
+                    return entry(id) + " · " + Classification.displayCategory(original.category) + " → " + Classification.displayCategory(category)
                 }
-                return "把 \(entry(id)) 归为 \(category)"
+                return "把 \(entry(id)) 归为 \(Classification.displayCategory(category))"
             case .setNature(let id, let nature, let other):
                 if showPreviousValues, let original = entries[id] {
                     return entry(id) + " · " + original.nature.label + " → " + nature.label + (other.map { "，关联" + ledger.accountName($0) } ?? "")
@@ -148,7 +149,8 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                 return "把 \(entry(id)) 标为 \(nature.label)" + (other.map { "，关联\(ledger.accountName($0))" } ?? "")
             case .setPurpose(let id, let text):
                 if showPreviousValues, let original = entries[id] {
-                    return entry(id) + " · 「" + (original.purpose ?? original.title) + "」 → 「" + text + "」"
+                    let before = original.purpose.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? original.displayTitle
+                    return entry(id) + " · 「" + before + "」 → 「" + text + "」"
                 }
                 return "把 \(entry(id)) 的用途记为「\(text)」"
             case .pairTransfer(let a, let b, let nature): return "把 \(entry(a)) 与 \(entry(b)) 配对为\(nature.label)"
@@ -170,7 +172,10 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
             case .addRent(let r): return "新增「\(r.title)」，月租 \(Money.text(r.monthlyTotal))，个人承担 \(Money.text(r.personalShare))，每 \(r.monthsPerPayment) 月支付，从 \(Dates.text(r.startDate)) 起，首付 \(Dates.text(r.nextDueDate))，每月 \(r.receiveDay) 日收分摊" + (r.accountID.map { "，使用\(ledger.accountName($0))" } ?? "")
             case .addEntry(let d):
                 let link = d.planID.flatMap { id in d.occurrence.map { "，关联为 \(Dates.text($0)) \(ledger.plans.first { $0.id == id }?.title ?? d.title)" } } ?? ""
-                return "新增 \(Dates.text(d.date)) \(d.purpose ?? d.title) \(Money.text(d.amount))（\(d.nature.label)，\(ledger.accountName(d.accountID))，\(d.amountConfirmed ? "金额已确认" : "金额待确认")）" + link + (d.intoFixedSavings ? "，存着" : "")
+                let accounts = d.otherAccountID.map { other in
+                    d.nature.inflow ? ledger.accountName(other) + " → " + ledger.accountName(d.accountID) : ledger.accountName(d.accountID) + " → " + ledger.accountName(other)
+                } ?? ledger.accountName(d.accountID)
+                return "新增 \(Dates.text(d.date)) \(d.purpose ?? d.title) \(Money.text(d.amount))（\(d.nature.label)，\(accounts)，\(d.amountConfirmed ? "金额已确认" : "金额待确认")）" + link + (d.intoFixedSavings ? "，存着" : "")
             case .profile(let change):
                 switch change {
                 case .upsertArea(let area, let stance):
@@ -194,7 +199,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
             }
         }
         let drafts = items.compactMap { item -> EntryDraft? in if case .addEntry(let draft) = item { return draft }; return nil }
-        if drafts.count > 1 {
+        if includeTotal, drafts.count > 1 {
             var total: Int64 = 0
             for draft in drafts {
                 let sum = total.addingReportingOverflow(draft.amount)
@@ -292,6 +297,11 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                         next.entries[i].savingsSide = nil
                     }
                 } else {
+                    // Re-labelling a row as a two-sided move without its other account would drop one side,
+                    // the same loss as a single-leg new entry. Statement organizing still may (its other leg comes later).
+                    if nature.paired, !Self.singleLegSources.contains(source) {
+                        throw YubaiError.invalid("\(nature.label)需要两边的账户，请补上另一边的账户。")
+                    }
                     guard nature.inflow == e.nature.inflow || (nature == .transfer && other != nil) else { throw YubaiError.invalid("整理性质不能改变原始资金流向。") }
                     next.entries[i].nature = nature; next.entries[i].otherAccountID = other
                     if nature == .investBuy || nature == .investSell {
@@ -344,7 +354,9 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                 // A payment settles the landlord's due day (季付 / 年付 included); a roommate's share settles its month.
                 let settled: Date
                 if next.entries[i].nature == .expense {
-                    guard let due = r.paymentDueDay(for: period) else { throw YubaiError.invalid("这个月不是「\(r.title)」的付款月，请核对房租期数。") }
+                    guard let due = r.paymentDueDay(for: period), r.endDate.map({ due <= Dates.day($0) }) ?? true else {
+                        throw YubaiError.invalid("这个月不是「\(r.title)」的付款月，请核对房租期数。")
+                    }
                     settled = due
                 } else { settled = Self.month(period) }
                 next.entries[i].rentID = rent; next.entries[i].rentPeriod = settled
@@ -527,9 +539,9 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
         guard effective <= createdAt, Finance.cycleInfo(in: ledger, now: createdAt).start == Dates.day(effective) else { return }
         Savings.closeCycles(&ledger, now: createdAt)
     }
-    /// Sources that replay bank statements: one statement only knows its own side, the other leg arrives
-    /// in another file and is paired later (`pair_transfer`). Everything else records a move whole or not at all.
-    static let singleLegSources: Set<String> = ["导入", "导入整理"]
+    /// Sources that import or organize bank statements: one statement only knows its own side, the other leg
+    /// arrives in another file and is paired later (`pair_transfer`). Everything else records a move whole or not at all.
+    static let singleLegSources: Set<String> = ["导入", "导入整理", "回答整理问题", "按商户整理"]
     /// A new two-sided move (还款、转账、申购赎回、借入借出) without its other account only moves one side:
     /// paying a card from the bank would take the cash and leave the card debt, so net worth drops by the
     /// whole amount. New, non-import moves must name both accounts. Fixed-flow payments (`planID`) keep the

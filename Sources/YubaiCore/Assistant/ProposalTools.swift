@@ -136,6 +136,10 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
                 case "set_nature":
                     let requested = try r.nature()
                     let other = try r.optionalUUID("other_account")
+                    if requested.paired, other == nil {
+                        throw YubaiError.invalid("\(requested.label)需要两边的账户：请先问用户另一边是哪个账户（例如还的是哪张信用卡），拿到后再提出修改，不要只改一边。")
+                    }
+                    if !requested.paired, other != nil { throw YubaiError.invalid("只有资金移动需要 other_account。") }
                     let resolved = Self.resolvedSetNature(entry: id, requested: requested, otherAccount: other, in: ctx.ledger)
                     return .setNature(entry: id, nature: resolved, otherAccount: other)
                 case "set_purpose": return .setPurpose(entry: id, text: try r.text("text"))
@@ -194,9 +198,8 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
                 available[amount, default: 0] -= 1
                 let confirmed = confirmedAvailable && ctx.confirmedEntryAmount == amount
                 if confirmed { confirmedAvailable = false }
-                let nature = try row.nature(default: .expense)
-                let account = try row.uuid("account")
-                let other = try Self.otherAccount(row, nature: nature, account: account, in: ctx.ledger)
+                let requested = try row.nature(default: .expense)
+                let (nature, account, other) = try Self.route(row, nature: requested, account: row.uuid("account"), in: ctx.ledger)
                 var draft = EntryDraft(date: try row.date("date"), amount: amount, amountConfirmed: confirmed,
                     nature: nature, accountID: account, title: try row.text("title"),
                     category: try category(row.optionalText("category") ?? Classification.pendingCategory, nature: nature), purpose: try row.optionalText("purpose"),
@@ -232,19 +235,30 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
     }
     /// A two-sided move needs both accounts; a one-sided one must not carry a second account.
     /// The error goes back to the model, which then asks the user for the missing side.
-    private static func otherAccount(_ row: Arguments, nature: Nature, account: UUID, in ledger: Ledger) throws -> UUID? {
+    /// With both accounts known, their kinds decide the move (Account-Driven Truth, as `pair_transfer`
+    /// and `set_nature` already do): bank → card is 还款, bank → fund is 申购, and so on, stored in the
+    /// canonical orientation. A pair no move fits (card → fund) is refused.
+    private static func route(_ row: Arguments, nature: Nature, account: UUID, in ledger: Ledger) throws -> (Nature, UUID, UUID?) {
         let other = try row.optionalUUID("other_account")
         guard nature.paired else {
             guard other == nil else { throw YubaiError.invalid("只有资金移动需要 other_account。") }
-            return nil
+            return (nature, account, nil)
         }
         guard let other else {
             throw YubaiError.invalid("\(nature.label)需要两边的账户：请先问用户另一边是哪个账户（例如还的是哪张信用卡），拿到后再提出补记，不要只记一边。")
         }
-        guard other != account, ledger.accounts.contains(where: { $0.id == other }) else {
+        guard other != account, let first = ledger.accounts.first(where: { $0.id == account }),
+              let second = ledger.accounts.first(where: { $0.id == other }) else {
             throw YubaiError.invalid("other_account 需要另一个已有账户。")
         }
-        return other
+        let outgoing = nature.inflow ? second : first, incoming = nature.inflow ? first : second
+        let route = Nature.pairedRoute(from: outgoing, to: incoming)
+        guard route.nature != .transfer || (outgoing.holdsCash && incoming.holdsCash) else {
+            throw YubaiError.invalid("「\(first.name)」和「\(second.name)」之间记不成\(nature.label)，请核对两边账户。")
+        }
+        // 归还借款 is a repayment to a credit-kind account; keep the user's wording.
+        if nature == .loanReturn, route.nature == .repayment { return (nature, route.accountID, route.otherAccountID) }
+        return (route.nature, route.accountID, route.otherAccountID)
     }
     private static func resolvedPairNature(a: UUID, b: UUID, requested: Nature, in ledger: Ledger) -> Nature {
         guard requested.paired, a != b,
