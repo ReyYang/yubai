@@ -38,7 +38,7 @@ final class ReservePaybackTests: XCTestCase {
         XCTAssertEqual(ledger.reservePaybacks?.first?.payments?.count, 3)
         let overview = Reserve.overview(ledger, now: d("2027-02-02"))
         XCTAssertEqual(overview.lines.filter { $0.paybackID != nil }.reduce(0) { $0 + $1.amount }, 120_000)
-        XCTAssertEqual(overview.lines.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount }, 520_000)
+        XCTAssertEqual(overview.lines.filter { $0.amount > 0 && $0.id != "opening" }.reduce(0) { $0 + $1.amount }, 520_000)
     }
     func testPaybackRemainderCentsAndNoSavingRule() throws {
         var ledger = withdrawn(100); ledger.savingRule = nil

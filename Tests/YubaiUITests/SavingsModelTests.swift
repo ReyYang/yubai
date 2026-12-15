@@ -222,7 +222,7 @@ final class SavingsModelTests: YubaiUITestCase {
         XCTAssertTrue(app.staticTexts["含冲抵存着 1,000.00"].exists)
         attach("yhu8-home-shortfall-truncated")
 
-        // Tap 下期补齐 -> 还能花公式页「这个月要攒」shows 含补上期 4,000.00 subtitle.
+        // Tap 本期补齐 -> 还能花公式页「这个月要攒」shows 含补上期 4,000.00 subtitle.
         tap("shortfallMakeUp")
         XCTAssertTrue(waitForDisappearance(element("homeShortfallCard")))
         tap("fundsFormula")

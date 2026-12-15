@@ -156,7 +156,7 @@ private enum ReferenceFinance {
             points.append(ForecastPoint(date: date, conservative: conservative, expected: conservative + incoming))
         }
         return Funds(cash: cash, debt: debt, investments: investment, receivables: receivables, netWorth: cash + creditNet + investment + receivables,
-                     livingEstimated: true, committed: committed, goals: goals, emergency: (ledger.fixedSavings ?? 0), living: living,
+                     livingEstimated: true, committed: committed, goals: goals, emergency: (ledger.fixedSavings ?? 0) + goals, living: living,
                      uncertainInflow: uncertain, available: available, expectedIncome: expectedIncome,
                      occurrences: occurrences, points: points, warnings: warnings)
     }

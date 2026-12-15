@@ -32,11 +32,12 @@ final class Schema2Tests: XCTestCase {
     func testLegacyEmergencyReserveMigratesToFloorForBothSchemas() throws {
         let schema1 = try LedgerCodec.decode(fixture())
         XCTAssertEqual(schema1.profile.floorAmount, 50000)
-        XCTAssertEqual(Finance.funds(schema1, now: schema1.updatedAt).emergency, 50000)
+        // YHU-33: the fixture's legacy goal reserve (1,800.00) is part of 存着.
+        XCTAssertEqual(Finance.funds(schema1, now: schema1.updatedAt).emergency, 50000 + 180000)
         var oldSchema2 = schema1; oldSchema2.profile.floorAmount = nil
         let schema2 = try LedgerCodec.decode(LedgerCodec.encode(oldSchema2))
         XCTAssertEqual(schema2.profile.floorAmount, 50000)
-        XCTAssertEqual(Finance.funds(schema2, now: schema2.updatedAt).emergency, 50000)
+        XCTAssertEqual(Finance.funds(schema2, now: schema2.updatedAt).emergency, 50000 + 180000)
     }
     func testLegacyEmergencyReserveDoesNotOverrideExplicitFloor() throws {
         var ledger = try LedgerCodec.decode(fixture())
@@ -44,7 +45,7 @@ final class Schema2Tests: XCTestCase {
             ledger.profile.floorAmount = floor; ledger.fixedSavings = nil
             let decoded = try LedgerCodec.decode(LedgerCodec.encode(ledger))
             XCTAssertEqual(decoded.profile.floorAmount, floor)
-            XCTAssertEqual(Finance.funds(decoded, now: decoded.updatedAt).emergency, floor)
+            XCTAssertEqual(Finance.funds(decoded, now: decoded.updatedAt).emergency, floor + 180000)
         }
     }
     func testDefaultPurchaseValuesDoNotBecomePrincipleAndNewFieldsHaveDefaults() throws {
@@ -118,12 +119,12 @@ final class Schema2Tests: XCTestCase {
         let before = Finance.funds(ledger, now: now)
         ledger.profile.floorAmount = 150000
         let after = Finance.funds(ledger, now: now)
-        XCTAssertEqual(after.emergency, 50000); XCTAssertEqual(after.goals, before.goals)
+        XCTAssertEqual(after.emergency, 50000 + 180000); XCTAssertEqual(after.goals, before.goals)
         XCTAssertEqual(after.available, before.available)
         for (a, b) in zip(after.points, before.points) {
             XCTAssertEqual(a.conservative, b.conservative); XCTAssertEqual(a.expected, b.expected)
         }
-        ledger.profile.floorAmount = 0; XCTAssertEqual(Finance.funds(ledger, now: now).emergency, 50000)
+        ledger.profile.floorAmount = 0; XCTAssertEqual(Finance.funds(ledger, now: now).emergency, 50000 + 180000)
         ledger.profile.floorAmount = nil; XCTAssertEqual(Finance.funds(ledger, now: now).available, before.available)
     }
 }

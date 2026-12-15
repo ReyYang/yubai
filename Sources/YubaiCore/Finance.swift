@@ -263,7 +263,7 @@ public enum Finance {
         }.reduce(Int64(0)) { $0 + $1.amount }
         let emergency = ledger.fixedSavingsTotal(now: now)
         let breakdown = makeSpendableBreakdown(ledger, now: now, cycle: cycle, commitments: commitments,
-                                               cashAccounts: accounts.filter(\.holdsCash), cash: cash, debt: debt, savings: emergency + goals)
+                                               cashAccounts: accounts.filter(\.holdsCash), cash: cash, debt: debt, savings: emergency)
         let income = breakdown.income, spent = breakdown.spent
         let savingTarget = breakdown.savingCovered
         let available = breakdown.available
@@ -385,7 +385,7 @@ public enum Finance {
         sample.subcategory = subcategory
         let hasPart = SpendingParts.part(for: sample, in: ledger) != nil
         let reason = hasPart || !bounds.allowedVerdicts.contains(.buy) ? bounds.boundReason : verdict == .wait ? "这笔 \(Money.text(amount)) 超过当前还能花 \(Money.text(f.available)) 的三分之一。" : bounds.boundReason
-        let facts = ["当前现金 \(Money.text(f.cash))", "信用卡要还 \(Money.text(f.debt))", "\(horizon) \(Money.text(f.committed))", "在存钱 \(Money.text(f.goals))", "存着 \(Money.text(f.emergency))", "要攒 \(Money.text(f.savingTarget))"]
+        let facts = ["当前现金 \(Money.text(f.cash))", "信用卡要还 \(Money.text(f.debt))", "\(horizon) \(Money.text(f.committed))", "存着 \(Money.text(f.emergency))", "要攒 \(Money.text(f.savingTarget))"]
 
         return PurchaseAssessment(verdict: verdict, reason: reason, title: title, explanation: explanation, afterPurchase: after, severity: severity,
                                   facts: facts + f.warnings,

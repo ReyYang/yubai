@@ -89,10 +89,10 @@ struct HomeView: View {
                  openRecurring: { store.navigation.tabRouteRequest = .recurring },
                  topupOffer: topupOffer,
                  resolveTopup: { offer, choice in
-                     let label = choice == .makeUpNextCycle ? "下期补齐" : "本期认亏"
+                     let label = choice == .makeUpNextCycle ? "本期补齐" : "上期认亏"
                      let toast = choice == .makeUpNextCycle
-                         ? "已挂入下期补齐 " + Money.text(offer.amount, currency: false)
-                         : "本期已认亏"
+                         ? "已挂入本期补齐 " + Money.text(offer.amount, currency: false)
+                         : "上期已认亏"
                      _ = store.update(label, entryMotion: false, toast: toast) {
                          try Reserve.resolveTopup(offer, choice: choice, in: &$0, now: store.ledger.financialNow)
                      }
@@ -619,14 +619,19 @@ private struct HomeShortfallCard: View {
         return "待补存着 " + Money.text(offer.amount, currency: false)
     }
 
+    /// Payday view (YHU-33): when both a gap and a 存着 withdrawal are owed, name each amount.
     private var subFact: String? {
+        var parts: [String] = []
+        if offer.shortfallAmount > 0 && offer.withdrawalAmount > 0 {
+            parts.append("上期少存 " + Money.text(offer.shortfallAmount, currency: false))
+            parts.append("动用存着 " + Money.text(offer.withdrawalAmount, currency: false))
+        }
         if truncatedAmount > 0 {
-            return "含冲抵存着 " + Money.text(truncatedAmount, currency: false)
+            parts.append("含冲抵存着 " + Money.text(truncatedAmount, currency: false))
+        } else if parts.isEmpty && offer.shortfallAmount > 0 && mergedAmount > 0 {
+            parts.append("已并入 " + Money.text(mergedAmount, currency: false))
         }
-        if offer.shortfallAmount > 0 && mergedAmount > 0 {
-            return "已并入 " + Money.text(mergedAmount, currency: false)
-        }
-        return nil
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     var body: some View {
@@ -650,8 +655,8 @@ private struct HomeShortfallCard: View {
                 ? AnyLayout(VStackLayout(spacing: DS.Space.s8))
                 : AnyLayout(HStackLayout(spacing: DS.Space.s8))
             layout {
-                actionButton("下期补齐", primary: true, identifier: "shortfallMakeUp") { resolve(.makeUpNextCycle) }
-                actionButton("本期认亏", primary: false, identifier: "shortfallForgive") { resolve(.forgive) }
+                actionButton("本期补齐", primary: true, identifier: "shortfallMakeUp") { resolve(.makeUpNextCycle) }
+                actionButton("上期认亏", primary: false, identifier: "shortfallForgive") { resolve(.forgive) }
             }
         }
         .padding(DS.Space.s16)

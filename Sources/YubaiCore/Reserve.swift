@@ -82,6 +82,7 @@ public struct ReserveOverview: Equatable, Sendable {
     public var total: Int64; public var setAside: Int64; public var lines: [ReserveLine]
 }
 public enum Reserve {
+    static let openingLineID = "opening"
     public static func overview(_ ledger: Ledger, now: Date) -> ReserveOverview {
         let funds = Finance.funds(ledger, now: now)
         let setAside = funds.savingTarget
@@ -95,7 +96,7 @@ public enum Reserve {
             }
         }
         let leftoverTransferIDs = Set(ledger.savingHistory.compactMap(\.leftoverTransferID))
-        for cycle in ledger.savingHistory where cycle.cycleEnd < now {
+        for cycle in ledger.savingHistory where Dates.addDays(1, to: cycle.cycleEnd) <= now {
             let key = String(cycle.cycleStart.timeIntervalSince1970)
             let released = ledger.savingsTransfers.filter { $0.direction == .take && $0.date <= now && abs($0.cycleStart.timeIntervalSince(cycle.cycleStart)) <= 36 * 3600 }.reduce(Int64(0)) { $0 + $1.fromSetAside }
             let monthly = cycle.savedAtClose + released - paidByCycle[cycle.cycleStart, default: 0]
@@ -133,7 +134,7 @@ public enum Reserve {
         let reserveIDs = Set(ledger.entries.filter { $0.deletedAt == nil && $0.fromReserve }.map(\.id))
         for entry in ledger.entries where entry.deletedAt == nil {
             if let posting = ledger.fixedSavingsPosting(for: entry, accountsByID: accounts, now: now),
-               posting.account.includes(entry, posting: posting.date) {
+               posting.account.includesInSavings(entry, posting: posting.date) {
                 let prefix = entry.nature == .income ? "income:" : "deposit:"
                 lines.append(ReserveLine(id: prefix + entry.id.uuidString, date: posting.date,
                     title: entry.displayTitle, amount: entry.amount, kind: .income(entry.id)))
@@ -142,7 +143,7 @@ public enum Reserve {
             if entry.nature == .expense && entry.fromReserve {
                 lines.append(ReserveLine(id: "purchase:" + entry.id.uuidString, date: entry.date, title: entry.displayTitle, amount: -entry.amount, kind: .purchase(entry.id)))
             } else if let posting = ledger.investmentBuyPosting(for: entry, accountsByID: accounts, now: now),
-                      posting.account.includes(entry, posting: posting.date) {
+                      posting.account.includesInSavings(entry, posting: posting.date) {
                 lines.append(ReserveLine(id: "purchase:" + entry.id.uuidString, date: posting.date, title: entry.displayTitle, amount: -entry.amount, kind: .purchase(entry.id)))
             } else if entry.nature == .refund, let original = entry.relatedEntryID, reserveIDs.contains(original) {
                 lines.append(ReserveLine(id: "refund:" + entry.id.uuidString, date: entry.date, title: entry.displayTitle, amount: entry.amount, kind: .purchase(original)))
@@ -168,7 +169,17 @@ public enum Reserve {
         for adjustment in ledger.reserveAdjustments where adjustment.date <= now {
             lines.append(ReserveLine(id: "adjust:" + adjustment.id.uuidString, date: adjustment.date, title: "", amount: adjustment.delta, kind: .adjust))
         }
-        return ReserveOverview(total: ledger.fixedSavingsTotal(now: now) + setAside, setAside: setAside,
+        // YHU-33: the opening amount (and anything the lines above cannot itemize) gets its own row,
+        // so the recorded rows always add up to 存着.
+        let saved = ledger.fixedSavingsTotal(now: now)
+        // Pending rows carry this cycle's set-aside (not 存着 yet) plus the released part of a legacy take.
+        let itemized = lines.reduce(Int64(0)) { $0 + $1.amount } - setAside
+        if saved != itemized {
+            let firstOpening = ledger.accounts.map(\.savingsBaseline).filter { $0.timeIntervalSince1970 > -2_208_988_800 }.min()
+            let date = ([firstOpening].compactMap { $0 } + lines.map(\.date) + [now]).min()!
+            lines.append(ReserveLine(id: openingLineID, date: date, title: "期初", amount: saved - itemized, kind: .adjust))
+        }
+        return ReserveOverview(total: saved + setAside, setAside: setAside,
                                lines: lines.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date })
     }
     public static func setTotal(_ total: Int64, in ledger: inout Ledger, now: Date) {

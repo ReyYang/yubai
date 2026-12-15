@@ -136,7 +136,7 @@ final class FixedSavingsIncomeTests: XCTestCase {
     }
 
     func testReconciliationAndAccountKindsUseCashPostingRules() throws {
-        var ledger = ledger(); ledger.accounts[0].anchorDate = now
+        var ledger = ledger(); ledger.accounts[0].anchorDate = now; ledger.accounts[0].openingDate = now
         var entry = Entry(date: now, amount: 500_000, nature: .income, accountID: ledger.accounts[0].id,
                           title: "补贴", intoFixedSavings: true)
         ledger.entries = [entry]
@@ -148,6 +148,7 @@ final class FixedSavingsIncomeTests: XCTestCase {
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 100_000)
         for kind: AccountKind in [.investment, .receivable, .credit] {
             ledger.accounts[0].kind = kind; ledger.accounts[0].anchorDate = date("2026-09-01")
+            ledger.accounts[0].openingDate = date("2026-09-01")
             XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 100_000)
         }
         ledger.accounts[0].kind = .cash
@@ -159,12 +160,14 @@ final class FixedSavingsIncomeTests: XCTestCase {
         ledger.setFixedSavingsTotal(800_000, now: now)
         XCTAssertEqual(ledger.fixedSavings, 300_000)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 800_000)
+        // YHU-33: going below the earmarked income writes a dated negative adjustment instead of silently stopping.
         ledger.setFixedSavingsTotal(200_000, now: now)
-        XCTAssertEqual(ledger.fixedSavings, 0)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 500_000)
+        XCTAssertEqual(ledger.fixedSavings, 300_000)
+        XCTAssertEqual(ledger.reserveAdjustments.last?.appliedToSavings, true)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 200_000)
         XCTAssertNoThrow(try ledger.validate())
         ledger.setFixedSavingsTotal(-1, now: now)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 500_000)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 0)
         ledger.setFixedSavingsTotal(Money.limit, now: now)
         XCTAssertNoThrow(try ledger.validate())
         ledger.fixedSavings! += 1
@@ -188,9 +191,9 @@ final class FixedSavingsIncomeTests: XCTestCase {
         XCTAssertEqual(ledger.fixedSavings, 300_000)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 800_000)
         setting.items = [.profile(.setFloorAmount(nil))]
-        XCTAssertEqual(setting.preview(in: ledger), ["存着 " + Money.text(500_000)])
+        XCTAssertEqual(setting.preview(in: ledger), ["存着 0.00"])
         try setting.apply(to: &ledger)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 500_000)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 0)
     }
 
     func testPlanSettlementAutoSettlementAndRepeatPreserveDestination() throws {

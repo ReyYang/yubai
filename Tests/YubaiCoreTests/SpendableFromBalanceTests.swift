@@ -488,7 +488,7 @@ final class SpendableFromBalanceTests: XCTestCase {
 
     func testInvestmentBeforeTheCashAnchorNeitherCreditsPlanNorReducesSavings() {
         var ledger = ledger(cash: 800_000, saved: 400_000)
-        ledger.accounts[0].anchorDate = now
+        ledger.accounts[0].anchorDate = now; ledger.accounts[0].openingDate = now
         ledger.savingRule = .fixed(200_000)
         let investment = Account(name: "余额宝", kind: .investment, at: opening)
         ledger.accounts.append(investment)
@@ -617,7 +617,8 @@ final class SpendableFromBalanceTests: XCTestCase {
         XCTAssertEqual(reloaded.fixedSavingsTotal(now: now), 80_000)
     }
 
-    func testReconcilingAfterAReserveInvestmentDoesNotRestoreItOnDeletion() throws {
+    /// YHU-33: reconciling the balance does not detach the 存着 ledger, so deleting the buy still returns it.
+    func testReconcilingAfterAReserveInvestmentStillRestoresItOnDeletion() throws {
         var ledger = ledger(cash: 500_000, saved: 50_000)
         let investment = Account(name: "余额宝", kind: .investment, at: opening)
         ledger.accounts.append(investment)
@@ -628,7 +629,7 @@ final class SpendableFromBalanceTests: XCTestCase {
         try Reconciliation.apply(&ledger, actual: [ledger.accounts[0].id: 450_000], now: now)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 30_000)
         try EntryRecovery.delete(id, from: &ledger, now: now)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 30_000)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 80_000)
     }
 
     private func deposit(_ amount: Int64, into destination: Account, exception: EntryException? = nil, in ledger: inout Ledger) throws {

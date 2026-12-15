@@ -155,6 +155,9 @@ public struct EntryRecovery: Equatable, Sendable {
                 deleted.insert(next.entries[index].id)
             }
         }
+        if ledger.fixedSavingsTotal(now: .distantFuture) > next.fixedSavingsTotal(now: .distantFuture) {
+            try Reserve.checkReserveRemoval(postedOn: original.date, from: ledger, to: next, now: now)
+        }
         try next.validate()
         ledger = next
         return deleted

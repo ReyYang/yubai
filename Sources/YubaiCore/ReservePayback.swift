@@ -17,6 +17,10 @@ public struct ReservePayback: Codable, Equatable, Sendable, Identifiable {
     public var start: Date
     public var cycles: Int?
     public var payments: [ReservePaybackPayment]?
+    /// YHU-33: set when the make-up stops being due — its cycles ran out (the unsaved rest returns as that
+    /// cycle's shortfall) or the user gave it up. Nil for active rows and older ledgers.
+    public var closedAt: Date?
+    func isActive(at now: Date) -> Bool { cycles != nil && decidedAt <= now && closedAt.map { $0 > now } ?? true }
 }
 public struct ReservePaybackOffer: Equatable, Sendable, Identifiable {
     public var id: ReserveWithdrawal { withdrawal }
@@ -35,6 +39,7 @@ public struct ReservePaybackProgress: Equatable, Sendable, Identifiable {
     public var completed: Bool
 }
 extension Reserve {
+    /// Every withdrawal from 存着 still owed back, net of later put-backs (YHU-33).
     static func withdrawals(_ ledger: Ledger, now: Date) -> [ReservePaybackOffer] {
         var refunds: [UUID: Int64] = [:]
         for entry in ledger.entries where entry.deletedAt == nil && entry.nature == .refund && entry.date <= now {
@@ -52,6 +57,7 @@ extension Reserve {
         result += ledger.savingsTransfers.filter { $0.direction == .take && $0.date <= now }.map {
             ReservePaybackOffer(withdrawal: .transfer($0.id), title: "", date: $0.date, amount: $0.amount)
         }
+        result = netted(result, in: ledger, now: now)
         let today = Dates.day(now)
         result += ledger.savingHistory.compactMap { cycle -> ReservePaybackOffer? in
             guard cycle.cycleEnd < today, let shortfall = cycle.shortfall, shortfall > 0 else { return nil }
@@ -59,6 +65,46 @@ extension Reserve {
                                        date: Dates.addDays(1, to: cycle.cycleEnd), amount: shortfall)
         }
         return result.sorted { $0.date == $1.date ? String(describing: $0.id) < String(describing: $1.id) : $0.date > $1.date }
+    }
+    /// YHU-33: a put-back made in the withdrawal's cycle or later (manual 存进去, 上期多剩 · 并进存着) pays it
+    /// back first-in first-out, so neither the payday question nor an accepted make-up asks for it again.
+    /// Put-backs that answered a payday question, and withdrawals already forgiven or declined, are left out.
+    private static func netted(_ items: [ReservePaybackOffer], in ledger: Ledger, now: Date) -> [ReservePaybackOffer] {
+        let answerTransfers = Set(ledger.savingsTopupDecisions.compactMap(\.transferID))
+        var deposits = ledger.savingsTransfers
+            .filter { $0.direction == .putBack && $0.date <= now && !answerTransfers.contains($0.id) }
+            .sorted { $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date < $1.date }
+            .map { (cycleStart: $0.cycleStart, left: $0.amount) }
+        guard !deposits.isEmpty, !items.isEmpty else { return items }
+        let settled = Set(ledger.savingsTopupDecisions.flatMap(\.withdrawals) +
+            (ledger.reservePaybacks ?? []).filter { !$0.isActive(at: now) }.map(\.withdrawal))
+        let currentStart = Finance.cycle(in: ledger, now: now).start
+        func cycleStart(of item: ReservePaybackOffer) -> Date {
+            switch item.withdrawal {
+            case .cover(let id):
+                if let cover = ledger.cycleCovers.first(where: { $0.id == id }) { return cover.cycleStart }
+            case .transfer(let id):
+                if let transfer = ledger.savingsTransfers.first(where: { $0.id == id }) { return transfer.cycleStart }
+            case .purchase, .cycleShortfall: break
+            }
+            if let closed = ledger.savingHistory.first(where: {
+                $0.cycleStart <= item.date && item.date < Dates.addDays(1, to: $0.cycleEnd)
+            }) { return closed.cycleStart }
+            return item.date >= currentStart ? currentStart : Dates.day(item.date)
+        }
+        let order = items.indices.sorted {
+            items[$0].date == items[$1].date ? items[$0].withdrawal.key < items[$1].withdrawal.key : items[$0].date < items[$1].date
+        }
+        var result = items
+        for index in order where !settled.contains(items[index].withdrawal) {
+            let start = cycleStart(of: items[index]).addingTimeInterval(-36 * 3600)
+            for d in deposits.indices where result[index].amount > 0 && deposits[d].left > 0 && deposits[d].cycleStart >= start {
+                let used = min(deposits[d].left, result[index].amount)
+                deposits[d].left -= used
+                result[index].amount -= used
+            }
+        }
+        return result.filter { $0.amount > 0 }
     }
     public static func paybackOffers(_ ledger: Ledger, now: Date) -> [ReservePaybackOffer] {
         let answered = Set((ledger.reservePaybacks ?? []).map(\.withdrawal) + ledger.savingsTopupDecisions.flatMap(\.withdrawals))
@@ -82,7 +128,7 @@ extension Reserve {
     public static func paybackProgress(_ ledger: Ledger, now: Date) -> [ReservePaybackProgress] {
         let start = Finance.cycle(in: ledger, now: now).start
         let sources = Dictionary(uniqueKeysWithValues: withdrawals(ledger, now: now).map { ($0.withdrawal, $0.amount) })
-        return (ledger.reservePaybacks ?? []).filter { $0.cycles != nil && $0.decidedAt <= now }.map { row in
+        return (ledger.reservePaybacks ?? []).filter { $0.isActive(at: now) }.map { row in
             let total = min(row.amount, sources[row.withdrawal] ?? 0)
             let paid = min(total, (row.payments ?? []).filter { $0.date <= now }.reduce(0) { $0 + $1.amount })
             return ReservePaybackProgress(id: row.id, withdrawal: row.withdrawal, amount: total, paid: paid,
@@ -90,7 +136,7 @@ extension Reserve {
         }
     }
     static func paybackDue(_ row: ReservePayback, sourceAmount: Int64, cycleStart: Date, now: Date) -> Int64 {
-        guard let cycles = row.cycles, cycles > 0, row.decidedAt <= now, row.start <= cycleStart else { return 0 }
+        guard let cycles = row.cycles, cycles > 0, row.isActive(at: now), row.start <= cycleStart else { return 0 }
         let payments = (row.payments ?? []).filter { $0.date <= now }
         if let payment = payments.first(where: { abs($0.cycleStart.timeIntervalSince(cycleStart)) < 36 * 3600 }) { return payment.amount }
         let paid = payments.filter { $0.cycleStart < cycleStart }.reduce(Int64(0)) { $0 + $1.amount }
@@ -115,6 +161,43 @@ extension Reserve {
         }
         ledger.reservePaybacks = rows
     }
+    /// Closes make-ups whose cycles end with this close and returns what is still unsaved;
+    /// `closeCycles` puts it into the closing cycle's shortfall for the next payday question.
+    static func expirePaybacks(_ ledger: inout Ledger, cycleStart: Date, close: Date) -> Int64 {
+        guard var rows = ledger.reservePaybacks, !rows.isEmpty else { return 0 }
+        let sources = Dictionary(uniqueKeysWithValues: withdrawals(ledger, now: close).map { ($0.withdrawal, $0.amount) })
+        var expired: Int64 = 0
+        for index in rows.indices {
+            let row = rows[index]
+            guard let cycles = row.cycles, row.isActive(at: close),
+                  row.start <= cycleStart.addingTimeInterval(36 * 3600) else { continue }
+            let earlier = ledger.savingHistory.filter {
+                $0.cycleStart >= row.start.addingTimeInterval(-36 * 3600) && $0.cycleStart < cycleStart.addingTimeInterval(-36 * 3600)
+            }.count
+            guard earlier + 1 >= cycles else { continue }
+            let total = min(row.amount, sources[row.withdrawal] ?? 0)
+            let paid = (row.payments ?? []).filter { $0.date <= close }.reduce(Int64(0)) { $0 + $1.amount }
+            guard total > paid else { continue }
+            expired += total - paid
+            rows[index].closedAt = close
+        }
+        ledger.reservePaybacks = rows
+        return min(Money.limit, expired)
+    }
+    /// 认亏: stop asking for these make-ups from now on. What was already saved stays in 存着.
+    public static func forgivePaybacks(_ ids: Set<UUID>, in ledger: inout Ledger, now: Date) throws {
+        var next = ledger
+        var rows = next.reservePaybacks ?? []
+        var changed = false
+        for index in rows.indices where ids.contains(rows[index].id) && rows[index].isActive(at: now) {
+            rows[index].closedAt = now
+            changed = true
+        }
+        guard changed else { throw YubaiError.invalid("这次存取记录已经变了。") }
+        next.reservePaybacks = rows
+        next.updatedAt = max(next.updatedAt, now)
+        try next.validate(); ledger = next
+    }
     static func validatePaybacks(in ledger: Ledger) throws {
         let rows = ledger.reservePaybacks ?? []
         func valid(_ date: Date) -> Bool { (-2_208_988_800...7_258_118_400).contains(date.timeIntervalSince1970) }
@@ -122,6 +205,7 @@ extension Reserve {
               rows.allSatisfy({ row in
                   let payments = row.payments ?? []
                   return (1...Money.limit).contains(row.amount) && valid(row.start) && valid(row.decidedAt) &&
+                      (row.closedAt.map(valid) ?? true) &&
                       (row.cycles.map { (1...120).contains($0) } ?? payments.isEmpty) &&
                       Set(payments.map(\.cycleStart)).count == payments.count && payments.count <= 5000 &&
                       payments.allSatisfy { valid($0.cycleStart) && valid($0.date) && $0.cycleStart >= row.start && (1...row.amount).contains($0.amount) } &&

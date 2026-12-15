@@ -82,14 +82,15 @@ final class OrthogonalSavingsModelTests: XCTestCase {
             XCTAssertEqual($0 as? YubaiError, .invalid("还能花的金额不够。"))
         }
 
-        // Legacy archive containing an open-cycle `.cyclePlan` transfer also does not offset 本月先攒
+        // YHU-33: a legacy archive's open-cycle `.cyclePlan` put-back still offsets its own cycle's plan,
+        // so 还能花 is not reduced twice (once by 存着, once by 本月先攒).
         var legacyOpen = initial
         legacyOpen.savingsTransfers = [SavingsTransfer(id: UUID(), date: now, cycleStart: opening,
                                                        direction: .putBack, amount: 200_000, fromSetAside: 0, allocation: .cyclePlan)]
         let legacyDecoded = try LedgerCodec.decode(LedgerCodec.encode(legacyOpen))
-        XCTAssertFalse(legacyDecoded.savingsTransfers[0].countsTowardPlan)
-        XCTAssertEqual(Finance.spendableBreakdown(legacyDecoded, now: now).remainingSaving, 500_000)
-        XCTAssertEqual(Finance.spendableBreakdown(legacyDecoded, now: now).rawR, 800_000)
+        XCTAssertTrue(legacyDecoded.savingsTransfers[0].countsTowardPlan)
+        XCTAssertEqual(Finance.spendableBreakdown(legacyDecoded, now: now).remainingSaving, 300_000)
+        XCTAssertEqual(Finance.spendableBreakdown(legacyDecoded, now: now).rawR, 1_000_000)
 
         // Closing cycle merges full 500,000 on top of manual 200,000 → 7,200,000, and exposes 800,000 leftover
         Savings.closeCycles(&ledger, now: nextMonth)
@@ -397,7 +398,7 @@ final class OrthogonalSavingsModelTests: XCTestCase {
         let octStart = d("2026-10-01 00:00:00")
         let octEnd = d("2026-10-31 00:00:00")
         var (legacy, bankA, _, _, invest) = baseLedger(cash: 8_000_000, saved: 6_500_000, monthlyTarget: 500_000)
-        legacy.accounts[0].anchorDate = octStart
+        legacy.accounts[0].anchorDate = octStart; legacy.accounts[0].openingDate = octStart
         var octCycle = CycleSaving(cycleStart: octStart, cycleEnd: octEnd, income: 1_500_000, target: 500_000, saved: 500_000)
         octCycle.depositsApplied = 500_000
         legacy.savingHistory = [octCycle]
@@ -664,5 +665,263 @@ final class OrthogonalSavingsModelTests: XCTestCase {
         try ledger.validate()
         XCTAssertNil(Reserve.topupOffer(ledger, now: thirdMonth), "旧期未答复缺口自动认亏，跨多期只问最近刚结束一期")
         XCTAssertEqual(Savings.pendingLeftover(in: ledger)?.cycleStart, d("2026-12-01"))
+    }
+
+    // MARK: 8. YHU-33 — 存着 timeline invariants (netting, legacy plan deposits, anchor decoupling, payback lifecycle)
+
+    /// Payday cycles on the 10th; November salary received; 存着 6,000, saving 2,000 a month.
+    private func paydayLedger(confirmsPayday: Bool = false) -> (Ledger, Account, Plan) {
+        var ledger = Ledger()
+        let bank = Account(name: "工资卡", kind: .bank, balance: 1_000_000, at: opening)
+        ledger.accounts = [bank]
+        ledger.cycleAnchor = .payday
+        ledger.fixedSavings = 600_000
+        ledger.savingRule = .fixed(200_000)
+        var salary = Plan(title: "工资", amount: 800_000, dueDate: d("2026-10-10"), frequency: .monthly,
+                          inflow: true, category: "工资", nature: .income)
+        salary.accountID = bank.id
+        ledger.plans = [salary]
+        if confirmsPayday { ledger.paydayConfirmSince = d("2026-11-01") }
+        ledger.entries = [salaryEntry(salary, bank: bank, occurrence: "2026-11-10", date: "2026-11-10 09:00:00")]
+        return (ledger, bank, salary)
+    }
+
+    private func salaryEntry(_ plan: Plan, bank: Account, occurrence: String, date: String) -> Entry {
+        var income = Entry(date: d(date), amount: plan.amount, nature: .income, accountID: bank.id, title: "工资", category: "工资")
+        income.planID = plan.id; income.occurrence = d(occurrence); income.recordedAt = d(date)
+        return income
+    }
+
+    /// The recorded rows (minus this cycle's set-aside) add up to 存着, and 存着 equals the formula's 存着 row.
+    private func assertReserveInvariant(_ ledger: Ledger, at date: Date, file: StaticString = #filePath, line: UInt = #line) {
+        let overview = Reserve.overview(ledger, now: date)
+        let total = ledger.fixedSavingsTotal(now: date)
+        XCTAssertEqual(overview.lines.reduce(0) { $0 + $1.amount } - overview.setAside, total, file: file, line: line)
+        XCTAssertEqual(overview.total - overview.setAside, total, file: file, line: line)
+        let row = Finance.spendableBreakdown(ledger, now: date).rows.first { $0.kind == .savings }
+        XCTAssertEqual(-(row?.amount ?? 0), total, file: file, line: line)
+    }
+
+    /// 1. Put-backs in the withdrawal's cycle or later pay it back first-in first-out.
+    func testPutBackNetsOutstandingWithdrawalsSoPaydayDoesNotAskAgain() throws {
+        let payday = d("2026-12-10 12:00:00")
+        var (ledger, bank, salary) = paydayLedger()
+        ledger.entries.append(salaryEntry(salary, bank: bank, occurrence: "2026-12-10", date: "2026-12-10 09:00:00"))
+
+        // 一取一存: net zero, nothing to make up.
+        var roundTrip = ledger
+        try Reserve.transfer(.take, amount: 100_000, in: &roundTrip, now: d("2026-11-20 10:00:00"))
+        try Reserve.transfer(.putBack, amount: 100_000, in: &roundTrip, now: d("2026-11-20 10:05:00"))
+        XCTAssertTrue(Reserve.withdrawals(roundTrip, now: payday).isEmpty)
+        XCTAssertNil(Reserve.topupOffer(roundTrip, now: payday))
+
+        // A later partial put-back reduces the payday question to what is still out.
+        var partial = ledger
+        try Reserve.transfer(.take, amount: 300_000, in: &partial, now: d("2026-11-20 10:00:00"))
+        try Reserve.transfer(.putBack, amount: 100_000, in: &partial, now: d("2026-11-25 10:00:00"))
+        let offer = try XCTUnwrap(Reserve.topupOffer(partial, now: payday))
+        XCTAssertEqual(offer.withdrawalAmount, 200_000)
+
+        // A put-back from an earlier cycle is savings, not a payback of a later withdrawal.
+        var earlier = ledger
+        try Reserve.transfer(.putBack, amount: 100_000, in: &earlier, now: d("2026-11-05 10:00:00"))
+        try Reserve.transfer(.take, amount: 100_000, in: &earlier, now: d("2026-11-15 10:00:00"))
+        XCTAssertEqual(Reserve.withdrawals(earlier, now: payday).first?.amount, 100_000)
+    }
+
+    /// 2. Legacy `.cyclePlan` put-backs in the cycle that was open at upgrade still offset that cycle's plan at close.
+    func testLegacyCyclePlanPutBackInOpenCycleOffsetsPlanAcrossClose() throws {
+        var (ledger, _, _, _, _) = baseLedger()
+        ledger.savingsTransfers = [SavingsTransfer(id: UUID(), date: d("2026-11-10 10:00:00"), cycleStart: opening,
+                                                   direction: .putBack, amount: 200_000, fromSetAside: 0, allocation: .cyclePlan)]
+        ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger))
+        Savings.closeCycles(&ledger, now: nextMonth)
+        let record = try XCTUnwrap(ledger.savingHistory.last)
+        XCTAssertEqual(record.depositsApplied, 200_000)
+        XCTAssertEqual(record.saved, 500_000)
+        XCTAssertNil(record.shortfall)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: nextMonth), 7_000_000, "6,500 + 200 legacy + 300 at close, not a second 500")
+        assertReserveInvariant(ledger, at: nextMonth)
+    }
+
+    /// 3. Lowering 存着 below earmarked income takes effect exactly.
+    func testLoweringSavingsBelowEarmarkedIncomeTakesEffect() throws {
+        var (ledger, bankA, _, _, _) = baseLedger(saved: 0)
+        var income = Entry(date: d("2026-11-05 10:00:00"), amount: 500_000, nature: .income, accountID: bankA.id,
+                           title: "奖金", intoFixedSavings: true)
+        income.recordedAt = d("2026-11-05 10:00:00")
+        ledger.entries = [income]
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 500_000)
+        for target: Int64 in [200_000, 0, 350_000] {
+            Reserve.setTotal(target, in: &ledger, now: now)
+            XCTAssertEqual(ledger.fixedSavingsTotal(now: now), target)
+            try ledger.validate()
+            assertReserveInvariant(ledger, at: now)
+        }
+        XCTAssertTrue(ledger.reserveAdjustments.allSatisfy { $0.appliedToSavings == true })
+        // A later reconciliation leaves the chosen amount alone.
+        try Reconciliation.apply(&ledger, actual: [bankA.id: Finance.balance(bankA, in: ledger, at: now)], now: now.addingTimeInterval(60))
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now.addingTimeInterval(60)), 350_000)
+    }
+
+    /// 4. Reconciling a balance never detaches 存着 postings: refunds still return in full and the close rolls back correctly.
+    func testReconciliationDoesNotDetachSavingsTimeline() throws {
+        var (ledger, bankA, _, _, _) = baseLedger(saved: 100_000)
+        var income = Entry(date: d("2026-11-05 10:00:00"), amount: 300_000, nature: .income, accountID: bankA.id,
+                           title: "奖金", intoFixedSavings: true)
+        income.recordedAt = income.date
+        var purchase = Entry(date: d("2026-11-10 10:00:00"), amount: 350_000, accountID: bankA.id, title: "相机", fromReserve: true)
+        purchase.recordedAt = purchase.date
+        ledger.entries = [income, purchase]
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 50_000)
+
+        try Reconciliation.apply(&ledger, actual: [bankA.id: Finance.balance(bankA, in: ledger, at: now)], now: now)
+        XCTAssertEqual(ledger.fixedSavings, 100_000, "Reconciliation no longer rewrites the 存着 base")
+        XCTAssertEqual(ledger.accounts[0].openingDate, opening)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 50_000)
+        XCTAssertNotNil(Reserve.overview(ledger, now: now).lines.first { $0.id == "income:" + income.id.uuidString })
+        assertReserveInvariant(ledger, at: now)
+
+        var refund = Entry(date: d("2026-11-21 10:00:00"), amount: 350_000, nature: .refund, accountID: bankA.id, title: "相机退款")
+        refund.relatedEntryID = purchase.id; refund.recordedAt = refund.date
+        ledger.entries.append(refund)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: d("2026-11-22 00:00:00")), 400_000, "The full refund returns to 存着")
+
+        // Payday: reconcile first, then close. The closing snapshot still sees the November income.
+        var payday = ledger
+        payday.entries.removeAll { $0.id == refund.id }
+        try Reconciliation.apply(&payday, actual: [bankA.id: Finance.balance(bankA, in: payday, at: d("2026-12-01 08:00:00"))],
+                                 now: d("2026-12-01 08:00:00"))
+        let close = d("2026-12-01 00:00:00").addingTimeInterval(-0.001)
+        XCTAssertEqual(WeeklyLetter.snapshot(payday, at: close).fixedSavingsTotal(now: close), 50_000)
+        Savings.closeCycles(&payday, now: nextMonth)
+        let record = try XCTUnwrap(payday.savingHistory.last)
+        XCTAssertNil(record.reserveTruncated)
+        XCTAssertEqual(record.saved, 500_000)
+        XCTAssertEqual(payday.fixedSavingsTotal(now: nextMonth), 550_000)
+        assertReserveInvariant(payday, at: nextMonth)
+    }
+
+    /// 5a. A put-back after accepting a make-up pays it off instead of being asked for twice.
+    func testPutBackAndLeftoverOffsetAcceptedMakeUp() throws {
+        let payday = d("2026-12-10 12:00:00")
+        var (ledger, bank, salary) = paydayLedger()
+        ledger.entries.append(salaryEntry(salary, bank: bank, occurrence: "2026-12-10", date: "2026-12-10 09:00:00"))
+        try Reserve.transfer(.take, amount: 200_000, in: &ledger, now: d("2026-11-20 10:00:00"))
+        let offer = try XCTUnwrap(Reserve.topupOffer(ledger, now: payday))
+        try Reserve.resolveTopup(offer, choice: .makeUpNextCycle, in: &ledger, now: payday)
+        XCTAssertEqual(Finance.funds(ledger, now: payday).savingRuleTarget, 400_000)
+
+        var manual = ledger
+        try Reserve.transfer(.putBack, amount: 150_000, in: &manual, now: d("2026-12-11 10:00:00"))
+        XCTAssertEqual(Reserve.paybackProgress(manual, now: d("2026-12-11 12:00:00")).first?.remaining, 50_000)
+        XCTAssertEqual(Finance.funds(manual, now: d("2026-12-11 12:00:00")).savingRuleTarget, 250_000)
+
+        // 上期多剩 · 并进存着 is a put-back too.
+        var leftover = ledger
+        leftover.savingHistory = [CycleSaving(cycleStart: d("2026-11-10"), cycleEnd: d("2026-12-09"), income: 800_000,
+                                              target: 200_000, saved: 0, unspent: 300_000)]
+        try Savings.resolveLeftover(cycleStart: d("2026-11-10"), choice: .save, amount: 200_000, in: &leftover, now: d("2026-12-11 10:00:00"))
+        XCTAssertEqual(Reserve.paybackProgress(leftover, now: d("2026-12-11 12:00:00")).first?.completed, true)
+        XCTAssertEqual(Finance.funds(leftover, now: d("2026-12-11 12:00:00")).savingRuleTarget, 200_000)
+    }
+
+    /// 5b. A make-up that its cycle could not fund returns to the payday question; 5c. it can be given up.
+    func testUnsavedMakeUpReturnsAsShortfallAndCanBeForgiven() throws {
+        var ledger = Ledger()
+        let bank = Account(name: "工资卡", kind: .bank, balance: 900_000, at: opening)
+        ledger.accounts = [bank]; ledger.cycleAnchor = .calendarMonth
+        ledger.fixedSavings = 600_000; ledger.savingRule = .fixed(300_000)
+        ledger.entries.append(Entry(date: d("2026-11-15 12:00:00"), amount: 400_000, accountID: bank.id, title: "大额消费"))
+        Savings.closeCycles(&ledger, now: nextMonth)
+        let offer = try XCTUnwrap(Reserve.topupOffer(ledger, now: nextMonth))
+        try Reserve.resolveTopup(offer, choice: .makeUpNextCycle, in: &ledger, now: nextMonth)
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: nextMonth).paybackSaving, 400_000)
+
+        var forgiven = ledger
+        let ids = Set(Reserve.paybackProgress(forgiven, now: nextMonth).map(\.id))
+        try Reserve.forgivePaybacks(ids, in: &forgiven, now: nextMonth)
+        XCTAssertEqual(Finance.spendableBreakdown(forgiven, now: nextMonth).plannedSaving, 300_000)
+        XCTAssertTrue(Reserve.paybackProgress(forgiven, now: nextMonth).isEmpty)
+        XCTAssertThrowsError(try Reserve.forgivePaybacks(ids, in: &forgiven, now: nextMonth))
+        forgiven = try LedgerCodec.decode(LedgerCodec.encode(forgiven)); try forgiven.validate()
+
+        ledger.entries.append(Entry(date: d("2026-12-01 12:00:00"), amount: 1_000_000, nature: .income, accountID: bank.id, title: "12月工资"))
+        ledger.entries.append(Entry(date: d("2026-12-15 12:00:00"), amount: 900_000, accountID: bank.id, title: "消费"))
+        Savings.closeCycles(&ledger, now: thirdMonth)
+        ledger = try LedgerCodec.decode(LedgerCodec.encode(ledger)); try ledger.validate()
+        XCTAssertNotNil(ledger.reservePaybacks?.first?.closedAt)
+        XCTAssertEqual(ledger.savingHistory.last?.shortfall, 200_000 + 400_000, "Unsaved make-up joins December's gap")
+        XCTAssertEqual(Finance.spendableBreakdown(ledger, now: thirdMonth).plannedSaving, 300_000, "Not due forever")
+        XCTAssertEqual(Reserve.topupOffer(ledger, now: thirdMonth)?.shortfallAmount, 600_000)
+    }
+
+    /// 6. Removing or lowering an earlier deposit cannot strand a later withdrawal or rewrite a settled close.
+    func testRemovingEarlierDepositIsBlockedWhenLaterTimelineDependsOnIt() throws {
+        var (ledger, bankA, _, _, _) = baseLedger(saved: 0)
+        let putBack = try Reserve.transfer(.putBack, amount: 200_000, in: &ledger, now: d("2026-11-05 10:00:00"))
+        let take = try Reserve.transfer(.take, amount: 150_000, in: &ledger, now: d("2026-11-10 10:00:00"))
+        XCTAssertThrowsError(try Reserve.undoTransfer(putBack.id, in: &ledger, now: now)) {
+            XCTAssertEqual($0 as? YubaiError, .invalid("后面的存取用到了这笔钱，请用「拿来花」调整。"))
+        }
+        try Reserve.undoTransfer(take.id, in: &ledger, now: now)
+        try Reserve.undoTransfer(putBack.id, in: &ledger, now: now)
+
+        var income = Entry(date: d("2026-11-05 10:00:00"), amount: 200_000, nature: .income, accountID: bankA.id,
+                           title: "奖金", intoFixedSavings: true)
+        income.recordedAt = income.date
+        var purchase = Entry(date: d("2026-11-10 10:00:00"), amount: 150_000, accountID: bankA.id, title: "相机", fromReserve: true)
+        purchase.recordedAt = purchase.date
+        ledger.entries = [income, purchase]
+        XCTAssertThrowsError(try EntryRecovery.delete(income.id, from: &ledger, now: now))
+        var lowered = income; lowered.amount = 100_000
+        XCTAssertThrowsError(try ManualBookkeeping.edit(lowered, in: &ledger, now: now))
+        lowered.amount = 160_000
+        XCTAssertNoThrow(try ManualBookkeeping.edit(lowered, in: &ledger, now: now))
+
+        // A deposit before a close that already settled against 存着 stays.
+        var settled = Ledger()
+        let bank = Account(name: "工资卡", kind: .bank, balance: 900_000, at: opening)
+        settled.accounts = [bank]; settled.cycleAnchor = .calendarMonth; settled.savingRule = .fixed(300_000)
+        settled.fixedSavings = 0
+        let deposit = try Reserve.transfer(.putBack, amount: 600_000, in: &settled, now: d("2026-11-02 10:00:00"))
+        settled.entries.append(Entry(date: d("2026-11-15 12:00:00"), amount: 400_000, accountID: bank.id, title: "大额消费"))
+        Savings.closeCycles(&settled, now: nextMonth)
+        XCTAssertEqual(settled.savingHistory.last?.reserveTruncated, 100_000)
+        XCTAssertThrowsError(try Reserve.undoTransfer(deposit.id, in: &settled, now: nextMonth))
+    }
+
+    /// 7. While the salary is late the payday card waits; once it arrives it asks from the new cycle's side.
+    func testTopupCardWaitsWhileSalaryIsLate() throws {
+        var (ledger, bank, salary) = paydayLedger(confirmsPayday: true)
+        try Reserve.transfer(.take, amount: 100_000, in: &ledger, now: d("2026-11-20 10:00:00"))
+        let late = d("2026-12-11 12:00:00")
+        XCTAssertNotNil(Finance.cycleInfo(in: ledger, now: late).lateSince)
+        XCTAssertNil(Reserve.topupOffer(ledger, now: late))
+        ledger.entries.append(salaryEntry(salary, bank: bank, occurrence: "2026-12-10", date: "2026-12-11 09:00:00"))
+        XCTAssertNil(Finance.cycleInfo(in: ledger, now: late).lateSince)
+        XCTAssertEqual(Reserve.topupOffer(ledger, now: late)?.withdrawalAmount, 100_000)
+    }
+
+    /// 8. 存着 page rows: an opening row, the close boundary, and legacy goal reserves line up with the formula.
+    func testReserveOverviewMatchesTotalAtCloseBoundaryAndWithLegacyGoals() throws {
+        var (ledger, bankA, _, _, _) = baseLedger(saved: 300_000)
+        ledger.goals = [Goal(title: "旧目标", target: 200_000, reserved: 100_000)]
+        var income = Entry(date: d("2026-11-05 10:00:00"), amount: 50_000, nature: .income, accountID: bankA.id,
+                           title: "红包", intoFixedSavings: true)
+        income.recordedAt = income.date
+        ledger.entries = [income]
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 450_000)
+        XCTAssertEqual(Reserve.overview(ledger, now: now).lines.first { $0.id == "opening" }?.amount, 400_000)
+        assertReserveInvariant(ledger, at: now)
+
+        var record = CycleSaving(cycleStart: d("2026-11-01"), cycleEnd: d("2026-11-30"), income: 0, target: 500_000, saved: 500_000)
+        record.orthogonalModel = true
+        ledger.savingHistory = [record]
+        let lastDay = d("2026-11-30 12:00:00")
+        XCTAssertNil(Reserve.overview(ledger, now: lastDay).lines.first { $0.id.hasPrefix("monthly:") }, "Not merged before the close")
+        assertReserveInvariant(ledger, at: lastDay)
+        XCTAssertEqual(Reserve.overview(ledger, now: nextMonth).lines.first { $0.id.hasPrefix("monthly:") }?.amount, 500_000)
+        assertReserveInvariant(ledger, at: nextMonth)
     }
 }

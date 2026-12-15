@@ -102,9 +102,16 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
     public var creditPaymentDay: Int?
     /// Nil, including an older ledger, means no statement day was set.
     public var creditStatementDay: Int?
+    /// YHU-33: the account's opening baseline for the 存着 ledger. Earmarked postings up to it are already in the
+    /// opening 存着; reconciling the balance moves `anchorDate` but never this. Nil (older ledgers) freezes on decode.
+    public var openingDate: Date?
     public init(name: String, kind: AccountKind = .bank, balance: Int64 = 0, at: Date = Dates.now, reconciled: Bool = true) {
         self.name = name; self.kind = kind; self.anchorBalance = balance; self.anchorDate = at; self.reconciled = reconciled
+        self.openingDate = at
     }
+    var savingsBaseline: Date { openingDate ?? anchorDate }
+    /// Freezes the current anchor as the 存着 baseline before a reconciliation moves it.
+    mutating func freezeSavingsBaseline() { if openingDate == nil { openingDate = anchorDate } }
     public var holdsCash: Bool { kind.holdsCash }
     var hasOpeningBalance: Bool {
         // FirstUse's earliest supported anchor is a placeholder even when reconciled.
@@ -113,7 +120,14 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
     /// Date-only in-app entries recorded after reconciliation still move that day's balance.
     /// Earlier posting days are already included in the anchor; imports use posting time alone.
     public func includes(_ entry: Entry, posting: Date) -> Bool {
-        posting > anchorDate || (entry.recordedAt.map { $0 > anchorDate && Dates.day(posting) >= Dates.day(anchorDate) } ?? false)
+        Self.includes(entry, posting: posting, after: anchorDate)
+    }
+    /// 存着 replay boundary: only history before the opening baseline is excluded, never later reconciliations.
+    func includesInSavings(_ entry: Entry, posting: Date) -> Bool {
+        Self.includes(entry, posting: posting, after: savingsBaseline)
+    }
+    private static func includes(_ entry: Entry, posting: Date, after anchor: Date) -> Bool {
+        posting > anchor || (entry.recordedAt.map { $0 > anchor && Dates.day(posting) >= Dates.day(anchor) } ?? false)
     }
 }
 
@@ -1068,6 +1082,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
         isSample = try c.decodeIfPresent(Bool.self, forKey: .isSample) ?? isSample
         accounts = try c.decode([Account].self, forKey: .accounts)
+        for index in accounts.indices { accounts[index].freezeSavingsBaseline() }
         entries = try c.decode([Entry].self, forKey: .entries)
         plans = try c.decode([Plan].self, forKey: .plans)
         goals = try c.decode([Goal].self, forKey: .goals)

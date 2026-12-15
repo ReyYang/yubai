@@ -27,7 +27,8 @@ final class SavingsWorkedExampleTests: XCTestCase {
         let funds = Finance.funds(value, now: date ?? now)
         let f = funds.spendable
         XCTAssertEqual(f.rows.reduce(0) { $0 + $1.amount }, f.available - f.deficit, file: file, line: line)
-        XCTAssertEqual(f.rawR, funds.cash - funds.debt - funds.fixedSavingsTotal - funds.goals - f.plannedSaving - f.billsRest, file: file, line: line)
+        // YHU-33: legacy goal reserves are part of 存着 (fixedSavingsTotal), not a second deduction.
+        XCTAssertEqual(f.rawR, funds.cash - funds.debt - funds.fixedSavingsTotal - f.plannedSaving - f.billsRest, file: file, line: line)
     }
     func testWorkedExerciseMatchesBoardWithoutAnnualReserve() {
         let value = ledger(), formula = Finance.spendableBreakdown(value, now: now)
@@ -341,7 +342,8 @@ final class SavingsWorkedExampleTests: XCTestCase {
         let end = d("2026-12-10 12:00")
         Savings.closeCycles(&value, now: end)
         let oldLines = Reserve.overview(value, now: end).lines.filter { $0.date < d("2026-12-10") }
-        XCTAssertEqual(oldLines.reduce(0) { $0 + $1.amount }, -250_000)
+        // YHU-33: with the opening row the closed-cycle rows add up to 存着.
+        XCTAssertEqual(oldLines.reduce(0) { $0 + $1.amount }, 50_000)
         XCTAssertEqual(value.fixedSavingsTotal(now: end), 50_000)
     }
     func testNewAnswerAlsoSuppressesLegacyPaybackOffers() throws {

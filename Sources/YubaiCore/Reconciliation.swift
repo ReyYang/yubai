@@ -53,7 +53,6 @@ public enum Reconciliation {
     }
     private static func reconciled(_ ledger: Ledger, rows: [Row], actual: [UUID: Int64], now: Date) -> (ledger: Ledger, added: [UUID]) {
         guard rows.contains(where: { actual[$0.id] != nil }) else { return (ledger, []) }
-        let savedBefore = ledger.fixedSavingsTotal(now: now)
         var next = ledger, added: [UUID] = []
         for row in rows {
             guard let value = actual[row.id] else { continue }
@@ -64,10 +63,8 @@ public enum Reconciliation {
                 next.entries.append(entry); added.append(entry.id)
             }
             let index = next.accounts.firstIndex { $0.id == row.id }!
+            next.accounts[index].freezeSavingsBaseline()
             next.accounts[index].anchorBalance = value; next.accounts[index].anchorDate = now; next.accounts[index].reconciled = true
-        }
-        if next.fixedSavingsTotal(now: now) != savedBefore {
-            next.setFixedSavingsTotal(savedBefore, now: now)
         }
         next.lastReconciledAt = now; next.updatedAt = max(next.updatedAt, now)
         return (next, added)
@@ -95,6 +92,7 @@ public enum Reconciliation {
                 next.entries.append(entry)
                 adjustment = entry
             }
+            next.accounts[index].freezeSavingsBaseline()
             next.accounts[index].anchorBalance = actualBalance
             next.accounts[index].anchorDate = now
             next.accounts[index].reconciled = true

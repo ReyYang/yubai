@@ -161,7 +161,7 @@ public enum SavingInsights {
 
     public static func monthlyIncrease(_ ledger: Ledger, now: Date) -> Int64 {
         let start = Dates.calendar.dateInterval(of: .month, for: now)!.start
-        return Reserve.overview(ledger, now: now).lines.filter { $0.date >= start && $0.date <= now }.reduce(0) { $0 + $1.amount }
+        return Reserve.overview(ledger, now: now).lines.filter { $0.id != Reserve.openingLineID && $0.date >= start && $0.date <= now }.reduce(0) { $0 + $1.amount }
     }
 
     public static func weekly(_ ledger: Ledger, now: Date) -> WeeklyReview {

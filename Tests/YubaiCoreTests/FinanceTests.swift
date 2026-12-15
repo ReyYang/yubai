@@ -16,7 +16,8 @@ final class FinanceTests: XCTestCase {
         for floor: Int64? in [nil, 0, 100_000, 700_000, 800_000] {
             ledger.profile.floorAmount = floor
             let funds = Finance.funds(ledger, now: now)
-            XCTAssertEqual(funds.available, before.available); XCTAssertEqual(funds.emergency, 0)
+            // YHU-33: a legacy goal reserve is part of 存着.
+            XCTAssertEqual(funds.available, before.available); XCTAssertEqual(funds.emergency, 30_000)
             XCTAssertEqual(funds.points.map(\.date), before.points.map(\.date))
             XCTAssertEqual(funds.points.map(\.conservative), before.points.map(\.conservative))
             XCTAssertEqual(funds.points.map(\.expected), before.points.map(\.expected))
@@ -26,8 +27,8 @@ final class FinanceTests: XCTestCase {
         var ledger = basic(); ledger.goals = [Goal(title: "旅行", target: 100_000, reserved: 30_000)]
         ledger.fixedSavings = 100_000; ledger.savingRule = .fixed(20_000)
         let facts = Finance.assessPurchase(ledger, amount: 1000, now: now).facts
-        XCTAssertTrue(facts.contains("在存钱 \(Money.text(30_000))"))
-        XCTAssertTrue(facts.contains("存着 \(Money.text(100_000))"))
+        XCTAssertFalse(facts.contains { $0.hasPrefix("在存钱") })
+        XCTAssertTrue(facts.contains("存着 \(Money.text(130_000))"))
         XCTAssertTrue(facts.contains("要攒 \(Money.text(20_000))"))
     }
     private func record(_ ledger: inout Ledger, date: Date, at recordedAt: Date, nature: Nature = .expense) throws {
