@@ -28,7 +28,7 @@ struct RecurringView: View {
         let shown = month ?? store.settingsFixture?.calendarMonth ?? Dates.calendar.dateInterval(of: .month, for: now)!.start
         ZStack {
             VStack(spacing: .zero) {
-                OverviewNavigationBar(title: "固定收支", add: { store.requestCaptureSheet(.newFixedFlow) }, addLabel: "加固定收支")
+                OverviewNavigationBar(title: "固定收支", add: { store.requestCapture(.fixedFlow(nil)) }, addLabel: "加固定收支")
                 ScrollView {
                     VStack(alignment: .leading, spacing: .zero) {
                         HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
@@ -86,7 +86,7 @@ struct RecurringView: View {
                     rows: SettingsSummary.dayOccurrences(on: day, in: ledger, now: now),
                     openPlan: { planID in
                         selectedDay = nil
-                        store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: planID)
+                        store.requestCapture(.fixedFlow(planID))
                     },
                     close: { selectedDay = nil }
                 )
@@ -94,14 +94,14 @@ struct RecurringView: View {
             }
 
             if let row = stoppedChoice {
-                RevealChoiceSheet(title: row.title, choices: [
+                BottomChoiceSheet(title: row.title, choices: [
                     .init(title: "恢复", identifier: "stoppedFixedResume") { resume(row) },
                     .init(title: "删除", warn: true, identifier: "stoppedFixedDelete") { stoppedChoice = nil; deleting = row },
                 ], identifier: "stoppedFixedSheet", cancel: { stoppedChoice = nil })
                 .id(row.id)
             }
             if let row = deleting {
-                RevealChoiceSheet(title: "删除「\(row.title)」？", consequence: deleteConsequence(row), choices: [
+                BottomChoiceSheet(title: "删除「\(row.title)」？", consequence: deleteConsequence(row), choices: [
                     .init(title: "删除", warn: true, identifier: "stoppedFixedDeleteConfirm") { delete(row) },
                 ], identifier: "stoppedFixedDeleteSheet", cancel: { deleting = nil })
                 .id(row.id)
@@ -152,7 +152,7 @@ struct RecurringView: View {
         let amountText = (row.inflow ? "+" : "") + OverviewDisplay.money(row.amount)
         return VStack(spacing: DS.Space.s8) {
             Button {
-                if let planID = row.planID { store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: planID) }
+                if let planID = row.planID { store.requestCapture(.fixedFlow(planID)) }
             } label: {
                 HStack(spacing: DS.Space.s12) {
                     DSBrandTile(name: row.title, slug: plan?.iconSlug, size: SettingsSpec.rowTile, shape: row.inflow ? .circle : .square,
@@ -325,7 +325,7 @@ struct RecurringView: View {
         ].compactMap { $0 }.joined(separator: " · ")
         let trailingText = isPending ? "待确认" : (days <= 0 ? "今天" : "\(days) 天后")
         let trailingColor: Color = isPending ? DS.Color.warnInk : DS.Color.ink
-        return Button { store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: plan.id) } label: {
+        return Button { store.requestCapture(.fixedFlow(plan.id)) } label: {
             HStack(spacing: DS.Space.s12) {
                 DSBrandTile(name: plan.title, slug: plan.iconSlug, size: SettingsSpec.rowTile, shape: plan.inflow ? .circle : .square,
                             fallback: DSBrandCatalog.categoryIcon(plan.category, inflow: plan.inflow, in: store.ledger.current))

@@ -25,6 +25,9 @@ import UIKit
 
     @ObservationIgnored private var window: UIWindow?
     @ObservationIgnored private weak var appWindow: UIWindow?
+    /// The latest appearance, kept for a window made after it arrived: on a cold start the first update can come
+    /// before the app's window is known.
+    @ObservationIgnored private var colorScheme: ColorScheme?
 
     /// Called once the app's window is known: the shield window goes on the same scene.
     func attach(to appWindow: UIWindow, store: AppStore) {
@@ -39,20 +42,26 @@ import UIKit
         window.rootViewController = host
         window.isHidden = true
         self.window = window
-        apply(wasWanted: false)
+        applyColorScheme()
+        apply(wasWanted: false, wasLocked: false)
     }
 
     func update(locked: Bool, covered: Bool, phase: ScenePhase, colorScheme: ColorScheme?) {
-        let wasWanted = wanted
+        let wasWanted = wanted, wasLocked = self.locked
         if self.locked != locked { self.locked = locked }
         if self.covered != covered { self.covered = covered }
         if self.phase != phase { self.phase = phase }
+        self.colorScheme = colorScheme
+        applyColorScheme()
+        apply(wasWanted: wasWanted, wasLocked: wasLocked)
+    }
+
+    private func applyColorScheme() {
         window?.overrideUserInterfaceStyle = switch colorScheme {
         case .dark: .dark
         case .light: .light
         default: .unspecified
         }
-        apply(wasWanted: wasWanted)
     }
 
     /// The lock has finished fading out over the pages: the window goes away.
@@ -60,7 +69,7 @@ import UIKit
         if !wanted { window?.isHidden = true }
     }
 
-    private func apply(wasWanted: Bool) {
+    private func apply(wasWanted: Bool, wasLocked: Bool) {
         guard let window else { return }
         if wanted {
             window.isUserInteractionEnabled = true
@@ -77,13 +86,17 @@ import UIKit
             window.isUserInteractionEnabled = false
             isolateAppWindows(false)
             if window.isKeyWindow { appWindow?.makeKey() }
+            // Only the lock fades out; a cover that was never a lock has nothing to wait for, so a cover that flickers
+            // within one frame leaves no clear window behind.
+            if !wasLocked { window.isHidden = true }
         }
     }
 
-    /// The app's own windows under the shield (the keyboard's are the system's and are left alone).
+    /// Every window under the shield: the app's own and any UIKit or SwiftUI adds for an alert. The keyboard's sit
+    /// above the shield and are left alone (locking puts the keyboard away instead).
     private var appWindows: [UIWindow] {
-        guard let scene = window?.windowScene else { return [] }
-        return scene.windows.filter { $0 !== window && $0.windowLevel.rawValue <= UIWindow.Level.normal.rawValue }
+        guard let window, let scene = window.windowScene else { return [] }
+        return scene.windows.filter { $0 !== window && $0.windowLevel.rawValue < window.windowLevel.rawValue }
     }
 
     private func isolateAppWindows(_ hidden: Bool) {
@@ -103,6 +116,9 @@ private struct SecurityShieldRoot: View {
     @Environment(\.dsReduceMotion) private var reduced
     /// Mirrors `shield.locked`, so unlocking fades the lock out over the pages and then hides the window.
     @State private var lockShown = false
+    /// Bumped on every lock change: only the latest unlock's fade may hide the window, never one an
+    /// unlock → lock → unlock in quick succession left running.
+    @State private var fadeGeneration = 0
 
     var body: some View {
         // `shield.locked` too, so the lock is drawn in the same pass the window shows (no empty frame over the pages).
@@ -128,10 +144,12 @@ private struct SecurityShieldRoot: View {
         .background { if UITestSupport.script != nil, shield.locked { UITestDiagnostics() } }
         #endif
         .onChange(of: shield.locked, initial: true) { _, locked in
+            fadeGeneration &+= 1
             if locked { lockShown = true; return }
             guard lockShown else { if !shield.wanted { shield.contentLeft() }; return }
+            let generation = fadeGeneration
             withAnimation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)) { lockShown = false } completion: {
-                shield.contentLeft()
+                if generation == fadeGeneration { shield.contentLeft() }
             }
         }
         .onChange(of: shield.covered) { _, covered in

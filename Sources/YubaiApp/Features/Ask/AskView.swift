@@ -319,7 +319,7 @@ private struct AskApprovalView: View {
             let line = AskDisplay.change(card.change, currency: true)
             AskApprovalCard(title: card.title, change: card.change.deferredTo == nil ? (line.label, line.from, line.to, card.change.better) : nil,
                             facts: card.facts, action: card.action,
-                            onEdit: { if let id = card.editEntryID { store.requestCaptureSheet(.editEntry(id)) } },
+                            onEdit: { if let id = card.editEntryID { store.requestCapture(.editEntry(id)) } },
                             onConfirm: { confirm(card) })
         } else {
             AskDoneLine(text: change.items.contains { if case .linkRefund = $0 { return true }; return false } ? "已冲抵" : "已改好")
@@ -397,7 +397,7 @@ private struct AskBatchCard: View {
 
     private func edit(_ drafts: [EntryDraft], selected: Set<UUID>) {
         guard let first = drafts.first(where: { selected.contains($0.id) }) ?? drafts.first else { return }
-        store.requestCaptureSheet(.prefilledEntry(.init(category: first.category, amount: first.amount, purpose: first.purpose ?? first.title,
+        store.requestCapture(.prefilledEntry(.init(category: first.category, amount: first.amount, purpose: first.purpose ?? first.title,
                                                         nature: first.nature, subcategory: first.subcategory, accountID: first.accountID)))
     }
 

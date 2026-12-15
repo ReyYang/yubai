@@ -79,7 +79,7 @@ struct EditCapturedEntryIntent: AppIntent {
     init(id: UUID) { entryID = id.uuidString }
     @MainActor func perform() async throws -> some IntentResult {
         guard let id = UUID(uuidString: entryID) else { throw YubaiError.invalid("记录已不存在。") }
-        AppStore.shared.requestCaptureSheet(.editEntry(id)); return .result()
+        AppStore.shared.requestCapture(.editEntry(id)); return .result()
     }
 }
 struct UndoCapturedEntryIntent: AppIntent {
@@ -122,7 +122,7 @@ struct OpenQuickEntryIntent: AppIntent {
     @Parameter(title: "用途") var purpose: String?
     @MainActor func perform() async throws -> some IntentResult {
         let cents = try amount.map { try QuickCapture.applePayAmount($0) }
-        AppStore.shared.requestCaptureSheet(.prefilledEntry(QuickEntryPrefill(category: category, amount: cents, purpose: purpose)))
+        AppStore.shared.requestCapture(.prefilledEntry(QuickEntryPrefill(category: category, amount: cents, purpose: purpose)))
         return .result()
     }
 }
@@ -133,7 +133,7 @@ struct ScreenshotCaptureIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult {
         let bytes = image?.data
         if let bytes, bytes.count > 50 * 1024 * 1024 { throw YubaiError.invalid("图片请小于 50 MB。") }
-        AppStore.shared.requestCaptureSheet(.screenshotCapture(bytes)); return .result()
+        AppStore.shared.requestCapture(.receipt(bytes)); return .result()
     }
 }
 struct YubaiQuickShortcuts: AppShortcutsProvider {

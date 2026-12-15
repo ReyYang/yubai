@@ -185,15 +185,6 @@ extension AppStore {
             entry.undoTrigger &+= 1; ledger.undoLedger = nil; ledger.undoLabel = nil; navigation.toast = "已撤销"
         } catch { self.navigation.error = error.localizedDescription }
     }
-    func present(_ sheet: AppSheet, from source: String? = nil) {
-        switch sheet {
-        case .addEntry: requestCaptureSheet(.addEntry)
-        case .editEntry: requestCaptureSheet(sheet)
-        case .prefilledEntry: requestCaptureSheet(sheet)
-        default: navigation.sheetSource = source; self.navigation.sheet = sheet
-        }
-    }
-
     func openEntrySheet(_ prefill: QuickEntryPrefill? = nil) {
         if let current = entry.entrySheet {
             if current.leaving {
@@ -416,7 +407,7 @@ extension AppStore {
             await organizer.importTask?.value
             try await eraseLocalStorageAndResetLocation()
             cancelEntrySaveMotion(); setLedger(Ledger()); ledger.clearUndo()
-            ledger.loadFailure = nil; ledger.locked = false; navigation.importedURL = nil; navigation.sheet = nil; navigation.sheetSource = nil; navigation.pendingQuickSheet = nil
+            ledger.loadFailure = nil; ledger.locked = false; navigation.importedURL = nil; navigation.sheet = nil; navigation.sheetSource = nil; navigation.queuedCapture = nil
             navigation.destination = .ledger; navigation.toast = nil; organizer.errors.removeAll(); overview.reviewPeriodSheet = nil; overview.accountValuationTarget = nil; navigation.ledgerPreset = nil
             return true
         } catch { self.navigation.error = error.localizedDescription; return false }
@@ -436,14 +427,13 @@ extension AppStore {
         if sync.syncAvailabilityNeedsRefresh { Task { await configureSync() } }
     }
     /// Going to the background with the lock on. The lock only covers the app from its own window (`SecurityShield`):
-    /// pages, sheets, cards, 问余白 and unsaved drafts all stay underneath as they were. What was already saved or
-    /// discarded was only animating away, so it goes now: after unlocking it would come back unsavable, or reopen
-    /// what the person had just closed. A shortcut waiting on a draft stays bound to it and asks again after
-    /// unlocking (`NavigationState.reissueCaptureAfterUnlock`); one whose 不保存 was accepted opens after unlocking
-    /// (`NavigationState.dropOrphanedCapture`).
+    /// pages, sheets, cards, 问余白 and unsaved draft pages all stay underneath as they were. A 记一笔 already saved
+    /// or discarded was only animating away, so it goes now: after unlocking it would come back unsavable, or reopen
+    /// what the person had just closed (draft pages leave the registry the moment they are saved or discarded). A
+    /// shortcut waiting on a draft stays bound to it and asks again after unlocking
+    /// (`NavigationState.reissueCaptureAfterUnlock`); one whose 放弃改动 was accepted is queued and opens after unlocking.
     func lockForBackground() {
         if let sheet = entry.entrySheet, sheet.didSave || sheet.leaving { entry.entrySheet = nil }
-        navigation.removeClosingDrafts()
         cancelEntrySaveMotion()
         // 问余白 stops what it is asking (nothing goes out while locked); the conversation stays.
         ask.cancel()
@@ -454,7 +444,8 @@ extension AppStore {
     func dropDraftsLeft(for away: Duration) {
         guard away >= EntrySpec.draftLifetime else { return }
         entry.entrySheet = nil; entry.retainedEntryDraft = nil
-        navigation.fixedFlowEditor = nil; navigation.receipt = nil
+        // Every registered draft page, wherever it is pushed (导入's 拍小票 included), and the shortcut waiting on one.
+        navigation.clearDrafts()
     }
     /// A tap on 解锁 (`useBiometrics`) or 用手机密码. The lock screen's amber bar goes away on the tap and comes
     /// back only for what the person can act on (canvas C1-Lock-Fail / -Locked); a cancel shows nothing.

@@ -64,13 +64,6 @@ enum RedrawSpec {
     static let buttonSide: CGFloat = 22
 
     // MARK: 固定收支 (第二轮)
-    /// The form starts this far below the sheet's top (grabber and title row above). canvas C1-Plan
-    static let planContentTop: CGFloat = 57
-    /// Room under the form so its last row scrolls clear of the primary button. canvas C1-Plan
-    static let planScrollBottom: CGFloat = 110
-    /// The fade over the form above the primary button: its height, and where it turns solid. canvas C1-Plan
-    static let planFadeExtent: CGFloat = 120
-    static let planFadeSolid: CGFloat = 0.3
     /// Integer digits from which the amount drops from n-spine-lg to t-title. canvas C1-Spec 状态清单
     static let planAmountShrinkDigits = 9
     /// Gap between the frequency chips, and 其他's chevron. canvas C1-Plan
@@ -99,8 +92,6 @@ enum RedrawSpec {
     static let planNameTileReach = (DS.Size.tapMin - DS.Size.iconTile) / 2
 
     // MARK: 拍小票 (第二轮)
-    /// The sheet's top sits this far above the safe area's top edge. canvas C1-Receipt (top 52)
-    static let receiptAboveSafeArea: CGFloat = 10
     /// The photo card, the paper inside it, and the reading status' distance from its bottom. canvas C1-Receipt-Reading
     static let receiptPhotoExtent: CGFloat = 360
     static let receiptPaperVertical: CGFloat = 28

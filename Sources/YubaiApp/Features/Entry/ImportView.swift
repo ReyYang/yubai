@@ -65,7 +65,30 @@ private struct ImportSourceMapper: ImportColumnMapper {
     }
 }
 
+/// 拍小票 is pushed on 导入's own stack, a draft registered like any other (`ActiveDraftGuard`), so a shortcut asks
+/// before replacing it and 导入 closing takes it along. However it went (saved, 返回, a shortcut, the ledger
+/// switching), `left` lets the queue go on.
+private struct ImportReceiptPage: ViewModifier {
+    let host: DraftHost
+    let left: () -> Void
+    @Environment(AppStore.self) private var store
+
+    func body(content: Content) -> some View {
+        let navigation = store.navigation
+        let route = Binding<DraftRoute?>(get: { navigation.draft(on: host)?.route }, set: { route in
+            if route == nil, let open = navigation.draft(on: host) { navigation.closeDraft(open.id) }
+        })
+        return content
+            .navigationDestination(item: route) { route in
+                DraftPageView(route: route, close: { navigation.closeDraft(route.id) })
+            }
+            .onChange(of: navigation.draft(on: host)?.id) { old, new in if old != nil, new == nil { left() } }
+    }
+}
+
 struct ImportView: View {
+    /// Where 导入's 拍小票 is pushed: on the stack inside the 导入 sheet.
+    static let receiptHost = DraftHost.sheet(AppSheet.imports.id)
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
     var pasted: PastedStatement? = nil
@@ -144,18 +167,7 @@ struct ImportView: View {
             enqueue(selection.enumerated().map { ImportQueueFile(input: .photo($0.element), name: "截图 \($0.offset + 1)") }); photos = []
         }
         .navigationDestination(isPresented: $showAccount) { AccountAddPage() }
-        .overlay {
-            // 拍小票 opens as its own reveal sheet over this page (导入 is itself in a sheet, above the root's).
-            // Registered as `navigation.importReceipt` (one stable request) so a shortcut asks before replacing it.
-            if let request = store.navigation.importReceipt {
-                ReceiptCaptureFlow(store: store, request: request, close: {
-                    if store.navigation.importReceipt?.id == request.id { store.navigation.importReceipt = nil }
-                })
-                .id(request.id)
-            }
-        }
-        // However the receipt went (its own close, a shortcut, the ledger switching), the queue goes on.
-        .onChange(of: store.navigation.importReceipt?.id) { old, new in if old != nil, new == nil { prepareQueue() } }
+        .modifier(ImportReceiptPage(host: Self.receiptHost, left: prepareQueue))
         .dsDrawerSheet(isPresented: $showCategories, style: .tall) {
             NavigationStack {
                 ImportCategoryCorrespondenceView(preview: preview, categoryMappings: $categoryMappings, confirmedNewCategories: $confirmedNewCategories)
@@ -562,7 +574,7 @@ struct ImportView: View {
                         processed += 1
                         // Only over 导入 still open and unlocked: never a receipt for a sheet that has gone.
                         guard store.navigation.sheet?.id == AppSheet.imports.id, !store.ledger.locked else { return }
-                        store.navigation.importReceipt = ReceiptRequest(imageData: original)
+                        store.navigation.openDraft(.receipt(original), host: Self.receiptHost)
                         return
                     }
                     updateQueue(id) { $0.progress = 1 }
