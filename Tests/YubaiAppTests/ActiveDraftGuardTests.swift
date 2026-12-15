@@ -1,6 +1,7 @@
 #if DEBUG
 import XCTest
 import YubaiCore
+import YubaiDesignSystem
 @testable import YubaiApp
 
 /// `ActiveDraftGuard`: a shortcut while a draft page (固定收支, 拍小票, 导入's 拍小票) is open. A draft with changes
