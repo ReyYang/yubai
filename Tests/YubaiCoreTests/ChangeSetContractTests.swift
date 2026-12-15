@@ -287,4 +287,45 @@ final class ChangeSetContractTests: XCTestCase {
         change.createdAt = day
         XCTAssertThrowsError(try change.apply(to: &l))
     }
+
+    // MARK: 评审返修（第 2 轮）
+
+    func testNamedMovesNeverFlipDirectionOrKind() throws {
+        let base = AssistantFixtures.context()
+        var ledger = base.ledger
+        let opened = Dates.addDays(-100, to: base.now)
+        let fund = Account(name: "合成基金", kind: .investment, balance: 50_000, at: opened)
+        let friend = Account(name: "借给朋友", kind: .receivable, balance: 20_000, at: opened)
+        ledger.accounts += [fund, friend]
+        let ctx = ToolContext(ledger: ledger, now: base.now, confirmedEntryAmount: 3000)
+        let bank = ledger.accounts[0].id, cash = ledger.accounts[1].id, credit = ledger.accounts[2].id
+        func propose(_ nature: String, _ account: UUID, _ other: UUID) throws -> EntryDraft {
+            let args: JSONValue = .object(["reason": .string("资金移动"), "title": .string("资金移动"), "amount": .string("30"),
+                                           "date": .string("2026-06-15"), "account": .string(account.uuidString),
+                                           "other_account": .string(other.uuidString), "nature": .string(nature)])
+            let change = try ProposalTool.entry.propose(args, ctx)
+            guard case .addEntry(let draft)? = change.items.first else { throw YubaiError.invalid("missing draft") }
+            return draft
+        }
+        // Swapped or mistyped accounts are refused, never turned into the opposite move.
+        for (nature, account, other) in [("investSell", fund.id, bank), ("investBuy", fund.id, bank), ("repayment", credit, bank),
+                                         ("borrow", credit, bank), ("loanReturn", credit, bank), ("lend", friend.id, bank),
+                                         ("loanRecovery", friend.id, bank), ("repayment", bank, fund.id), ("investBuy", bank, credit)] {
+            XCTAssertThrowsError(try propose(nature, account, other), "\(nature) \(account == bank ? "bank" : "other")")
+        }
+        // The right order keeps the named move.
+        let sell = try propose("investSell", bank, fund.id)
+        XCTAssertEqual(sell.nature, .investSell); XCTAssertEqual(sell.accountID, bank); XCTAssertEqual(sell.otherAccountID, fund.id)
+        XCTAssertEqual(try propose("loanReturn", bank, credit).nature, .loanReturn)
+        XCTAssertEqual(try propose("repayment", bank, credit).nature, .repayment)
+        XCTAssertEqual(try propose("borrow", bank, credit).nature, .borrow)
+        XCTAssertEqual(try propose("lend", bank, friend.id).nature, .lend)
+        // Only 转账 is decided by the account kinds.
+        XCTAssertEqual(try propose("transfer", bank, fund.id).nature, .investBuy)
+        XCTAssertEqual(try propose("transfer", fund.id, bank).nature, .investSell)
+        XCTAssertEqual(try propose("transfer", bank, credit).nature, .repayment)
+        XCTAssertEqual(try propose("transfer", credit, bank).nature, .borrow)
+        // 申购 between two cash-like accounts (bank → 余额宝) is an own-account transfer.
+        XCTAssertEqual(try propose("investBuy", bank, cash).nature, .transfer)
+    }
 }

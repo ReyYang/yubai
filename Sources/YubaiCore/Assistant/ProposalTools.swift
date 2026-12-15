@@ -44,7 +44,7 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
         case .entry:
             let entryFields: [String: JSONValue] = ["title": Self.string("原始描述，参考parsed_entries"), "amount": amount, "date": date, "account": id,
                 "nature": Self.choice(Nature.allCases.map(\.rawValue)), "category": Self.string("分类"), "purpose": Self.string("用途"), "into_fixed_savings": intoFixedSavings,
-                "other_account": Self.string("本地UUID；仅资金移动（transfer/repayment/investBuy/investSell/borrow/lend/loanReturn/loanRecovery）必填：钱流入或流出的另一边账户，如还款对应的信用卡")]
+                "other_account": Self.string("本地UUID；仅资金移动（transfer/repayment/investBuy/investSell/borrow/lend/loanReturn/loanRecovery）必填。transfer 时 account 是转出、other_account 是转入；其他资金移动 account 一律填现金收付款账户，other_account 填信用卡、投资或借出账户")]
             fields.merge(entryFields) { _, new in new }
             fields["entries"] = .object(["type": .string("array"), "minItems": .number(1),
                 "description": .string("一次提出全部补记；与顶层单笔字段二选一，金额及同额次数必须来自本机候选。"),
@@ -256,9 +256,17 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
         guard route.nature != .transfer || (outgoing.holdsCash && incoming.holdsCash) else {
             throw YubaiError.invalid("「\(first.name)」和「\(second.name)」之间记不成\(nature.label)，请核对两边账户。")
         }
-        // 归还借款 is a repayment to a credit-kind account; keep the user's wording.
-        if nature == .loanReturn, route.nature == .repayment { return (nature, route.accountID, route.otherAccountID) }
-        return (route.nature, route.accountID, route.otherAccountID)
+        // Only the generic 转账 is decided by the accounts. A named move (还款、赎回…) keeps its direction:
+        // if the accounts say otherwise they were swapped or mistyped, and the model must fix them, never
+        // a silent flip (赎回 into 申购, 还款 into 借入).
+        guard nature != .transfer else { return (route.nature, route.accountID, route.otherAccountID) }
+        let normalized = nature == .loanReturn && route.nature == .repayment ? .loanReturn : route.nature
+        // 申购 / 赎回 between two cash-like accounts (bank ↔ 余额宝) is an own-account transfer.
+        let cashFund = (nature == .investBuy || nature == .investSell) && route.nature == .transfer
+        guard normalized == nature || cashFund else {
+            throw YubaiError.invalid("\(nature.label)的 account 填收付款的现金账户，other_account 填\(nature.requiredPairedDestination?.label ?? "另一边")账户；「\(first.name)」和「\(second.name)」对不上，请核对账户和顺序。")
+        }
+        return (normalized, route.accountID, route.otherAccountID)
     }
     private static func resolvedPairNature(a: UUID, b: UUID, requested: Nature, in ledger: Ledger) -> Nature {
         guard requested.paired, a != b,
