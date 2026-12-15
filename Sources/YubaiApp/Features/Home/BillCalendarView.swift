@@ -27,7 +27,7 @@ struct BillCalendarRow: View {
         HStack(spacing: YubaiSpace.space8) {
             Group {
                 if let plan {
-                    Button { store.navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: plan.id) } label: { summary }
+                    Button { store.requestCapture(.fixedFlow(plan.id)) } label: { summary }
                         .buttonStyle(PressButtonStyle()).accessibilityIdentifier("editFixedFlow_" + plan.id.uuidString)
                 } else { summary }
             }

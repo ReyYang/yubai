@@ -1,27 +1,39 @@
 import SwiftUI
 import YubaiCore
 import YubaiDesignSystem
+#if os(iOS)
+import UIKit
+#endif
 
 /// YHU-18 推页面: a form that types text is a pushed page, never a drawer over a scrim.
 /// Back on the left, one text action on the right that says the result (加上、放进心愿单、完成), disabled until
 /// the form can be kept. With changes, back asks 放弃改动 / 继续编辑 and the edge swipe is off.
+/// A page opened as a draft (`draft`, see `ActiveDraftGuard`) also says whether it has changes, and asks the same
+/// confirm when a shortcut would replace it; 放弃改动 then lets the shortcut open.
 struct FormPage<Content: View>: View {
     let title: String
     let action: String
     let enabled: Bool
     var dirty = false
+    /// The page's registered draft, if it was opened as one.
+    var draft: UUID? = nil
+    /// The confirm is up as the page opens (a design board).
+    var confirmsDiscard = false
     var identifier: String
     var actionIdentifier: String
     let save: () -> Void
     @ViewBuilder var content: () -> Content
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppStore.self) private var store: AppStore?
     @State private var confirmingDiscard = false
+    /// The shortcut the confirm answers (nil: the person's own back). Its buttons act on this one only.
+    @State private var askingFor: UUID?
 
     var body: some View {
         VStack(spacing: .zero) {
             FormNavigationBar(title: title, action: action, enabled: enabled, actionIdentifier: actionIdentifier,
-                              back: { if dirty { confirmingDiscard = true } else { dismiss() } }, save: save)
+                              back: { if dirty { endEditing(); confirmingDiscard = true } else { dismiss() } }, save: save)
             ScrollView {
                 VStack(alignment: .leading, spacing: .zero, content: content)
                     .padding(.horizontal, DS.Space.s20).padding(.top, DS.Space.s8).padding(.bottom, DS.Space.s28)
@@ -31,17 +43,64 @@ struct FormPage<Content: View>: View {
         }
         .background(DS.Color.bg.ignoresSafeArea())
         .overlay {
-            if confirmingDiscard {
-                DiscardConfirm(keep: { confirmingDiscard = false }, discard: { confirmingDiscard = false; dismiss() })
-            }
+            if confirmingDiscard { DiscardConfirm(keep: keep, discard: discard) }
         }
         .dsEdgeSwipeBack(enabled: !dirty)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+        .modifier(DraftRegistration(draft: draft, dirty: dirty, confirming: $confirmingDiscard, askingFor: $askingFor))
+        .onAppear { if confirmsDiscard { confirmingDiscard = true } }
         // A container, so the action and the fields keep their own identifiers.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
+    }
+
+    private func keep() {
+        confirmingDiscard = false
+        if draft != nil { store?.navigation.keepDraft(answering: askingFor) }
+        askingFor = nil
+    }
+
+    private func discard() {
+        guard let draft, let navigation = store?.navigation else { confirmingDiscard = false; dismiss(); return }
+        // A newer shortcut than the one this confirm answers keeps the draft, and the confirm now answers it.
+        guard navigation.leaveDraft(draft, answering: askingFor) else { askingFor = navigation.captureAwaitingDiscard?.id; return }
+        confirmingDiscard = false; askingFor = nil
+    }
+
+    private func endEditing() {
+        #if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+    }
+}
+
+/// The page's side of `ActiveDraftGuard`: tells the registry whether the draft has changes, raises the confirm
+/// when a shortcut would replace it, and folds the confirm away under the lock (the shortcut asks again after
+/// unlocking: `NavigationState.reissueCaptureAfterUnlock`).
+private struct DraftRegistration: ViewModifier {
+    let draft: UUID?
+    let dirty: Bool
+    @Binding var confirming: Bool
+    @Binding var askingFor: UUID?
+    @Environment(AppStore.self) private var store: AppStore?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let draft, let store {
+            content
+                .onChange(of: dirty, initial: true) { _, dirty in store.navigation.markDraft(draft, dirty: dirty) }
+                .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
+                    guard let pending = store.navigation.captureAwaitingDiscard, pending.owner == draft else { return }
+                    #if os(iOS)
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    #endif
+                    askingFor = pending.id; confirming = true
+                }
+                .onChange(of: store.ledger.locked) { _, locked in if locked { confirming = false; askingFor = nil } }
+        } else {
+            content
+        }
     }
 }
 

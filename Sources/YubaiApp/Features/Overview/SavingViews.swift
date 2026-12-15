@@ -55,7 +55,7 @@ struct WishlistCooldownCards: View {
         ForEach(wishes) { wish in CooldownWishCard(wish: wish, record: record) }
     }
     private func record(_ wish: WishItem) {
-        store.requestCaptureSheet(.prefilledEntry(QuickEntryPrefill(category: wish.category, amount: wish.amount, purpose: wish.title,
+        store.requestCapture(.prefilledEntry(QuickEntryPrefill(category: wish.category, amount: wish.amount, purpose: wish.title,
                                                                   subcategory: wish.subcategory)))
     }
 }

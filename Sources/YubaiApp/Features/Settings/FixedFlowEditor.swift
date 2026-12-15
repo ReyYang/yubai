@@ -2,10 +2,11 @@ import SwiftUI
 import YubaiCore
 import YubaiDesignSystem
 
-/// Which fixed flow the editor is open for: a new one, or `planID`.
-/// 加固定收支 / 改固定收支 as it opens: the plan's form, the same form with a design fixture applied, and whether
-/// 到日子自动记一笔 is locked off.
-struct FixedFlowOpening {
+/// 加固定收支 / 改固定收支 as it opens: the plan, its form, the same form with a design fixture applied, and whether
+/// 到日子自动记一笔 is locked off. Worked out once, when the page is asked for (`AppStore.requestCapture`), and
+/// carried by its route, so building the page again never repeats the work or reads the ledger.
+struct FixedFlowOpening: Hashable {
+    let planID: UUID?
     let initial: FixedFlowForm
     let form: FixedFlowForm
     let autoPayLocked: Bool
@@ -16,36 +17,14 @@ struct FixedFlowOpening {
         if start.anchorLocked(planID: planID, initial: start, in: ledger, now: now) { start.autoPay = false }
         var form = start
         RedrawFixture.current?.adjustPlanForm(&form)
+        self.planID = planID
         initial = start; self.form = form
         autoPayLocked = form.anchorLocked(planID: planID, initial: start, in: ledger, now: now)
     }
-
-    /// Held by the host for its lifetime: the opening of the request on screen, loaded on its first pass only, so
-    /// later passes neither repeat the work nor make the host depend on the ledger.
-    @MainActor final class Cache {
-        private var entry: (id: UUID, opening: FixedFlowOpening)?
-        func opening(for request: FixedFlowEditorRequest, store: AppStore) -> FixedFlowOpening {
-            if let entry, entry.id == request.id { return entry.opening }
-            let opening = FixedFlowOpening(planID: request.planID, store: store)
-            entry = (request.id, opening)
-            return opening
-        }
-    }
-}
-
-struct FixedFlowEditorRequest: Equatable, Identifiable {
-    let id = UUID()
-    var planID: UUID?
-    /// Written already: only the close spring is left, so a lock drops the request instead of keeping it.
-    var saved = false
-    /// The editor holds changes a replacement would lose (`AppStore.requestCaptureSheet` asks first).
-    var dirty = false
-    /// 不保存 was accepted: only the close spring is left, so like `saved` it holds nothing a shortcut would lose.
-    var leaving = false
 }
 
 /// What 加固定收支 / 改固定收支 holds while open. An edit is unsaved while it differs from where it started.
-struct FixedFlowForm: Equatable {
+struct FixedFlowForm: Hashable {
     var inflow = false
     var title = ""
     var amount = ""
@@ -174,31 +153,28 @@ private enum FixedFlowField: Hashable {
     case title
 }
 
-/// 加固定收支 / 改固定收支 (canvas C1-Plan…): the self-drawn reveal sheet, 支出 / 收入 on top for a new one.
+/// 加固定收支 / 改固定收支 (canvas C1-Plan…): a pushed page (`FormPage`), 支出 / 收入 on top for a new one. The name
+/// takes the system keyboard, the amount the slot's 3×4 keypad, in the same bottom slot.
 struct FixedFlowEditor: View {
     let store: AppStore
-    /// This editor's `navigation.fixedFlowEditor` request.
-    let requestID: UUID
+    /// This page's registered draft (`ActiveDraftGuard`).
+    let draft: UUID
     let planID: UUID?
     let close: () -> Void
     @Environment(\.dsReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var motion: EntrySheetMotion
     @State private var form: FixedFlowForm
-    /// The form as it opened: taken once per request, not again when a ledger change rebuilds this view.
+    /// The form as it opened: taken once per page, not again when a ledger change rebuilds this view.
     @State private var initial: FixedFlowForm
     @State private var moreOpen: Bool
     @State private var expansion: FixedFlowExpansion?
     @State private var pickingAccount = false
     @State private var pickingIcon: Bool
     @State private var categoryPicker: EntrySheetViewModel?
-    @State private var confirmingDiscard = false
-    /// The shortcut the confirm is answering (nil: the person's own close). Its buttons act on this one only.
-    @State private var askingFor: UUID?
     /// 到日子自动记一笔 is off and cannot be turned on for the payday anchor (see `FixedFlowForm.anchorLocked`).
-    /// Worked out when what it depends on changes, not on every keystroke or reveal frame; again at save.
+    /// Worked out when what it depends on changes, not on every keystroke; again at save.
     @State private var autoPayLocked: Bool
-    /// Set once the save went through: a second tap during the close spring writes nothing.
+    /// Set once the save went through: a second tap while the page leaves writes nothing.
     @State private var saved = false
     /// 停掉's confirm is up (YHU-13).
     @State private var stopping = false
@@ -206,27 +182,24 @@ struct FixedFlowEditor: View {
     /// 金额 on the slot's 3×4 keypad (YHU-18 K13); nil while the keypad is down.
     @State private var typing: SlotAmount?
 
-    /// The form as it opens, worked out once per request by the host (`FixedFlowOpening.Cache`), not on every rebuild.
-    init(store: AppStore, requestID: UUID, planID: UUID?, opening: FixedFlowOpening, close: @escaping () -> Void) {
+    init(store: AppStore, draft: UUID, opening: FixedFlowOpening, close: @escaping () -> Void) {
         self.store = store
-        self.requestID = requestID
-        self.planID = planID
+        self.draft = draft
+        self.planID = opening.planID
         self.close = close
         let fixture = RedrawFixture.current
         _initial = State(initialValue: opening.initial)
         _form = State(initialValue: opening.form)
         _autoPayLocked = State(initialValue: opening.autoPayLocked)
-        _moreOpen = State(initialValue: fixture?.planMoreOpen ?? (planID != nil && opening.initial.moreIsSet))
+        _moreOpen = State(initialValue: fixture?.planMoreOpen ?? (opening.planID != nil && opening.initial.moreIsSet))
         _expansion = State(initialValue: fixture?.planExpansion)
-        _confirmingDiscard = State(initialValue: fixture == .planDiscard)
         _pickingIcon = State(initialValue: fixture == .planIcon)
-        _motion = State(initialValue: EntrySheetMotion(settled: fixture != nil && fixture?.revealsLive != true))
     }
 
     private var now: Date { store.ledger.financialNow }
-    private var dirty: Bool { form != initial }
+    private var dirty: Bool { form != initial && !saved }
     private var canSave: Bool {
-        form.draft != nil && (!form.autoPay || form.accountID != nil) && (planID == nil || dirty)
+        form.draft != nil && (!form.autoPay || form.accountID != nil) && (planID == nil || form != initial) && !saved
     }
     private func refreshAnchorLock() {
         RedrawRenderCounts.hit("planAnchorCheck")
@@ -237,60 +210,25 @@ struct FixedFlowEditor: View {
     }
 
     var body: some View {
-        ZStack {
-            RevealSheetContainer(motion: motion, dirty: dirty, askDiscard: askDiscard, onDragStart: { dismissInput() }, onClose: close) { atTop, bottom in
-                sheet(atTop: atTop, bottom: bottom)
-            }
-            if pickingAccount {
-                AccountListSheet(title: form.inflow ? "收到哪里" : "从哪付", accounts: accounts, selected: form.accountID,
-                                 unassigned: "不指定",
-                                 pick: { id in form.accountID = id; if id == nil { form.autoPay = false } },
-                                 close: { pickingAccount = false })
-            }
-            if pickingIcon {
-                PlanIconSheet(categoryIcon: categoryIcon, selected: form.iconSlug,
-                              done: { form.iconSlug = $0 }, close: { pickingIcon = false })
-            }
-            if let picker = categoryPicker {
-                EntrySheetOverlay(model: picker, onClose: { categoryPicker = nil }).id(picker.id)
-            }
-            if stopping, let plan = runningPlan {
-                stopSheet(plan)
-            }
-            if confirmingDiscard {
-                RevealDiscardSheet(title: "不保存改动？", consequence: consequence,
-                                   keep: { confirmingDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil },
-                                   leave: {
-                                       // Leaving from now on: a shortcut arriving during the close spring opens at
-                                       // once. A newer one than this confirm answers keeps the draft and is asked about.
-                                       guard store.navigation.leaveDraft(requestID, answering: askingFor) else {
-                                           askingFor = store.navigation.captureAwaitingDiscard?.id; return
-                                       }
-                                       confirmingDiscard = false; askingFor = nil
-                                       motion.close(reduced: reduced) {
-                                           // Nil if a newer shortcut took over meanwhile.
-                                           let next = store.navigation.takeAfterLeave(requestID)
-                                           close()
-                                           if let next { store.requestCaptureSheet(next) }
-                                       }
-                                   })
-            }
+        let _ = RedrawRenderCounts.hit("planSheet")
+        FormPage(title: planID == nil ? "加固定收支" : "改固定收支", action: planID == nil ? "加上" : "保存", enabled: canSave,
+                 dirty: dirty, draft: draft, confirmsDiscard: RedrawFixture.current == .planDiscard,
+                 identifier: "fixedFlowEditor", actionIdentifier: "fixedFlowSave", save: save) {
+            formContent
         }
-        .onChange(of: motion.opened) { _, opened in
-            if opened { RedrawRenderCounts.hit("planOpened") }
-            // A new form: the name takes focus once the reveal has settled, so the keyboard does not rise with it.
-            // Not under the lock: a reveal that settles there must not raise the keyboard over it.
-            if opened, !store.ledger.locked, planID == nil, form.trimmedTitle.isEmpty, RedrawFixture.current?.revealsLive ?? true { focus = .title }
+        .keypadSlot(active: typing != nil, onKey: pressAmount)
+        .overlay { panels }
+        .onAppear { RedrawRenderCounts.hit("planOpened") }
+        // A new form: the name takes the keyboard as the page opens. Not under the lock.
+        .task {
+            let fixture = RedrawFixture.current
+            if !store.ledger.locked, planID == nil, form.trimmedTitle.isEmpty, fixture == nil || fixture == .plan { focus = .title }
         }
         .onChange(of: form.anchorInputs) { _, _ in refreshAnchorLock() }
-        .onChange(of: dirty, initial: true) { _, dirty in
-            store.navigation.updateDraft(requestID, dirty: dirty)
-        }
-        // A shortcut waits to open something else and this draft is the one to ask (`AppStore.requestCaptureSheet`).
+        // A shortcut asks over this page: the panels on top step aside so its confirm is not under them.
         .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
-            guard let pending = store.navigation.captureAwaitingDiscard, pending.owner == requestID else { return }
-            // The 图标 search keeps its own focus: the sheet goes, so the confirm is not under the keyboard.
-            dismissInput(); pickingIcon = false; askingFor = pending.id; confirmingDiscard = true
+            guard store.navigation.captureAwaitingDiscard?.owner == draft else { return }
+            dismissInput(); closePanels()
         }
         .onChange(of: store.ledger.ledgerRevision) { _, _ in refreshAnchorLock() }
         .onChange(of: store.ledger.timeRevision) { _, _ in refreshAnchorLock() }
@@ -298,7 +236,6 @@ struct FixedFlowEditor: View {
             if old == .title { refreshAnchorLock() }
             if new != nil, typing != nil { withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) { typing = nil } }
         }
-        .onAppear { if RedrawFixture.current == .plan { focus = .title } }
         .onChange(of: form.inflow) { _, inflow in
             form.category = inflow ? FixedFlowEditor.defaultIncomeCategory(in: store) : FixedFlows.defaultExpenseCategory
             if !inflow { form.intoFixedSavings = false }
@@ -306,58 +243,35 @@ struct FixedFlowEditor: View {
         .onChange(of: autoPayLocked) { _, locked in if locked { form.autoPay = false } }
         .onChange(of: form.estimated) { _, estimated in if estimated { form.autoPay = false } }
         .onChange(of: form.frequency) { _, frequency in if frequency == .once { form.installments = nil } }
-        // Kept alive under the lock (`RevealSheetHosts`): the keyboard must not stay up over it, and panels on top fold
-        // away as 拍小票's do (a shortcut the confirm held asks again after unlocking: `NavigationState.reissueCaptureAfterUnlock`).
+        // The page stays under the lock (`SecurityShield`): the keyboard must not stay up over it, and the panels on
+        // top fold away.
         .onChange(of: store.ledger.locked) { _, locked in
-            if locked { dismissInput(); categoryPicker = nil; pickingIcon = false; confirmingDiscard = false; stopping = false; askingFor = nil }
+            if locked { dismissInput(); closePanels() }
         }
     }
 
-    /// The consequence line: only an amount that changed has somewhere to go back to.
-    private var consequence: String? {
-        guard planID != nil, form.cents != initial.cents, let cents = initial.cents else { return nil }
-        return "金额会回到 \(Money.text(cents, currency: false))。"
+    /// 从哪付, 图标, 分类 and 停掉, over the page.
+    @ViewBuilder private var panels: some View {
+        if pickingAccount {
+            AccountListSheet(title: form.inflow ? "收到哪里" : "从哪付", accounts: accounts, selected: form.accountID,
+                             unassigned: "不指定",
+                             pick: { id in form.accountID = id; if id == nil { form.autoPay = false } },
+                             close: { pickingAccount = false })
+        }
+        if pickingIcon {
+            PlanIconSheet(categoryIcon: categoryIcon, selected: form.iconSlug,
+                          done: { form.iconSlug = $0 }, close: { pickingIcon = false })
+        }
+        if let picker = categoryPicker {
+            EntrySheetOverlay(model: picker, onClose: { categoryPicker = nil }).id(picker.id)
+        }
+        if stopping, let plan = runningPlan {
+            stopSheet(plan)
+        }
     }
 
-    // MARK: Sheet
-
-    private func sheet(atTop: Binding<Bool>, bottom: CGFloat) -> some View {
-        let _ = RedrawRenderCounts.hit("planSheet")
-        return VStack(spacing: .zero) {
-            RevealSheetHeader(title: planID == nil ? "加固定收支" : "改固定收支") {
-                RevealSheetCloseButton(action: requestClose)
-            }
-            .frame(height: RedrawSpec.planContentTop, alignment: .top)
-            .zIndex(1)
-            ZStack(alignment: .bottom) {
-                ScrollView {
-                    formContent.padding(.bottom, RedrawSpec.planScrollBottom)
-                }
-                .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
-                .modifier(RevealScrollTop(atTop: atTop))
-                LinearGradient(stops: [.init(color: DS.Color.bg.opacity(0), location: 0),
-                                       .init(color: DS.Color.bg, location: RedrawSpec.planFadeSolid)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: RedrawSpec.planFadeExtent)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                RevealPrimaryButton(title: planID == nil ? "加上" : "保存", enabled: canSave, identifier: "fixedFlowSave", action: save)
-                    .padding(.horizontal, DS.Space.s20)
-                    .padding(.bottom, typing == nil ? bottom : DS.Space.s8)
-            }
-            // The keypad rises into the system keyboard's slot: a name and an amount swap in one place.
-            if typing != nil {
-                DSKeypad(onKey: pressAmount, variant: .digits)
-                    .frame(minHeight: KeyboardSlot.heightAboveHomeIndicator, alignment: .top)
-                    .padding(.bottom, bottom)
-                    .background(DS.Color.tray)
-                    .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                    .accessibilityElement(children: .contain).accessibilityIdentifier("keypadSlot")
-            }
-        }
-        .modifier(KeyboardSlotMeasure())
-        .accessibilityIdentifier("fixedFlowEditor")
+    private func closePanels() {
+        categoryPicker = nil; pickingIcon = false; pickingAccount = false; stopping = false
     }
 
     private var formContent: some View {
@@ -386,7 +300,6 @@ struct FixedFlowEditor: View {
             card { more }
             if runningPlan != nil { stopButton }
         }
-        .padding(.horizontal, DS.Space.s16)
     }
 
     // MARK: 停掉 (YHU-13)
@@ -416,7 +329,7 @@ struct FixedFlowEditor: View {
     /// No period left unrecorded: one 停掉. A period that came due and was not recorded is settled or skipped first.
     private func stopSheet(_ plan: Plan) -> some View {
         let pending = FixedFlows.unsettled(planID: plan.id, in: store.ledger.current, now: now)
-        let choices: [RevealChoiceSheet.Choice]
+        let choices: [BottomChoiceSheet.Choice]
         var consequence: String?
         if pending.isEmpty {
             choices = [.init(title: "停掉", warn: true, identifier: "fixedFlowStopConfirm") { stop(nil) }]
@@ -429,7 +342,7 @@ struct FixedFlowEditor: View {
                 .init(title: one ? "这期没发生，直接停" : "都没发生，直接停", warn: true, identifier: "fixedFlowStopSkip") { stop(.skip) },
             ]
         }
-        return RevealChoiceSheet(title: "停掉「\(plan.title)」？", consequence: consequence, choices: choices,
+        return BottomChoiceSheet(title: "停掉「\(plan.title)」？", consequence: consequence, choices: choices,
                                  identifier: "fixedFlowStopSheet", cancel: { stopping = false })
     }
 
@@ -442,8 +355,7 @@ struct FixedFlowEditor: View {
         }) {
             saved = true
             dismissInput()
-            store.navigation.updateDraft(requestID, saved: true)
-            motion.close(reduced: reduced, sealed: true, onClose: close)
+            close()
         }
     }
 
@@ -467,13 +379,10 @@ struct FixedFlowEditor: View {
                 .padding(-RedrawSpec.planNameTileReach)
                 .accessibilityLabel("图标，" + iconName)
                 .accessibilityIdentifier("fixedFlowIcon")
-                .allowsHitTesting(motion.opened)
             DSFormTextField(label: "名字", prompt: "名字", text: $form.title, font: DS.Font.tTitle, weight: .regular, identifier: "fixedFlowTitle")
                 .focused($focus, equals: .title)
                 .submitLabel(.next)
                 .onSubmit { openAmount() }
-                // A tap during the reveal would raise the keyboard with the sheet still moving.
-                .allowsHitTesting(motion.opened)
         }
         .padding(.horizontal, DS.Space.s16)
         .frame(minHeight: DS.Size.rowBill2)
@@ -494,7 +403,6 @@ struct FixedFlowEditor: View {
             .accessibilityLabel("金额")
             .accessibilityValue(amountShown.isEmpty ? "未填" : amountShown)
             .accessibilityIdentifier("fixedFlowAmount")
-            .allowsHitTesting(motion.opened)
         }
     }
 
@@ -845,16 +753,6 @@ struct FixedFlowEditor: View {
         categoryPicker = store.categoryPicker(for: entry) { assignment in form.category = assignment.category }
     }
 
-    private func requestClose() {
-        dismissInput()
-        if dirty { askDiscard() } else { motion.close(reduced: reduced, onClose: close) }
-    }
-
-    private func askDiscard() {
-        dismissInput()
-        confirmingDiscard = true
-    }
-
     private func save() {
         guard canSave, !saved else { return }
         var saving = form
@@ -866,8 +764,7 @@ struct FixedFlowEditor: View {
         }) {
             saved = true
             dismissInput()
-            store.navigation.updateDraft(requestID, saved: true)
-            motion.close(reduced: reduced, sealed: true, onClose: close)
+            close()
         }
     }
 

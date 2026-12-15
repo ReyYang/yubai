@@ -2,154 +2,8 @@ import SwiftUI
 import YubaiCore
 import YubaiDesignSystem
 
-/// The root's reveal sheets: 加固定收支 / 改固定收支 and 拍小票. The lock covers them from its own window
-/// (`SecurityShield`), so after unlocking the draft is as it was and the sheet does not reveal again; one that already
-/// saved is dropped as the app locks (see the root's background handler).
-struct RevealSheetHosts: ViewModifier {
-    @Environment(AppStore.self) private var store
-    @State private var openings = FixedFlowOpening.Cache()
-
-    func body(content: Content) -> some View {
-        content.overlay { sheets }
-    }
-
-    @ViewBuilder private var sheets: some View {
-        ZStack {
-            if let request = store.navigation.fixedFlowEditor {
-                FixedFlowEditor(store: store, requestID: request.id, planID: request.planID,
-                                opening: openings.opening(for: request, store: store), close: {
-                    if store.navigation.fixedFlowEditor?.id == request.id { store.navigation.fixedFlowEditor = nil }
-                })
-                .id(request.id)
-            }
-            if let request = store.navigation.receipt {
-                ReceiptCaptureFlow(store: store, request: request, close: {
-                    if store.navigation.receipt?.id == request.id { store.navigation.receipt = nil }
-                })
-                .id(request.id)
-            }
-        }
-    }
-}
-
-/// 旧页面重画 · 第二轮: the full-height self-drawn sheet 加固定收支 and 拍小票 open in. It opens by the M42 reveal
-/// (base revealed from the bottom, content fading in place) with #147's scrim block, follows the finger 1:1 once
-/// the content is scrolled to its top and the pull is past 6 pt, and with unsaved changes springs back and asks.
-struct RevealSheetContainer<Content: View>: View {
-    let motion: EntrySheetMotion
-    /// The sheet's top below the safe area's top edge (negative: above it).
-    var top: CGFloat = .zero
-    /// Unsaved changes: closing asks first.
-    let dirty: Bool
-    let askDiscard: () -> Void
-    /// The sheet took a drag over: the keyboard goes down first.
-    var onDragStart: () -> Void = {}
-    /// The close spring has finished.
-    let onClose: () -> Void
-    /// The content gets whether its scroll is at the top to keep updated, and the bottom safe area it pads for.
-    @ViewBuilder let content: (Binding<Bool>, CGFloat) -> Content
-    @Environment(\.dsReduceMotion) private var reduced
-    @State private var atTop = true
-    /// nil until a drag decides; true once the sheet took it over, false when it stays with the content.
-    @State private var dragOwned: Bool?
-    /// Goes false however the drag ends, including when the system cancels it without `onEnded`.
-    @GestureState private var dragging = false
-
-    var body: some View {
-        // The outer reader keeps out of the keyboard, the inner one ignores it: the inner is taller by how far the
-        // keyboard rises past the bottom safe area. Read in the same layout pass, the form follows the system keyboard.
-        GeometryReader { outer in
-            GeometryReader { geo in
-                let bottom = geo.safeAreaInsets.bottom
-                let rise = max(.zero, geo.size.height - outer.size.height)
-                ZStack(alignment: .bottom) {
-                    EntryScrimView(motion: motion, color: DS.Color.scrim, close: requestClose)
-                        .ignoresSafeArea()
-                    RevealSheetContent(atTop: $atTop, bottom: bottom, content: content)
-                        // The sheet and its base stay put; its content's safe area ends above the keyboard, so the form
-                        // scrolls clear of it and the bottom button rides `DS.Space.s8` over it. The gap grows with
-                        // the keyboard's first 8 pt, so an interactive pull-down lands at rest without a step.
-                        .safeAreaPadding(.bottom, rise + min(rise, DS.Space.s8))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .background(DS.Color.bg)
-                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: DS.Radius.sheet, topTrailingRadius: DS.Radius.sheet, style: .continuous))
-                        // Once the sheet owns the drag, the control under the finger lets go and the form stops scrolling.
-                        .disabled(dragOwned == true)
-                        .simultaneousGesture(drag, including: .all)
-                        .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose, fill: DS.Color.bg))
-                        .padding(.top, geo.safeAreaInsets.top + top)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityAddTraits(.isModal)
-                        .accessibilityAction(.escape, requestClose)
-                }
-                .ignoresSafeArea(.container, edges: [.top, .bottom])
-            }
-            // The keyboard rises over the sheet; the sheet itself never moves for it.
-            .ignoresSafeArea(.keyboard)
-        }
-        .onChange(of: dragging) { _, active in
-            guard !active else { return }
-            // Cleared after the touch is fully over, so the control under the finger stays off through its release.
-            dragOwned = nil
-            motion.settleIfDragging(reduced: reduced)
-        }
-    }
-
-    /// The scrim, 关闭 and VoiceOver's escape: with unsaved changes ask first.
-    func requestClose() {
-        if dirty { askDiscard() } else { motion.close(reduced: reduced, onClose: onClose) }
-    }
-
-    private var drag: some Gesture {
-        DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
-            .updating($dragging) { _, state, _ in state = true }
-            .onChanged { value in
-                if dragOwned == nil {
-                    let vertical = abs(value.translation.height) > abs(value.translation.width)
-                    dragOwned = vertical && value.translation.height > 0 && atTop
-                    // After this gesture update: a keyboard dropped inside it would snap its safe area to the bottom
-                    // at once, and the form would fall behind the keyboard instead of riding down with it.
-                    if dragOwned == true { Task { @MainActor in onDragStart() } }
-                }
-                if dragOwned == true { motion.drag(value) }
-            }
-            .onEnded { value in
-                guard dragOwned == true else { return }
-                let wouldClose = motion.willDismiss(value)
-                motion.release(value, reduced: reduced, canClose: !dirty, onClose: onClose)
-                if wouldClose && dirty { askDiscard() }
-            }
-    }
-}
-
-/// The sheet's content in a view of its own: its inputs do not change with the keyboard, so the keyboard moving
-/// relayouts the form without building it again.
-private struct RevealSheetContent<Content: View>: View {
-    @Binding var atTop: Bool
-    let bottom: CGFloat
-    let content: (Binding<Bool>, CGFloat) -> Content
-
-    var body: some View { content($atTop, bottom) }
-}
-
-/// Keeps a sheet's `atTop` current: only a scroll resting at its top lets a downward pull move the sheet.
-struct RevealScrollTop: ViewModifier {
-    @Binding var atTop: Bool
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(macOS 15, *) {
-            content.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 1 } action: { _, top in
-                atTop = top
-            }
-        } else {
-            // The Mac test build cannot read the offset: never claim the top, so a drag always stays with the scroll.
-            content.onAppear { atTop = false }
-        }
-    }
-}
-
 /// The sheets' title row: grabber, then the title at 20 and an optional trailing control. canvas C1-Plan / C1-Receipt
-struct RevealSheetHeader<Trailing: View>: View {
+struct BottomSheetHeader<Trailing: View>: View {
     let title: String
     @ViewBuilder var trailing: () -> Trailing
 
@@ -170,7 +24,7 @@ struct RevealSheetHeader<Trailing: View>: View {
 }
 
 /// 关闭 in a sheet's title row: the 20 pt cross in a 44 pt target.
-struct RevealSheetCloseButton: View {
+struct BottomSheetCloseButton: View {
     let action: () -> Void
 
     var body: some View {
@@ -184,29 +38,9 @@ struct RevealSheetCloseButton: View {
     }
 }
 
-/// The sheets' primary pill: full width, 50 high, dimmed while it cannot act.
-struct RevealPrimaryButton: View {
-    let title: String
-    var enabled = true
-    var identifier = ""
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title).dsText(DS.Font.tTitle).foregroundStyle(DS.Color.onAccent).lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
-                .dsPill(DS.Color.accent)
-                .opacity(enabled ? 1 : RedrawSpec.disabledOpacity)
-                .contentShape(Capsule(style: .continuous))
-        }
-        .dsPressStyle()
-        .disabled(!enabled)
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-/// 不保存改动？: a half sheet over the editor with one consequence line, 继续改 and 不保存. canvas C1-Plan-Discard
-struct RevealDiscardSheet: View {
+/// A bottom confirm over a page (拍小票's 重拍？ and 去设置 with changes): one consequence line, 继续改 and the
+/// warning choice.
+struct BottomConfirmSheet: View {
     let title: String
     let consequence: String?
     /// What the warning button does: 不保存, or 重拍 for a retake that replaces the rows.
@@ -223,7 +57,7 @@ struct RevealDiscardSheet: View {
             ZStack(alignment: .bottom) {
                 EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismissKeep).ignoresSafeArea()
                 VStack(alignment: .leading, spacing: .zero) {
-                    RevealSheetHeader(title: title) { EmptyView() }
+                    BottomSheetHeader(title: title) { EmptyView() }
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
                             .onChanged { motion.drag($0) }
@@ -319,7 +153,7 @@ struct PlanIconSheet: View {
             ZStack(alignment: .bottom) {
                 EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismiss).ignoresSafeArea()
                 VStack(spacing: .zero) {
-                    RevealSheetHeader(title: "图标") { RevealSheetCloseButton(action: dismiss) }
+                    BottomSheetHeader(title: "图标") { BottomSheetCloseButton(action: dismiss) }
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
                             .onChanged { motion.drag($0) }
@@ -491,7 +325,7 @@ struct AccountListSheet: View {
                 EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismiss).ignoresSafeArea()
                 VStack(spacing: .zero) {
                     Group {
-                        if let title { RevealSheetHeader(title: title) { EmptyView() } } else { EntryGrabber().padding(.bottom, DS.Space.s12) }
+                        if let title { BottomSheetHeader(title: title) { EmptyView() } } else { EntryGrabber().padding(.bottom, DS.Space.s12) }
                     }
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
@@ -551,9 +385,9 @@ struct AccountListSheet: View {
     private func dismiss() { motion.close(reduced: reduced, onClose: close) }
 }
 
-/// The same bottom confirm as `RevealDiscardSheet`, with the choices a step offers (停掉 / 恢复 / 删除) stacked over 取消.
+/// The same bottom confirm as `BottomConfirmSheet`, with the choices a step offers (停掉 / 恢复 / 删除) stacked over 取消.
 /// A choice runs its action and its host takes the sheet away; 取消, the scrim and a drag close it with the spring.
-struct RevealChoiceSheet: View {
+struct BottomChoiceSheet: View {
     struct Choice: Identifiable {
         let title: String
         var warn = false
@@ -575,7 +409,7 @@ struct RevealChoiceSheet: View {
             ZStack(alignment: .bottom) {
                 EntryScrimView(motion: motion, color: DS.Color.scrim, close: dismiss).ignoresSafeArea()
                 VStack(alignment: .leading, spacing: .zero) {
-                    RevealSheetHeader(title: title) { EmptyView() }
+                    BottomSheetHeader(title: title) { EmptyView() }
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: EntrySpec.dragMinimum, coordinateSpace: .global)
                             .onChanged { motion.drag($0) }

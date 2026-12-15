@@ -7,18 +7,6 @@ import YubaiDesignSystem
 import UIKit
 #endif
 
-/// 拍小票: with a photo already in hand (a screenshot, the entry sheet's 认截图) or to take one.
-struct ReceiptRequest: Equatable, Identifiable {
-    let id = UUID()
-    var imageData: Data?
-    /// Written already: only the close spring is left, so a lock drops the request instead of keeping it.
-    var saved = false
-    /// The page holds changes a replacement would lose (`AppStore.requestCaptureSheet` asks first).
-    var dirty = false
-    /// 不保存 was accepted: only the close spring is left, so like `saved` it holds nothing a shortcut would lose.
-    var leaving = false
-}
-
 private struct ReceiptLine: Identifiable {
     let id: Int
     let draft: ReceiptTextParser.Draft
@@ -33,10 +21,12 @@ enum ReceiptFailure: Error, Equatable {
     var reason: String { switch self { case .photo(let text), .request(let text), .setup(let text): text } }
 }
 
-/// The camera (or the photo library) comes up full screen first; the sheet is revealed once there is a photo.
+/// 拍小票, with a photo already in hand (a screenshot, the entry sheet's 认截图) or to take one: a pushed page. The
+/// camera (or the photo library) comes up full screen first; the page shows once there is a photo.
 struct ReceiptCaptureFlow: View {
     let store: AppStore
-    let request: ReceiptRequest
+    /// This page's registered draft (`ActiveDraftGuard`).
+    let draft: UUID
     let close: () -> Void
     @State private var photo: Data?
     @State private var capturing: Bool
@@ -46,11 +36,11 @@ struct ReceiptCaptureFlow: View {
     /// arrives afterwards (the library loads its photo asynchronously) is dropped.
     @State private var source = UUID()
 
-    init(store: AppStore, request: ReceiptRequest, close: @escaping () -> Void) {
+    init(store: AppStore, draft: UUID, imageData: Data?, close: @escaping () -> Void) {
         self.store = store
-        self.request = request
+        self.draft = draft
         self.close = close
-        let photo = request.imageData ?? RedrawFixture.current?.receiptPhoto
+        let photo = imageData ?? RedrawFixture.current?.receiptPhoto
         _photo = State(initialValue: photo)
         // Without AI there is nothing to read a photo with: the sheet says so straight away.
         let fixture = RedrawFixture.current
@@ -64,10 +54,13 @@ struct ReceiptCaptureFlow: View {
     var body: some View {
         ZStack {
             if photo != nil || (!capturing && !resolving) {
-                ReceiptCapturePage(store: store, requestID: request.id, photo: photo, retake: openSource, close: close)
+                ReceiptCapturePage(store: store, draft: draft, photo: photo, retake: openSource, close: close)
+            } else {
+                DS.Color.bg.ignoresSafeArea()
             }
         }
         #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(isPresented: $capturing) {
             let token = source
             ReceiptPhotoSource { picked in
@@ -103,17 +96,16 @@ struct ReceiptCaptureFlow: View {
     }
 }
 
-/// canvas C1-Receipt…: the total of the checked rows leads, the account is a pill, the primary says how many.
+/// canvas C1-Receipt…: the total of the checked rows leads, the account is a pill, the action says how many.
 struct ReceiptCapturePage: View {
     let store: AppStore
-    /// This flow's request: `navigation.receipt` at the root, `navigation.importReceipt` over 导入.
-    let requestID: UUID
+    /// This page's registered draft: pushed on the tab, or inside 导入.
+    let draft: UUID
     let photo: Data?
     let retake: () -> Void
     let close: () -> Void
     @Environment(\.dsReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var motion: EntrySheetMotion
     @State private var lines: [ReceiptLine] = []
     @State private var selected = Set<Int>()
     @State private var choices: [Int: CategoryAssignment] = [:]
@@ -135,13 +127,10 @@ struct ReceiptCapturePage: View {
     @State private var request: Task<Void, Never>?
     @State private var categoryPicker: EntrySheetViewModel?
     @State private var pickingAccount = false
-    @State private var confirmingDiscard = false
-    /// The shortcut the confirm is answering (nil: the person's own close or 去设置). Its buttons act on this one only.
-    @State private var askingFor: UUID?
     @State private var confirmingRetake = false
-    /// 去设置 asked to discard first: once discarded, the settings open.
-    @State private var settingsAfterDiscard = false
-    /// Set once the save went through: a second tap during the close spring writes nothing.
+    /// 去设置 over rows with changes asks first: once discarded, the settings open.
+    @State private var confirmingSettings = false
+    /// Set once the save went through: a second tap while the page leaves writes nothing.
     @State private var saved = false
     /// A read the lock cancelled: it starts again on unlock.
     @State private var readInterrupted = false
@@ -152,13 +141,12 @@ struct ReceiptCapturePage: View {
     @State private var initialAccountID: UUID?
     private let fixture = RedrawFixture.current
 
-    init(store: AppStore, requestID: UUID, photo: Data?, retake: @escaping () -> Void, close: @escaping () -> Void) {
+    init(store: AppStore, draft: UUID, photo: Data?, retake: @escaping () -> Void, close: @escaping () -> Void) {
         self.store = store
-        self.requestID = requestID
+        self.draft = draft
         self.photo = photo
         self.retake = retake
         self.close = close
-        _motion = State(initialValue: EntrySheetMotion(settled: RedrawFixture.current.map { !$0.revealsLive } ?? false))
         let account = ManualBookkeeping.defaultAccount(in: store.ledger.current)?.id
         _accountID = State(initialValue: account)
         _initialAccountID = State(initialValue: account)
@@ -200,7 +188,7 @@ struct ReceiptCapturePage: View {
     }
     private var count: Int { mode == .merged ? min(1, checked.count) : checked.count }
     private var dirty: Bool {
-        !lines.isEmpty && (selected != Set(lines.map(\.id)) || !choices.isEmpty || mode != .separate || accountID != initialAccountID)
+        !saved && !lines.isEmpty && (selected != Set(lines.map(\.id)) || !choices.isEmpty || mode != .separate || accountID != initialAccountID)
     }
     /// Everything 记完还能花 and the drafts depend on, the clock included: crossing midnight or a scheduled
     /// posting (`timeRevision`) changes what saving would do without the ledger changing.
@@ -233,36 +221,28 @@ struct ReceiptCapturePage: View {
     }
 
     var body: some View {
-        ZStack {
-            RevealSheetContainer(motion: motion, top: -RedrawSpec.receiptAboveSafeArea, dirty: dirty,
-                                 askDiscard: { confirmingDiscard = true }, onClose: close) { atTop, bottom in
-                sheet(atTop: atTop, bottom: bottom)
+        let _ = RedrawRenderCounts.hit("receiptSheet")
+        FormPage(title: "拍小票", action: "记下 \(count) 笔", enabled: canSave, dirty: dirty, draft: draft,
+                 identifier: "receiptCapturePage", actionIdentifier: "saveReceiptEntries", save: save) {
+            Group {
+                switch phase {
+                case .unavailable: unavailableBlock
+                case .reading, .failed: photoBlock
+                case .review: review
+                }
             }
-            if pickingAccount {
-                AccountListSheet(title: nil, accounts: accounts, selected: accountID, pick: { if let id = $0 { accountID = id } }, close: { pickingAccount = false })
-            }
-            if let picker = categoryPicker {
-                EntrySheetOverlay(model: picker, onClose: { categoryPicker = nil }).id(picker.id)
-            }
-            if confirmingDiscard {
-                RevealDiscardSheet(title: "不保存改动？", consequence: nil,
-                                   keep: { confirmingDiscard = false; settingsAfterDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil },
-                                   leave: leaveDraft)
-            }
-            if confirmingRetake {
-                RevealDiscardSheet(title: "重拍？", consequence: "勾选和分类会清空。", leaveTitle: "重拍",
-                                   keep: { confirmingRetake = false }, leave: { confirmingRetake = false; retake() })
-            }
+            .transition(.opacity)
         }
+        .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: phase)
+        .overlay { panels }
+        .onAppear { RedrawRenderCounts.hit("receiptOpened") }
         .task {
             guard fixture == nil, let photo, lines.isEmpty, !reading else { return }
             start(photo)
         }
         .onChange(of: photo) { _, photo in if let photo { start(photo) } }
-        .onChange(of: motion.opened) { _, opened in if opened { RedrawRenderCounts.hit("receiptOpened") } }
-        // Worked out once the reveal has settled, so the sheet's content is not drawn again while it opens.
-        .task(id: motion.opened ? selectionKey : "") {
-            guard motion.opened, let due = await prepare() else { return }
+        .task(id: selectionKey) {
+            guard let due = await prepare() else { return }
             // A draft dated a little ahead counts once its time comes: work the preview out again then.
             // Not on a scripted clock or a fixture's still frame: there time does not move, so nothing would change.
             guard fixture == nil, !Dates.clockIsScripted else { return }
@@ -277,35 +257,33 @@ struct ReceiptCapturePage: View {
         .onChange(of: unavailable) { _, reason in if reason != nil { request?.cancel(); reading = false; if lines.isEmpty { prepared = [] } } }
         .onChange(of: store.ledger.current.id) { _, _ in request?.cancel(); close() }
         .onChange(of: store.ledger.locked) { _, locked in lockChanged(locked) }
-        .onChange(of: dirty, initial: true) { _, dirty in store.navigation.updateDraft(requestID, dirty: dirty) }
-        // A shortcut waits to open something else and this draft is the one to ask (`AppStore.requestCaptureSheet`).
+        // A shortcut asks over this page: the panels on top step aside so its confirm is not under them.
         .onChange(of: store.navigation.captureAwaitingDiscard?.id) { _, _ in
-            guard let pending = store.navigation.captureAwaitingDiscard, pending.owner == requestID else { return }
-            askingFor = pending.id; confirmingDiscard = true
+            if store.navigation.captureAwaitingDiscard?.owner == draft { closePanels() }
         }
         .onDisappear { request?.cancel() }
     }
 
-    // MARK: Sheet
-
-    private func sheet(atTop: Binding<Bool>, bottom: CGFloat) -> some View {
-        let _ = RedrawRenderCounts.hit("receiptSheet")
-        return VStack(spacing: .zero) {
-            RevealSheetHeader(title: "拍小票") {
-                if phase == .review || phase == .reading { retakeButton }
-            }
-            Group {
-                switch phase {
-                case .unavailable: unavailableBlock
-                case .reading, .failed: photoBlock
-                case .review: review(atTop: atTop, bottom: bottom)
-                }
-            }
-            .transition(.opacity)
-            .frame(maxHeight: .infinity, alignment: .top)
+    /// The account list, the category panel, and the 重拍 / 去设置 confirms, over the page.
+    @ViewBuilder private var panels: some View {
+        if pickingAccount {
+            AccountListSheet(title: nil, accounts: accounts, selected: accountID, pick: { if let id = $0 { accountID = id } }, close: { pickingAccount = false })
         }
-        .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: phase)
-        .accessibilityIdentifier("receiptCapturePage")
+        if let picker = categoryPicker {
+            EntrySheetOverlay(model: picker, onClose: { categoryPicker = nil }).id(picker.id)
+        }
+        if confirmingSettings {
+            BottomConfirmSheet(title: "不保存改动？", consequence: nil,
+                               keep: { confirmingSettings = false }, leave: { confirmingSettings = false; openSettings() })
+        }
+        if confirmingRetake {
+            BottomConfirmSheet(title: "重拍？", consequence: "勾选和分类会清空。", leaveTitle: "重拍",
+                               keep: { confirmingRetake = false }, leave: { confirmingRetake = false; retake() })
+        }
+    }
+
+    private func closePanels() {
+        categoryPicker = nil; pickingAccount = false; confirmingRetake = false; confirmingSettings = false
     }
 
     private var retakeButton: some View {
@@ -341,7 +319,6 @@ struct ReceiptCapturePage: View {
             if let failure { failureBar(failure) }
         }
         .padding(.top, DS.Space.s4)
-        .padding(.horizontal, DS.Space.s16)
     }
 
     private func failureBar(_ failure: ReceiptFailure) -> some View {
@@ -405,40 +382,37 @@ struct ReceiptCapturePage: View {
 
     // MARK: Review
 
-    private func review(atTop: Binding<Bool>, bottom: CGFloat) -> some View {
+    /// The total and what it leaves to spend lead, with the account it is paid from; the rows scroll with the page.
+    private var review: some View {
         VStack(spacing: .zero) {
             if let failure = reviewFailure {
-                failureBar(failure).padding(.top, DS.Space.s4).padding(.horizontal, DS.Space.s16).transition(.opacity)
+                failureBar(failure).padding(.top, DS.Space.s4).transition(.opacity)
             }
             VStack(alignment: .leading, spacing: RedrawSpec.receiptTotalGap) {
                 Text(Money.text(total, currency: false)).dsText(DS.Font.nHero).foregroundStyle(DS.Color.ink)
                     .contentTransition(.numericText())
                     .lineLimit(1).minimumScaleFactor(EntrySpec.amountMinimumScale)
                     .accessibilityIdentifier("receiptTotal")
-                Text(summary).dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
-                    .accessibilityIdentifier("receiptSummary")
+                HStack(alignment: .firstTextBaseline, spacing: DS.Space.s8) {
+                    Text(summary).dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink3)
+                        .accessibilityIdentifier("receiptSummary")
+                    Spacer(minLength: .zero)
+                    retakeButton.padding(.vertical, -(DS.Size.tapMin - RedrawSpec.receiptAvailableLine) / 2)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, DS.Space.s20)
             .padding(.top, RedrawSpec.receiptTotalTop).padding(.bottom, RedrawSpec.receiptTotalBottom)
             .animation(DSMotion.animation(.number, reduceMotion: reduced), value: total)
-            ScrollView {
-                    VStack(spacing: DS.Space.s12) {
-                        rows
-                        if mode == .merged { mergedCategory }
-                        DSSegmented(choices: [(ReceiptEntryMode.separate, "分开记 \(checked.count) 笔"), (ReceiptEntryMode.merged, "合成 1 笔")],
-                                    selection: $mode, width: nil, identifier: { "receiptMode_" + $0.rawValue },
-                                    disabled: canMerge ? [] : [.merged])
-                            .padding(.vertical, typeSize.isAccessibilitySize ? .zero : -(DS.Size.tapMin - DS.Size.pillH) / 2)
-                    }
-                    .padding(.horizontal, DS.Space.s16)
-                    .padding(.bottom, DS.Space.s12)
-                    .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: mode)
-                }
-                .scrollIndicators(.hidden)
-                .modifier(RevealScrollTop(atTop: atTop))
-                // The footer's own height (Home area included) is what the scroll keeps clear, whatever the type size.
-                .safeAreaInset(edge: .bottom, spacing: .zero) { footer.padding(.bottom, bottom).background(DS.Color.bg) }
+            VStack(spacing: DS.Space.s12) {
+                accountLine
+                rows
+                if mode == .merged { mergedCategory }
+                DSSegmented(choices: [(ReceiptEntryMode.separate, "分开记 \(checked.count) 笔"), (ReceiptEntryMode.merged, "合成 1 笔")],
+                            selection: $mode, width: nil, identifier: { "receiptMode_" + $0.rawValue },
+                            disabled: canMerge ? [] : [.merged])
+                    .padding(.vertical, typeSize.isAccessibilitySize ? .zero : -(DS.Size.tapMin - DS.Size.pillH) / 2)
+            }
+            .animation(DSMotion.animation(.layout, reduceMotion: reduced), value: mode)
         }
         .animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: reviewFailure)
     }
@@ -539,20 +513,9 @@ struct ReceiptCapturePage: View {
         .transition(.opacity)
     }
 
-    private var footer: some View {
-        VStack(spacing: .zero) {
-            Group {
-                // Only a result for what is checked now: never the last account's or selection's while it recomputes.
-                if let availableAfter, preparedKey == selectionKey {
-                    Text(availableAfter < 0 ? "记完超支 \(Money.text(-availableAfter, currency: false))"
-                                            : "记完还能花 \(Money.text(availableAfter, currency: false))")
-                        .dsText(DS.Font.tSub).monospacedDigit()
-                        .foregroundStyle(availableAfter < 0 ? DS.Color.warnInk : DS.Color.ink3)
-                        .contentTransition(.numericText())
-                        .accessibilityIdentifier("receiptAvailableAfter")
-                }
-            }
-            .frame(minHeight: RedrawSpec.receiptAvailableLine)
+    /// The account pill, and 记完还能花 for what is checked now.
+    private var accountLine: some View {
+        HStack(spacing: DS.Space.s8) {
             Button { pickingAccount = true } label: {
                 HStack(spacing: RedrawSpec.planValueGap) {
                     if let account { DSIconView(icon: account.kind.icon, size: RedrawSpec.planMoreChevron, color: DS.Color.ink2) }
@@ -567,11 +530,20 @@ struct ReceiptCapturePage: View {
             }
             .dsPressStyle()
             .padding(.vertical, -(DS.Size.tapMin - DS.Size.pillH) / 2)
-            .padding(.bottom, DS.Space.s12)
             .accessibilityIdentifier("receiptAccount")
-            RevealPrimaryButton(title: "记下 \(count) 笔", enabled: canSave, identifier: "saveReceiptEntries", action: save)
-                .padding(.horizontal, DS.Space.s20)
+            Spacer(minLength: .zero)
+            // Only a result for what is checked now: never the last account's or selection's while it recomputes.
+            if let availableAfter, preparedKey == selectionKey {
+                Text(availableAfter < 0 ? "记完超支 \(Money.text(-availableAfter, currency: false))"
+                                        : "记完还能花 \(Money.text(availableAfter, currency: false))")
+                    .dsText(DS.Font.tSub).monospacedDigit()
+                    .foregroundStyle(availableAfter < 0 ? DS.Color.warnInk : DS.Color.ink3)
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .accessibilityIdentifier("receiptAvailableAfter")
+            }
         }
+        .frame(minHeight: RedrawSpec.receiptAvailableLine)
         .animation(DSMotion.animation(.number, reduceMotion: reduced), value: availableAfter)
     }
 
@@ -598,49 +570,26 @@ struct ReceiptCapturePage: View {
         categoryPicker = store.categoryPicker(for: entry) { choices[id] = $0 }
     }
 
-    /// 去设置 over rows with changes: the existing discard confirm first, never a silent loss.
+    /// 去设置 over rows with changes asks first, never a silent loss.
     private func requestSettings() {
-        if dirty { settingsAfterDiscard = true; confirmingDiscard = true } else { openSettings() }
+        if dirty { confirmingSettings = true } else { openSettings() }
     }
 
-    private func leaveDraft() {
-        if settingsAfterDiscard {
-            // 去设置 wins: a shortcut that was also waiting goes.
-            confirmingDiscard = false; store.navigation.updateDraft(requestID, leaving: true)
-            settingsAfterDiscard = false; store.navigation.dropCapture(askingFor); askingFor = nil; openSettings(); return
-        }
-        // Leaving from now on: a shortcut arriving during the close spring opens at once. A newer one than this
-        // confirm answers keeps the draft and is asked about.
-        guard store.navigation.leaveDraft(requestID, answering: askingFor) else {
-            askingFor = store.navigation.captureAwaitingDiscard?.id; return
-        }
-        confirmingDiscard = false; askingFor = nil
-        motion.close(reduced: reduced) {
-            // Nil if a newer shortcut took over meanwhile.
-            let next = store.navigation.takeAfterLeave(requestID)
-            close()
-            if let next { store.requestCaptureSheet(next) }
-        }
-    }
-
-    /// The settings push on the tab underneath: 导入 (which hosts this sheet when it opened from there) is dismissed
-    /// first, so they do not open behind it.
+    /// The settings push on the tab underneath: this page goes, and 导入 (which hosts it when it opened from there) is
+    /// dismissed first, so they do not open behind it.
     private func openSettings() {
-        motion.close(reduced: reduced) {
-            close()
-            let presented = store.navigation.sheet != nil
-            store.navigation.sheet = nil
-            if presented { Task { @MainActor in store.navigation.tabRouteRequest = .aiSettings } }
-            else { store.navigation.tabRouteRequest = .aiSettings }
-        }
+        close()
+        let presented = store.navigation.sheet != nil
+        store.navigation.sheet = nil
+        if presented { Task { @MainActor in store.navigation.tabRouteRequest = .aiSettings } }
+        else { store.navigation.tabRouteRequest = .aiSettings }
     }
 
-    /// The lock hides this sheet without taking it down (`RevealSheetHosts`). What is in flight stops; panels on top
+    /// The lock covers this page without taking it down (`SecurityShield`). What is in flight stops; panels on top
     /// fold away and stay folded after unlocking; a read the lock cut short starts again on unlock.
     private func lockChanged(_ locked: Bool) {
         if locked {
-            categoryPicker = nil; pickingAccount = false
-            confirmingDiscard = false; confirmingRetake = false; settingsAfterDiscard = false; askingFor = nil
+            closePanels()
             if reading { request?.cancel(); reading = false; readInterrupted = true }
         } else if readInterrupted {
             readInterrupted = false
@@ -797,8 +746,7 @@ struct ReceiptCapturePage: View {
         }) {
             saved = true
             store.setEntrySaveToast("已记下 \(drafts.count) 笔")
-            store.navigation.updateDraft(requestID, saved: true)
-            motion.close(reduced: reduced, sealed: true, onClose: close)
+            close()
         }
     }
 }

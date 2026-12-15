@@ -51,7 +51,7 @@ struct EntryLink: View {
     var metadata: String? = nil
     var body: some View {
         if editable {
-            Button { store.requestCaptureSheet(.editEntry(entry.id)) } label: {
+            Button { store.requestCapture(.editEntry(entry.id)) } label: {
                 EntryRow(entry: entry, metadata: metadata)
             }.buttonStyle(PressButtonStyle())
         } else {

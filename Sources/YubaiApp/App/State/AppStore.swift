@@ -75,17 +75,10 @@ import YubaiDesignSystem
                 navigation.fixtureRoutes = [.settings, .recurring]
             } else if redrawFixture.isTriage {
                 navigation.tabRouteRequest = .triage(seed.triage)
-            } else if redrawFixture.revealsLive {
-                let navigation = navigation
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(1.5))
-                    if redrawFixture == .receiptReveal { navigation.receipt = ReceiptRequest(imageData: nil) }
-                    else { navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: nil) }
-                }
             } else if redrawFixture.isReceipt {
-                navigation.receipt = ReceiptRequest(imageData: nil)
+                navigation.openDraft(.receipt(nil))
             } else if redrawFixture.opensPlanEditor {
-                navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: redrawFixture.editsPlan ? RedrawFixture.editedPlanID : nil)
+                navigation.openDraft(.fixedFlow(FixedFlowOpening(planID: redrawFixture.editsPlan ? RedrawFixture.editedPlanID : nil, store: self)))
             }
             return
         }

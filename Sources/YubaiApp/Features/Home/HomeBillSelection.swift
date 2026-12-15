@@ -61,7 +61,7 @@ extension AppStore {
         let time = Dates.calendar.dateComponents([.hour, .minute], from: now)
         let date = Dates.calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: day) ?? day
         entry.homeEntrySession = true
-        requestCaptureSheet(.prefilledEntry(QuickEntryPrefill(category: nil, amount: nil, purpose: nil,
+        requestCapture(.prefilledEntry(QuickEntryPrefill(category: nil, amount: nil, purpose: nil,
                                                               accountID: entry.lastEntryAccountID, date: date)))
     }
 }

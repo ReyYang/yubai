@@ -26,8 +26,13 @@ final class LockKeepsPagesTests: XCTestCase {
         return AppStore(testing: ledger, directory: directory)
     }
 
-    private func dirtyEditor() -> FixedFlowEditorRequest { var r = FixedFlowEditorRequest(planID: nil); r.dirty = true; return r }
-    private func dirtyReceipt() -> ReceiptRequest { var r = ReceiptRequest(imageData: nil); r.dirty = true; return r }
+    /// A draft page with changes, as `ActiveDraftGuard` holds it.
+    @discardableResult
+    private func dirtyDraft(_ page: DraftPage, on host: DraftHost = .root, in store: AppStore) -> UUID {
+        let id = store.navigation.openDraft(page, host: host)
+        store.navigation.markDraft(id, dirty: true)
+        return id
+    }
 
     func testLockKeepsEverySurfaceThatWasOpen() throws {
         let store = try store()
@@ -62,65 +67,61 @@ final class LockKeepsPagesTests: XCTestCase {
 
     func testLockKeepsUnsavedDraftsAndDropsOnlyClosingOnes() throws {
         let store = try store()
-        store.requestCaptureSheet(.addEntry)
+        store.requestCapture(.addEntry)
         let entry = try XCTUnwrap(store.entry.entrySheet)
-        let editor = dirtyEditor(), receipt = dirtyReceipt()
-        store.navigation.fixedFlowEditor = editor
-        store.navigation.receipt = receipt
+        let editor = dirtyDraft(.fixedFlow(FixedFlowOpening(planID: nil, store: store)), in: store)
+        let receipt = dirtyDraft(.receipt(nil), in: store)
 
         store.lockForBackground()
 
         XCTAssertEqual(store.entry.entrySheet?.id, entry.id, "an open 记一笔 waits under the lock with its draft")
-        XCTAssertEqual(store.navigation.fixedFlowEditor?.id, editor.id)
-        XCTAssertEqual(store.navigation.receipt?.id, receipt.id)
+        XCTAssertEqual(store.navigation.drafts.map(\.id), [editor, receipt], "draft pages stay under the lock")
 
         // Already leaving: only animating away, so the lock takes it now.
         store.ledger.locked = false
         store.entry.entrySheet?.leaving = true
-        store.navigation.updateDraft(editor.id, leaving: true)
-        store.navigation.updateDraft(receipt.id, saved: true)
         store.lockForBackground()
         XCTAssertNil(store.entry.entrySheet)
-        XCTAssertNil(store.navigation.fixedFlowEditor)
-        XCTAssertNil(store.navigation.receipt)
     }
 
-    func testLeavingImportReceiptGoesButImportStays() throws {
+    func testImportStaysWithItsReceiptUnderTheLock() throws {
         let store = try store()
         store.navigation.sheet = .imports
-        var receipt = ReceiptRequest(imageData: Data([1])); receipt.dirty = true; receipt.leaving = true
-        store.navigation.importReceipt = receipt
+        let receipt = dirtyDraft(.receipt(Data([1])), on: ImportView.receiptHost, in: store)
         store.lockForBackground()
-        XCTAssertNil(store.navigation.importReceipt)
+        XCTAssertEqual(store.navigation.draft(on: ImportView.receiptHost)?.id, receipt)
         XCTAssertEqual(store.navigation.sheet?.id, AppSheet.imports.id)
     }
 
+    /// YHU-31 review: every registered draft expires with 记一笔's, 导入's 拍小票 included (导入 itself stays open
+    /// under the lock, so it no longer takes its receipt away).
     func testDraftsExpireOnlyAfterTheirLifetime() throws {
         let store = try store()
-        store.requestCaptureSheet(.addEntry)
-        store.navigation.fixedFlowEditor = dirtyEditor()
-        store.navigation.receipt = dirtyReceipt()
+        store.requestCapture(.addEntry)
+        dirtyDraft(.fixedFlow(FixedFlowOpening(planID: nil, store: store)), in: store)
+        dirtyDraft(.receipt(nil), in: store)
+        store.navigation.sheet = .imports
+        dirtyDraft(.receipt(Data([1])), on: ImportView.receiptHost, in: store)
         store.lockForBackground()
 
         store.dropDraftsLeft(for: EntrySpec.draftLifetime - .seconds(1))
         XCTAssertNotNil(store.entry.entrySheet)
-        XCTAssertNotNil(store.navigation.fixedFlowEditor)
-        XCTAssertNotNil(store.navigation.receipt)
+        XCTAssertEqual(store.navigation.drafts.count, 3)
 
         store.dropDraftsLeft(for: EntrySpec.draftLifetime)
         XCTAssertNil(store.entry.entrySheet)
         XCTAssertNil(store.entry.retainedEntryDraft)
-        XCTAssertNil(store.navigation.fixedFlowEditor)
-        XCTAssertNil(store.navigation.receipt)
+        XCTAssertTrue(store.navigation.drafts.isEmpty, "导入's 拍小票 expires with the rest")
+        XCTAssertEqual(store.navigation.sheet?.id, AppSheet.imports.id, "导入 itself holds no draft and stays")
     }
 
     func testShortcutUnderTheLockWaitsForTheUnlock() throws {
         let store = try store()
         store.navigation.sheet = .backup
         store.lockForBackground()
-        store.requestCaptureSheet(.addEntry)
+        store.requestCapture(.addEntry)
         XCTAssertNil(store.entry.entrySheet, "nothing opens behind the lock")
-        guard case .addEntry = try XCTUnwrap(store.navigation.pendingQuickSheet) else { return XCTFail("记一笔 waits for the unlock") }
+        guard case .addEntry = try XCTUnwrap(store.navigation.queuedCapture) else { return XCTFail("记一笔 waits for the unlock") }
         XCTAssertEqual(store.navigation.sheet?.id, AppSheet.backup.id)
     }
 }

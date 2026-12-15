@@ -47,6 +47,8 @@ enum TabRoute: Hashable {
     case recurring, categorySettings, aiSettings, accountEdit(UUID), wishesHub
     /// YHU-18 推页面: forms that type text.
     case accountAdd
+    /// A page holding a draft a shortcut could replace (固定收支, 拍小票), registered with `ActiveDraftGuard`.
+    case draft(DraftRoute)
 }
 
 struct TabNavigationLink<Content: View, Label: View>: View {
@@ -70,21 +72,10 @@ struct TabNavigationLink<Content: View, Label: View>: View {
     }
 }
 
+/// The sheets the root presents. Shortcuts and buttons that open something else ask for a `CaptureRequest`.
 enum AppSheet: Identifiable {
-    case imports, backup, syncVersions, addEntry
-    case editEntry(UUID), prefilledEntry(QuickEntryPrefill), screenshotCapture(Data?), screenshotReview(Data)
-    case ask(String)
-    case frequentEntries
-    /// 固定收支「+」: the 加固定收支 editor, which reveals above every sheet (`FixedFlowEditorRequest`).
-    case newFixedFlow
+    case imports, backup, syncVersions, frequentEntries
     var id: String { String(describing: self) }
-    var motionSource: String? {
-        switch self {
-        case .addEntry: nil
-        case .ask: "ask"
-        default: nil
-        }
-    }
 }
 
 @main struct YubaiApp: App {
@@ -100,7 +91,7 @@ enum AppSheet: Identifiable {
         #if os(iOS)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: "app.yubai.personal.rates")
         CaptureControlRouter.register { destination in
-            AppStore.shared.requestCaptureSheet(destination == .add ? .addEntry : .screenshotCapture(nil))
+            AppStore.shared.requestCapture(destination == .add ? .addEntry : .receipt(nil))
         }
         #endif
         UserDefaults.standard.removeObject(forKey: "yubai.rateSync")
@@ -303,7 +294,7 @@ struct RootView: View {
             if let url = store.navigation.pendingOpenURL { store.navigation.pendingOpenURL = nil; openURL(url) }
             store.purgeExpiredEntries()
             if !store.ledger.locked, store.navigation.pendingSavingPage { store.navigation.pendingSavingPage = false; store.openSavingPage() }
-            if !store.ledger.locked, let pending = store.navigation.pendingQuickSheet { store.navigation.pendingQuickSheet = nil; store.requestCaptureSheet(pending) }
+            if !store.ledger.locked, let pending = store.navigation.queuedCapture { store.navigation.queuedCapture = nil; store.requestCapture(pending) }
             await store.configureSync(); store.runCycleMaintenance()
         }
         .modifier(RootBackgroundTasks())
@@ -312,7 +303,6 @@ struct RootView: View {
         .modifier(RootBillCardHost())
         .dsDrawerHost()
         .modifier(RootEntrySheetHost())
-        .modifier(RevealSheetHosts())
         .modifier(RootOverviewSheetsHost())
         .modifier(UnlockClearsWarning())
         .onChange(of: store.accountBeingValued?.id) { _, id in
@@ -334,7 +324,7 @@ struct RootView: View {
             if store.ledger.loadingLedger { store.navigation.pendingOpenURL = url }
             else { openURL(url) }
         }
-        .onChange(of: store.ledger.locked) { _, value in if !value { Task { await store.configureSync(); store.runCycleMaintenance() }; if store.navigation.pendingSavingPage { store.navigation.pendingSavingPage = false; store.openSavingPage() }; store.navigation.reissueCaptureAfterUnlock(); if let pending = store.navigation.pendingQuickSheet { store.navigation.pendingQuickSheet = nil; store.requestCaptureSheet(pending) }
+        .onChange(of: store.ledger.locked) { _, value in if !value { Task { await store.configureSync(); store.runCycleMaintenance() }; if store.navigation.pendingSavingPage { store.navigation.pendingSavingPage = false; store.openSavingPage() }; store.navigation.reissueCaptureAfterUnlock(); if let pending = store.navigation.queuedCapture { store.navigation.queuedCapture = nil; store.requestCapture(pending) }
             else if let url = store.navigation.importedURL { store.navigation.sheet = url.pathExtension.lowercased() == "yubaibackup" ? .backup : .imports } } }
         .modifier(PendingCaptureOpener())
     }
@@ -374,6 +364,19 @@ struct RootView: View {
                     tabPaths[tab]?.removeAll { $0 == .accountEdit(id) || $0 == .accountDetail(id) }
                 }
                 store.navigation.dismissedAccountID = nil
+            }
+            // Draft pages live on the tab's stack and in the registry (`ActiveDraftGuard`): one that leaves the registry
+            // (saved, replaced, expired) is popped; one popped by 返回 or the edge swipe leaves the registry.
+            .onChange(of: store.navigation.drafts.map(\.id)) { _, ids in
+                let alive = Set(ids)
+                for tab in Array(tabPaths.keys) {
+                    guard let path = tabPaths[tab] else { continue }
+                    let kept = path.filter { if case .draft(let route) = $0 { alive.contains(route.id) } else { true } }
+                    if kept.count != path.count { tabPaths[tab] = kept }
+                }
+            }
+            .onChange(of: tabPaths) { _, paths in
+                store.navigation.keepRootDrafts(Set(paths.values.joined().compactMap { if case .draft(let route) = $0 { route.id } else { nil } }))
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in keyboardVisible = false }
@@ -425,7 +428,7 @@ struct RootView: View {
     private func addEntry() {
         if !store.entry.homeEntrySession { store.entry.homeEntrySession = true }
         if store.ledger.accounts.isEmpty { store.beginFirstEntry() }
-        else { store.requestCaptureSheet(.addEntry) }
+        else { store.requestCapture(.addEntry) }
     }
 
     private func tabNavigation(_ d: Destination, generation: UInt64) -> some View {
@@ -478,6 +481,7 @@ struct RootView: View {
         case .wishesHub: WishesHubView()
         case .accountEdit(let id): AccountEditView(accountID: id)
         case .accountAdd: AccountAddPage()
+        case .draft(let route): DraftPageView(route: route, close: { store.navigation.closeDraft(route.id) })
         case .savingRule: SavingsView()
         case .reserve: ReserveView()
         case .weekly(let id): weeklyDestination(id)
@@ -516,9 +520,7 @@ struct RootView: View {
     }
     @ViewBuilder func sheetView(_ sheet: AppSheet) -> some View {
         switch sheet {
-        case .addEntry, .prefilledEntry, .editEntry, .screenshotCapture, .screenshotReview, .newFixedFlow: EmptyView()
         case .imports: ImportView()
-        case .ask: EmptyView()
         case .backup: BackupView()
         case .syncVersions: SyncVersionsView()
         case .frequentEntries: FrequentEntriesView()
@@ -526,15 +528,15 @@ struct RootView: View {
     }
 }
 
-/// A shortcut whose discarded draft was taken away mid-close (`NavigationState.dropOrphanedCapture`) opens now;
-/// under the lock or while loading, the unlock and the load open it instead.
+/// A queued shortcut (its draft's 放弃改动 was accepted, `NavigationState.leaveDraft`) opens now; under the lock or
+/// while loading, the unlock and the load open it instead.
 private struct PendingCaptureOpener: ViewModifier {
     @Environment(AppStore.self) private var store
 
     func body(content: Content) -> some View {
-        content.onChange(of: store.navigation.pendingQuickSheet?.id) { _, _ in
-            guard !store.ledger.locked, !store.ledger.loadingLedger, let pending = store.navigation.pendingQuickSheet else { return }
-            store.navigation.pendingQuickSheet = nil; store.requestCaptureSheet(pending)
+        content.onChange(of: store.navigation.queuedCapture != nil) { _, queued in
+            guard queued, !store.ledger.locked, !store.ledger.loadingLedger, let pending = store.navigation.queuedCapture else { return }
+            store.navigation.queuedCapture = nil; store.requestCapture(pending)
         }
     }
 }
@@ -657,7 +659,7 @@ private struct RootEntrySheetHost: ViewModifier {
                     guard let screenshot = model.draft.screenshot else { return }
                     model.retainDraft()
                     store.closeEntrySheet(model.id)
-                    store.requestCaptureSheet(.screenshotReview(screenshot))
+                    store.requestCapture(.receipt(screenshot))
                 })
                 .id(model.id)
             }

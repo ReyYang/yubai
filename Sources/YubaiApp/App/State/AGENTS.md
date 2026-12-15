@@ -6,7 +6,7 @@ App 的状态，每块一个 `@Observable` 对象，各有一个主人。视图�
 |---|---|---|
 | `LedgerState`（+Derived） | 当前账本、切片、派生值缓存与 revision；加载、锁定、写盘、撤销快照 | 只有 AppStore（`setLedger`、`update`、同步、恢复） |
 | `SyncState` | 本机 / iCloud 位置、同步进度、待上传版本、版本冲突 | AppStore 的同步方法（`LedgerSync.swift`） |
-| `NavigationState` | 标签页、sheet、设置页弹层与草稿、提示条、撤销条、错误、根路由与滚动请求 | 视图的动作和 AppStore |
+| `NavigationState` | 标签页、sheet、设置页弹层与表单草稿（`ActiveDraftGuard`：快捷入口打断、返回确认、后台 10 分钟过期）、提示条、撤销条、错误、根路由与滚动请求 | 视图的动作和 AppStore |
 | `EntrySession` | 记一笔 sheet、留着的草稿、保存 / 删除 / 撤销动效触发器、回执 | AppStore 的保存动效方法和记一笔 sheet |
 | `OverviewState` | 全景分段、周期、自选范围、周期弹层、账户估值弹层 | 全景页和 AppStore |
 | `ImportOrganizationState` | 整理进度、出错、收起的提示、后台任务（正在整理的批次集合在 `LedgerState`） | AppStore 的整理方法（`IntelligenceRuntime.swift`） |

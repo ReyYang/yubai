@@ -47,40 +47,29 @@ extension AppStore {
         }) else { return }
         openEntrySheet()
     }
-    func requestCaptureSheet(_ next: AppSheet) {
-        // A deep link or shortcut opening a sheet ends picking bills.
+    /// Opens what a shortcut, deep link or button asks for, over whatever is showing. Under the lock or while
+    /// loading it waits (`queuedCapture`). A draft page with changes asks first (`ActiveDraftGuard`): its 放弃改动
+    /// opens `next`. Clean draft pages and the sheet on screen go first, so nothing opens underneath them.
+    func requestCapture(_ next: CaptureRequest) {
+        // A deep link or shortcut opening something ends picking bills.
         selection.end()
-        // The newest shortcut wins over one still waiting for a discarded draft to finish closing.
-        if navigation.captureAfterLeave != nil { navigation.captureAfterLeave = nil }
-        if ledger.loadingLedger || ledger.locked { navigation.pendingQuickSheet = next }
-        else {
-            // 固定收支 / 拍小票 sit above every other sheet: one with changes asks before it goes (its 不保存 opens
-            // `next`), one without closes first, so the new sheet never opens underneath or replaces a draft unasked.
-            if let owner = navigation.captureOwner() {
-                navigation.captureAwaitingDiscard = PendingCapture(owner: owner, sheet: next)
-                return
-            }
-            if navigation.captureAwaitingDiscard != nil { navigation.captureAwaitingDiscard = nil }
-            if navigation.fixedFlowEditor != nil { navigation.fixedFlowEditor = nil }
-            if navigation.receipt != nil { navigation.receipt = nil }
-            if navigation.importReceipt != nil { navigation.importReceipt = nil }
-            // Whatever opens next opens on the root: 导入 (or any other presented sheet) goes first, not left in front.
-            if navigation.sheet != nil { navigation.sheet = nil }
-            if ledger.accounts.isEmpty || !ledger.preferences.onboardingComplete { _ = update("开始记账", recordUndo: false, entryMotion: false, showToast: false) { FirstUse.prepareForEntry(&$0, now: Dates.now) } }
-            switch next {
-            case .addEntry: openEntrySheet()
-            case .prefilledEntry(let prefill): openEntrySheet(prefill)
-            case .ask(let text): openAsk(text, send: !text.isEmpty)
-            case .newFixedFlow: navigation.fixedFlowEditor = FixedFlowEditorRequest(planID: nil)
-            case .screenshotCapture(let data): navigation.receipt = ReceiptRequest(imageData: data)
-            case .screenshotReview(let data): navigation.receipt = ReceiptRequest(imageData: data)
-            case .editEntry(let id):
-                if let entry = ledger.current.entries.first(where: { $0.id == id && $0.deletedAt == nil }) { openBillEditor(entry) }
-                else { navigation.error = "找不到账单。" }
-            default:
-                if navigation.sheetSource != nil { navigation.sheetSource = nil }
-                navigation.sheet = next
-            }
+        if ledger.loadingLedger || ledger.locked { navigation.queuedCapture = next; return }
+        if let owner = navigation.captureOwner() {
+            navigation.captureAwaitingDiscard = PendingCapture(owner: owner, request: next)
+            return
+        }
+        navigation.clearDrafts()
+        if navigation.sheet != nil { navigation.sheet = nil }
+        if ledger.accounts.isEmpty || !ledger.preferences.onboardingComplete { _ = update("开始记账", recordUndo: false, entryMotion: false, showToast: false) { FirstUse.prepareForEntry(&$0, now: Dates.now) } }
+        switch next {
+        case .addEntry: openEntrySheet()
+        case .prefilledEntry(let prefill): openEntrySheet(prefill)
+        case .ask(let text): openAsk(text, send: !text.isEmpty)
+        case .fixedFlow(let planID): navigation.openDraft(.fixedFlow(FixedFlowOpening(planID: planID, store: self)))
+        case .receipt(let data): navigation.openDraft(.receipt(data))
+        case .editEntry(let id):
+            if let entry = ledger.current.entries.first(where: { $0.id == id && $0.deletedAt == nil }) { openBillEditor(entry) }
+            else { navigation.error = "找不到账单。" }
         }
     }
     func handleCaptureURL(_ url: URL) {
@@ -91,10 +80,10 @@ extension AppStore {
         case "saving", "save": openSavingPage()
         case "add":
             let amount = value("amount").flatMap { try? Money.parse($0) }.flatMap { $0 > 0 ? $0 : nil }
-            requestCaptureSheet(.prefilledEntry(QuickEntryPrefill(category: value("category"), amount: amount, purpose: value("purpose"))))
-        case "ask": requestCaptureSheet(.ask(""))
-        case "capture": requestCaptureSheet(.screenshotCapture(nil))
-        case "entry": if let id = value("id").flatMap(UUID.init(uuidString:)) { requestCaptureSheet(.editEntry(id)) }
+            requestCapture(.prefilledEntry(QuickEntryPrefill(category: value("category"), amount: amount, purpose: value("purpose"))))
+        case "ask": requestCapture(.ask(""))
+        case "capture": requestCapture(.receipt(nil))
+        case "entry": if let id = value("id").flatMap(UUID.init(uuidString:)) { requestCapture(.editEntry(id)) }
         default: break
         }
     }
@@ -133,14 +122,14 @@ extension QuickEntryPrefill {
         completionHandler(Self.route(shortcut))
     }
     static func route(_ shortcut: UIApplicationShortcutItem) -> Bool {
-        let sheet: AppSheet
+        let request: CaptureRequest
         switch shortcut.type {
-        case "app.yubai.add": sheet = .addEntry
-        case "app.yubai.capture": sheet = .screenshotCapture(nil)
-        case "app.yubai.ask": sheet = .ask("")
+        case "app.yubai.add": request = .addEntry
+        case "app.yubai.capture": request = .receipt(nil)
+        case "app.yubai.ask": request = .ask("")
         default: return false
         }
-        AppStore.shared.requestCaptureSheet(sheet); return true
+        AppStore.shared.requestCapture(request); return true
     }
 }
 @MainActor final class HomeActionSceneDelegate: NSObject, UIWindowSceneDelegate {

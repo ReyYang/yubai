@@ -85,7 +85,7 @@ struct HomeView: View {
                  openMenu: { store.navigation.billMenu = $0 },
                  deleteBill: { store.deleteBill($0) },
                  menuAction: { store.perform($1, on: $0) },
-                 recordSalary: { store.requestCaptureSheet(.prefilledEntry(.init(category: nil, amount: nil, purpose: "工资", nature: .income))) },
+                 recordSalary: { store.requestCapture(.prefilledEntry(.init(category: nil, amount: nil, purpose: "工资", nature: .income))) },
                  openRecurring: { store.navigation.tabRouteRequest = .recurring },
                  topupOffer: topupOffer,
                  resolveTopup: { offer, choice in
