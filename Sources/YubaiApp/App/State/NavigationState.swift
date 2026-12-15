@@ -90,8 +90,12 @@ import YubaiCore
 struct WarningBar: Equatable, Identifiable {
     enum Action: Equatable {
         case storage
+        case backupPassword
         var title: String {
-            switch self { case .storage: "看存储空间" }
+            switch self {
+            case .storage: "看存储空间"
+            case .backupPassword: "设密码"
+            }
         }
     }
     var id = UUID()

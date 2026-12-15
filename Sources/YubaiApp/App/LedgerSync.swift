@@ -8,6 +8,10 @@ struct SyncChoice {
     var source: FileLedgerVersionSource
     var target: LedgerLocation
     var switching: Bool
+    /// `LedgerState.ledgerRevision` when the versions were put together, after every local write had reached the disk.
+    /// A different revision when the person chooses means this device recorded something since: its copy is
+    /// offered again before anything is chosen, so nothing just recorded is quietly dropped.
+    var revision: UInt64 = 0
 }
 
 @MainActor final class CloudLedgerMonitor {
@@ -208,10 +212,23 @@ extension AppStore {
             if target == .iCloud { try await sync.syncMonitor?.waitForDiscovery() }
             let change = try await Task.detached { try locations.previewSwitch(to: target, current: before) }.value
             sync.syncBusy = false
-            let choice = SyncChoice(versions: change.versions, source: change.source, target: target, switching: true)
+            let choice = SyncChoice(versions: change.versions, source: change.source, target: target, switching: true, revision: ledger.ledgerRevision)
             if change.needsChoice { presentSyncChoice(choice) }
             else { await chooseSyncVersion(choice, id: change.versions[0].id) }
         } catch { sync.syncBusy = false; sync.syncStatus = error.localizedDescription; self.navigation.error = error.localizedDescription }
+    }
+    /// This device's copy as a version to choose: the ledger as it is now, without the device-only lock.
+    private var deviceVersion: LedgerVersion {
+        var shared = ledger.current; shared.preferences.lockEnabled = false
+        return LedgerVersion(id: "device", ledger: shared, deviceName: "这台设备（尚未同步）")
+    }
+    /// A sync conflict. Every local write is waited for first, so a bill recorded while iCloud was being read is in
+    /// this device's version (which is offered whenever the device has anything not yet uploaded).
+    private func presentSyncConflict(_ cloudVersions: [LedgerVersion], source: FileLedgerVersionSource, deviceChanged: Bool) async {
+        await flushPersistence()
+        var versions = cloudVersions.filter { $0.id != "device" }
+        if deviceChanged || sync.pendingUpload != nil { versions.insert(deviceVersion, at: 0) }
+        presentSyncChoice(SyncChoice(versions: versions, source: source, target: .iCloud, switching: false, revision: ledger.ledgerRevision))
     }
     private func presentSyncChoice(_ choice: SyncChoice) {
         sync.syncChoice = choice; sync.syncStatus = "两份账本都已保留，请选择继续使用哪一份。"
@@ -229,6 +246,17 @@ extension AppStore {
         sync.choosingSyncVersion = true
         await flushPersistence()
         defer { sync.choosingSyncVersion = false; finishSyncOperation() }
+        // Something was recorded on this device after the versions were put together: offer its copy as it is now
+        // and let the person choose again, rather than resolve to a version that would drop it.
+        if ledger.ledgerRevision != choice.revision {
+            var refreshed = choice
+            refreshed.versions.removeAll { $0.id == "device" }
+            refreshed.versions.insert(deviceVersion, at: 0)
+            refreshed.revision = ledger.ledgerRevision
+            sync.syncChoice = refreshed
+            navigation.error = "这台设备刚记了新的账，已加进可选版本，请重新选择。"
+            return
+        }
         sync.syncBusy = true; sync.syncStatus = "正在保存所选账本…"
         do {
             var selected = try await Task.detached {
@@ -299,26 +327,23 @@ extension AppStore {
             case .loaded(var remote):
                 remote.preferences.lockEnabled = ledger.current.preferences.lockEnabled
                 if sync.pendingUpload != nil || ledger.current != before {
-                    var versions = try await Task.detached { try source.versions() }.value
-                    var shared = ledger.current; shared.preferences.lockEnabled = false
-                    versions.insert(LedgerVersion(id: "device", ledger: shared, deviceName: "这台设备（尚未同步）"), at: 0)
-                    presentSyncChoice(SyncChoice(versions: versions, source: source, target: .iCloud, switching: false))
+                    let versions = try await Task.detached { try source.versions() }.value
+                    await presentSyncConflict(versions, source: source, deviceChanged: true)
                 } else if remote != ledger.current {
                     let mirror = sync.localRepository, revision = ledger.ledgerRevision, incoming = remote
                     let write = ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try mirror.save(incoming, reason: "接收同步前", requiringUnchanged: true) }
                     remote = try await write.value
                     if ledger.ledgerRevision != revision {
-                        var versions = try await Task.detached { try source.versions() }.value
-                        var shared = ledger.current; shared.preferences.lockEnabled = false
-                        versions.insert(LedgerVersion(id: "device", ledger: shared, deviceName: "这台设备（尚未同步）"), at: 0)
-                        presentSyncChoice(SyncChoice(versions: versions, source: source, target: .iCloud, switching: false))
+                        let versions = try await Task.detached { try source.versions() }.value
+                        await presentSyncConflict(versions, source: source, deviceChanged: true)
                         return
                     }
                     adoptSyncedLedger(remote); sync.syncStatus = "已读取 iCloud 账本。"
                 } else { sync.syncStatus = "已读取 iCloud 账本。" }
-            case .conflict(var versions):
-                if var pending = sync.pendingUpload { pending.preferences.lockEnabled = false; versions.insert(LedgerVersion(id: "device", ledger: pending, deviceName: "这台设备（尚未同步）"), at: 0) }
-                presentSyncChoice(SyncChoice(versions: versions, source: source, target: .iCloud, switching: false))
+            case .conflict(let versions):
+                // This device's newest copy, not the upload that was submitted: anything recorded while iCloud was
+                // being read must be in it.
+                await presentSyncConflict(versions, source: source, deviceChanged: submitted != nil || ledger.current != before)
             }
             if sync.pendingUpload != nil, sync.syncChoice == nil { sync.syncRefreshRequested = true }
         } catch LedgerSyncError.changed {

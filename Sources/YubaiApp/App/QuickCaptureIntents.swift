@@ -15,7 +15,7 @@ struct CaptureEntryIntent: AppIntent {
         let store = AppStore.shared
         await store.configureSync()
         guard case .drafts(let drafts) = try QuickCapture.parse(text ?? "", in: store.ledger.current) else { throw $text.needsValueError("多少钱，花在什么上？") }
-        let ids = try store.captureUpdate("记一笔") { try QuickCapture.record(drafts, in: &$0, source: "Siri／快捷指令") }
+        let ids = try await store.captureUpdate("记一笔") { try QuickCapture.record(drafts, in: &$0, source: "Siri／快捷指令") }
         return .result(dialog: "已记下", snippetIntent: CaptureSnippetIntent(ids: ids))
     }
 }
@@ -55,12 +55,15 @@ private struct CaptureSnippetView: View {
                     }
                 }
             }
-            Divider()
-            HStack(spacing: YubaiSpace.gapGroup) {
-                Text(Finance.spendableBreakdown(ledger).headlineTitle).foregroundStyle(YubaiColor.labelSecondary)
-                Spacer(); Text(Money.text(Finance.spendableBreakdown(ledger).headlineAmount))
-                    .monospacedDigit()
-            }.yubaiFont(YubaiFont.caption)
+            // With the lock on, nothing about the whole ledger: only this capture's amount and action.
+            if let summary = QuickCaptureNotice.ledgerSummary(ledger) {
+                Divider()
+                HStack(spacing: YubaiSpace.gapGroup) {
+                    Text(summary.title).foregroundStyle(YubaiColor.labelSecondary)
+                    Spacer(); Text(Money.text(summary.amount))
+                        .monospacedDigit()
+                }.yubaiFont(YubaiFont.caption)
+            }
             ForEach(entries) { entry in
                 HStack(spacing: YubaiSpace.gapGroup) {
                     Button("改一下", intent: EditCapturedEntryIntent(id: entry.id)).buttonStyle(.bordered)
@@ -92,7 +95,7 @@ struct UndoCapturedEntryIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let id = UUID(uuidString: entryID) else { throw YubaiError.invalid("记录已不存在。") }
         await AppStore.shared.waitForLedger()
-        try AppStore.shared.captureUpdate("撤销这笔") { QuickCapture.undo(entryID: id, in: &$0) }
+        try await AppStore.shared.captureUpdate("撤销这笔") { QuickCapture.undo(entryID: id, in: &$0) }
         CaptureNotifications.remove(id: id)
         return .result(dialog: "已撤销")
     }
@@ -107,7 +110,7 @@ struct ApplePayCaptureIntent: AppIntent {
     @Parameter(title: "付款时间") var transactionDate: Date?
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = AppStore.shared; await store.configureSync()
-        let result = try store.captureUpdate("Apple Pay 记一笔") {
+        let result = try await store.captureUpdate("Apple Pay 记一笔") {
             try QuickCapture.applePay(merchant: merchant, amount: amount, card: card, date: transactionDate ?? Dates.now, in: &$0)
         }
         if result.inserted { await CaptureNotifications.post(entry: result.entry, ledger: store.ledger.current) }

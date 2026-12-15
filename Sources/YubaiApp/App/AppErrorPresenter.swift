@@ -31,6 +31,9 @@ struct WarningBarView: View {
         case .storage:
             store.navigation.settingsSheet = nil; store.navigation.sheet = nil
             store.navigation.tabRouteRequest = .storage
+        case .backupPassword:
+            store.navigation.settingsSheet = nil; store.navigation.sheet = nil
+            store.navigation.tabRouteRequest = .backup
         }
     }
 }

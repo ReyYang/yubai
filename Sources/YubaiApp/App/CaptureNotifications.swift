@@ -14,7 +14,7 @@ final class CaptureNotificationDelegate: NSObject, UNUserNotificationCenterDeleg
             let store = AppStore.shared
             await store.waitForLedger()
             if response.actionIdentifier == "capture.undo" {
-                do { try store.captureUpdate("撤销这笔") { QuickCapture.undo(entryID: id, in: &$0) }; CaptureNotifications.remove(id: id) }
+                do { try await store.captureUpdate("撤销这笔") { QuickCapture.undo(entryID: id, in: &$0) }; CaptureNotifications.remove(id: id) }
                 catch { store.navigation.error = error.localizedDescription }
             } else if response.actionIdentifier != UNNotificationDismissActionIdentifier { store.requestCapture(.editEntry(id)) }
         }
@@ -34,14 +34,8 @@ enum CaptureNotifications {
         let settings = await center.notificationSettings()
         guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else { return }
         let content = UNMutableNotificationContent(); content.title = "余白"; content.sound = .default
-        let privateResult = ledger.preferences.lockEnabled
-        if privateResult { content.body = "已记下 " + Money.text(entry.amount) }
-        else {
-            let category = entry.hasNoCaptureCategory ? "没分类" : Classification.displayCategory(entry.category)
-            content.body = "已记下 " + entry.displayTitle + " " + Money.text(entry.amount) + " · " + category + " · " + ledger.accountName(entry.accountID)
-        }
-        let value = Finance.spendableBreakdown(ledger)
-        content.body += "\n" + value.headlineTitle + " " + Money.text(value.headlineAmount) + " · 轻点改一下"
+        // With the lock on: this capture's amount and action only (`QuickCaptureNotice`).
+        content.body = QuickCaptureNotice.notificationBody(entry: entry, ledger: ledger)
         content.categoryIdentifier = "quick-capture"; content.userInfo = ["entryID": entry.id.uuidString]
         try? await center.add(UNNotificationRequest(identifier: entry.id.uuidString, content: content, trigger: nil))
     }

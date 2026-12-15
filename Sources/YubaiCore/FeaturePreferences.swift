@@ -60,3 +60,25 @@ public enum LedgerBackup {
         preferences.lastBackupAt = max(preferences.lastBackupAt ?? now, now)
     }
 }
+
+/// The weekly backup's password. The person sets it (at least 8 characters, as for a full backup by hand); this
+/// device keeps it in its Keychain only so the weekly backup can encrypt with it. A weekly backup opens on any phone
+/// with that password, so it is never a key no one can type. Without one, no weekly backup is written.
+public struct AutoBackupPassword: Sendable {
+    public static let minimumLength = 8
+    private let storage: any APIKeyStorage
+    public init(ledgerID: UUID, storage: (any APIKeyStorage)? = nil) {
+        self.storage = storage ?? KeychainAPIKeyStorage(service: "app.yubai.backup", account: "weekly." + ledgerID.uuidString)
+    }
+    public static func isValid(_ password: String) -> Bool { password.count >= minimumLength }
+    /// The saved password, or `nil` when none (or one too short to use) is saved.
+    public func read() throws -> String? {
+        guard let value = try storage.read(), Self.isValid(value) else { return nil }
+        return value
+    }
+    public func save(_ password: String) throws {
+        guard Self.isValid(password) else { throw YubaiError.invalid("密码至少 8 位。") }
+        try storage.write(password)
+    }
+    public func delete() throws { try storage.delete() }
+}

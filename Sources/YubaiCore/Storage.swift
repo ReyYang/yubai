@@ -339,7 +339,11 @@ public struct LedgerRepository: Sendable {
            available < Int64(count) { throw YubaiError.invalid("手机空间不足，本次修改未保存。") }
         #endif
     }
-    private func writeAttachments(_ ledger: Ledger, at root: URL, known: [UUID: String] = [:], repairing: Bool = false) throws {
+    /// `verifyingCopies`: the shared recovery payloads. A payload copied there is checked against its real SHA-256
+    /// before it is installed: a damaged original of the right size never becomes the copy every later snapshot
+    /// trusts. A copy that fails is left out (the snapshot then counts as unreadable), and a damaged payload already
+    /// there is replaced by a verified copy.
+    private func writeAttachments(_ ledger: Ledger, at root: URL, known: [UUID: String] = [:], repairing: Bool = false, verifyingCopies: Bool = false) throws {
         guard !ledger.attachments.isEmpty else { return }
         try prepare(root)
         let cloud = isUbiquitous && fileIdentity(root) == fileIdentity(attachments(at: directory))
@@ -355,20 +359,29 @@ public struct LedgerRepository: Sendable {
                     let sameSize = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize == item.byteCount
                     let existing = repairing && sameSize ? try self.fileChecksum(url) : known[item.id] ?? self.state.payloadChecksums[identity]
                     if sameSize, try (existing ?? self.fileChecksum(url)) == checksum { self.state.payloadChecksums[identity] = checksum; return }
-                    guard repairing else { throw YubaiError.invalid("同一附件标识的内容不同，原文件已保留。") }
+                    guard repairing || verifyingCopies else { throw YubaiError.invalid("同一附件标识的内容不同，原文件已保留。") }
                 }
-                if repairing { try self.checkSpace(item.byteCount, at: root) }
+                if repairing || verifyingCopies { try self.checkSpace(item.byteCount, at: root) }
                 if let source = item.payloadURL, let repository = item.payloadRepository {
-                    try repository.withPayload(source, writing: false) { source in
-                        guard try source.resourceValues(forKeys: [.fileSizeKey]).fileSize == item.byteCount else { throw YubaiError.invalid("附件缺失或大小不符，账本未被覆盖。") }
+                    let installed = try repository.withPayload(source, writing: false) { source -> Bool in
+                        guard try source.resourceValues(forKeys: [.fileSizeKey]).fileSize == item.byteCount else {
+                            if verifyingCopies { return false }
+                            throw YubaiError.invalid("附件缺失或大小不符，账本未被覆盖。")
+                        }
                         let temporary = root.appendingPathComponent(".writing-\(UUID().uuidString)")
                         defer { try? FileManager.default.removeItem(at: temporary) }
                         try self.storageWrite { try FileManager.default.copyItem(at: source, to: temporary) }; try self.protect(temporary)
-                        if repairing, try self.fileChecksum(temporary) != checksum { throw YubaiError.invalid("附件校验失败，账本未被覆盖。") }
+                        if repairing || verifyingCopies, try self.fileChecksum(temporary) != checksum {
+                            if verifyingCopies { return false }
+                            throw YubaiError.invalid("附件校验失败，账本未被覆盖。")
+                        }
                         try self.install(temporary, at: url)
+                        return true
                     }
+                    guard installed else { return }
                 } else {
                     guard item.data.count == item.byteCount else { throw YubaiError.invalid("附件尚未完整读取，请稍后再试。") }
+                    if verifyingCopies, LedgerCodec.checksum(item.data) != checksum { return }
                     try self.writePrivate(item.data, to: url)
                 }
                 self.state.payloadChecksums[identity] = checksum
@@ -452,7 +465,7 @@ public struct LedgerRepository: Sendable {
         historyLock.lock(); defer { historyLock.unlock() }
         if try mergesRecovery(reason: reason, ledgerID: ledger?.id) { return }
         let destination = try recoveryURL(reason: reason)
-        if let ledger { try writeAttachments(ledger, at: recoveryPayloads) }
+        if let ledger { try writeAttachments(ledger, at: recoveryPayloads, verifyingCopies: true) }
         let metadata = try ledger.map { ledger in
             ledger.attachments.contains(where: { $0.checksum == nil }) ? try LedgerCodec.encodeMetadata(ledger) : bytes
         } ?? bytes
@@ -900,6 +913,12 @@ public enum Backup {
         guard result == 0 else { throw YubaiError.invalid("无法创建备份加密密钥。") }
         return SymmetricKey(data: output)
         #endif
+    }
+    /// A full backup that is always encrypted: with no password there is no backup (the weekly backup never writes
+    /// a plain `.yubaibackup`, attachments included).
+    public static func exportEncrypted(_ ledger: Ledger, password: String) throws -> Data {
+        guard !password.isEmpty else { throw YubaiError.invalid("每周自动备份还没设密码，这次没有备份。") }
+        return try export(ledger, password: password)
     }
     public static func export(_ ledger: Ledger, password: String = "") throws -> Data {
         var complete = ledger

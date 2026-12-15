@@ -7,8 +7,8 @@
 - **Schema 4 与向后兼容**：当前账本 schema 为 `4`（`Models.swift`），解码兼容 `1...4` 并自动迁移，拒绝 `> 4`。覆写旧 schema `< 4` 前先保留原始迁移前文件。新增字段必须可缺省解码；修改界面文案时严禁改动 Codable 键、枚举 rawValue 或既有存档字段。
 - **原子落盘与路径隔离**：每次写入先在副本校验，再以 `0700` 目录 / `0600` 文件权限及文件保护原子替换，落盘成功后才更新内存。正式目录为 Application Support 下的 `app.yubai.personal`，测试严禁指向真实用户目录。
 - **附件外置与校验**：`ledger.json` 仅存附件元数据，不可变字节外置在 `Attachments/<UUID>`，读取与写入均做大小与 SHA-256 校验（旧内嵌 base64 载入时自动拆分）。账本元数据与单个附件上限 250 MiB；`save` / `restoreBackup` 返回已释放附件字节的账本。
-- **加密备份 v1**：PBKDF2-HMAC-SHA256（导出 210,000 轮，读取接受 100,000–1,000,000 轮）+ AES-GCM（AAD `yubai-backup-v1`），容量上限由 `LedgerCodec.backupCapacity` 推导；附件缺失或校验失败时不替换现有账本。
-- **恢复历史预算（Recovery）**：`Recovery/*.json.gz`（元数据）+ 共享 `Recovery/Payloads/<UUID>`，目录总预算 **4 MiB / 最多 8 份**（`LedgerRepository.historyCountLimit`）。同类自动操作以首份为锚合并 **10 分钟**（满 600 秒开新窗）；手动导入、恢复前、删除批次、未知原因不合并。最新一份与最后完整可读一份（含附件校验）为硬保护；共享 payload 仅在当前账本与所有保留恢复版本均无引用时回收。
+- **加密备份 v1**：PBKDF2-HMAC-SHA256（导出 210,000 轮，读取接受 100,000–1,000,000 轮）+ AES-GCM（AAD `yubai-backup-v1`），容量上限由 `LedgerCodec.backupCapacity` 推导；附件缺失或校验失败时不替换现有账本。每周自动备份只用用户设置的密码（`AutoBackupPassword`，≥8 位，本机 Keychain 保存）经 `Backup.exportEncrypted` 加密，没设密码就不导出，绝不写明文 `.yubaibackup`。
+- **恢复历史预算（Recovery）**：`Recovery/*.json.gz`（元数据）+ 共享 `Recovery/Payloads/<UUID>`，目录总预算 **4 MiB / 最多 8 份**（`LedgerRepository.historyCountLimit`）。同类自动操作以首份为锚合并 **10 分钟**（满 600 秒开新窗）；手动导入、恢复前、删除批次、未知原因不合并。最新一份与最后完整可读一份（含附件校验）为硬保护；共享 payload 仅在当前账本与所有保留恢复版本均无引用时回收；复制进 `Recovery/Payloads` 前校验真实 SHA-256，校验不过的副本不落盘（该快照记为不可读），已损坏的共享副本由校验过的副本替换。
 - **破坏性操作与云端缓存**：`eraseAllLocalData` 只清 `localDirectory`，绝不触碰 iCloud 目录；清空恢复历史 / 删旧截图前先建私有回滚快照。云端会话统一经 `CloudNetworking.session` 禁用 `URLCache`（`urlCache = nil`、`.reloadIgnoringLocalCacheData`），启动仅清理本 App 命名空间的 `Cache.db*` 与 `fsCachedData`。
 
 ## 核心计算与模型边界
