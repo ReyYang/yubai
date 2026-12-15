@@ -129,7 +129,8 @@ final class CaptureOverRevealSheetsTests: XCTestCase {
     }
 
     /// 不保存 accepted, then the app locks before the close spring ends: the lock removes the leaving draft (固定收支,
-    /// 拍小票, or 导入 with its 拍小票), and the shortcut waits for the unlock instead of going with it.
+    /// 拍小票, or 导入's 拍小票, with 导入 itself kept open under the lock), and the shortcut waits for the unlock
+    /// instead of going with it.
     func testShortcutAcceptedBeforeALockOpensAfterUnlocking() throws {
         let store = try store()
         let editor = dirtyEditor(), receipt = dirtyReceipt()
@@ -141,13 +142,15 @@ final class CaptureOverRevealSheetsTests: XCTestCase {
         ]
         for (id, open) in drafts {
             store.navigation.clearRevealDrafts(); store.navigation.sheet = nil; store.navigation.pendingQuickSheet = nil
+            store.ledger.locked = false
             open(store.navigation)
             store.requestCaptureSheet(.addEntry)
             let token = try XCTUnwrap(store.navigation.captureAwaitingDiscard?.id)
             XCTAssertTrue(store.navigation.leaveDraft(id, answering: token))
-            // The root's background handler, in its order.
-            store.navigation.removeClosingDrafts(); store.navigation.sheet = nil
+            let sheet = store.navigation.sheet?.id
+            store.lockForBackground()
             XCTAssertNil(store.navigation.fixedFlowEditor); XCTAssertNil(store.navigation.receipt); XCTAssertNil(store.navigation.importReceipt)
+            XCTAssertEqual(store.navigation.sheet?.id, sheet, "the lock leaves 导入 open underneath")
             guard case .addEntry = try XCTUnwrap(store.navigation.pendingQuickSheet) else { return XCTFail("记一笔 waits for the unlock") }
             XCTAssertNil(store.navigation.takeAfterLeave(id), "the close spring's end opens nothing twice")
         }
@@ -155,7 +158,7 @@ final class CaptureOverRevealSheetsTests: XCTestCase {
         let open = dirtyEditor()
         store.navigation.pendingQuickSheet = nil
         store.navigation.fixedFlowEditor = open
-        store.navigation.removeClosingDrafts()
+        store.lockForBackground()
         XCTAssertEqual(store.navigation.fixedFlowEditor?.id, open.id)
         XCTAssertNil(store.navigation.pendingQuickSheet)
     }
@@ -215,7 +218,11 @@ final class CaptureOverRevealSheetsTests: XCTestCase {
         store.requestCaptureSheet(.addEntry)
         XCTAssertEqual(store.navigation.captureAwaitingDiscard?.owner, receipt.id)
         XCTAssertEqual(store.navigation.importReceipt?.id, receipt.id)
-        // 导入 closing (the lock included) takes its receipt, and the shortcut it held, with it.
+        // A lock keeps 导入, its receipt and the shortcut it held as they were.
+        store.lockForBackground()
+        XCTAssertEqual(store.navigation.importReceipt?.id, receipt.id)
+        XCTAssertEqual(store.navigation.captureAwaitingDiscard?.owner, receipt.id)
+        // 导入 closing takes its receipt, and the shortcut it held, with it.
         store.navigation.sheet = nil
         XCTAssertNil(store.navigation.importReceipt)
         XCTAssertNil(store.navigation.captureAwaitingDiscard)

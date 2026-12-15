@@ -2,25 +2,15 @@ import SwiftUI
 import YubaiCore
 import YubaiDesignSystem
 
-/// The root's reveal sheets: 加固定收支 / 改固定收支 and 拍小票. The lock hides them without taking them down,
-/// so after unlocking the draft is as it was and the sheet does not reveal again; one that already saved is
-/// dropped as the app locks (see the root's background handler).
+/// The root's reveal sheets: 加固定收支 / 改固定收支 and 拍小票. The lock covers them from its own window
+/// (`SecurityShield`), so after unlocking the draft is as it was and the sheet does not reveal again; one that already
+/// saved is dropped as the app locks (see the root's background handler).
 struct RevealSheetHosts: ViewModifier {
     @Environment(AppStore.self) private var store
-    @Environment(\.dsReduceMotion) private var reduced
     @State private var openings = FixedFlowOpening.Cache()
 
     func body(content: Content) -> some View {
-        let locked = store.ledger.locked
-        return content.overlay {
-            Group { sheets }
-                .opacity(locked ? 0 : 1)
-                .allowsHitTesting(!locked)
-                .accessibilityHidden(locked)
-                // Locking hides the draft at once (nothing to read on the way out); unlocking fades it in with the lock's
-                // own fade, so it does not pop in over it.
-                .animation(locked ? nil : DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity), value: locked)
-        }
+        content.overlay { sheets }
     }
 
     @ViewBuilder private var sheets: some View {

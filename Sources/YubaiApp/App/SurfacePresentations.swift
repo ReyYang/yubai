@@ -90,9 +90,6 @@ private struct SurfacePresentationHost: ViewModifier {
             .onChange(of: store.entry.entrySheet?.id) { _, id in
                 if id != nil { presentations.sheet = nil; presentations.popover = nil }
             }
-            .onChange(of: store.ledger.locked) { _, locked in
-                if locked { presentations.sheet = nil; presentations.popover = nil }
-            }
     }
 }
 

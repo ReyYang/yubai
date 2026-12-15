@@ -133,8 +133,10 @@ final class Batch2HomeRebuildTests: YubaiUITestCase {
         app.buttons["报销到账了"].tap()
         XCTAssertTrue(app.staticTexts["报销到账了"].waitForExistence(timeout: 5))
         wait("closeBill", type: .button).tap()
-        XCTAssertTrue(waitForDisappearance(app.descendants(matching: .any)["billFloatingCard"]))
+        // The undo bar lives for its own 6 seconds from when the card starts closing: tap it first, then check the card
+        // went. Waiting for the card's close first can use up the bar on a slow runner.
         wait("undoLastChange", type: .button).tap()
+        XCTAssertTrue(waitForDisappearance(app.descendants(matching: .any)["billFloatingCard"]))
         let original = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "ledgerEntry_", "便利店")).firstMatch
         XCTAssertTrue(original.waitForExistence(timeout: 5))
         original.tap()

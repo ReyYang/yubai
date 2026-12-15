@@ -47,7 +47,11 @@ final class AskFlowTests: YubaiUITestCase {
         label("askPrimary", contains: "确认冲抵")
         tap("askPrimary")
         label("askDone", contains: "已冲抵")
-        tap("undoLastChange")
+        // The undo bar lives for its own few seconds: tap it as soon as it is there, as 首页's undo test does.
+        // The full reveal walk (an app snapshot per step) can outlast the bar on a slow runner.
+        let undo = app.buttons["undoLastChange"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        undo.tap()
         XCTAssertTrue(element("askPrimary").waitForExistence(timeout: 8))
     }
 

@@ -84,7 +84,7 @@ private struct AskSheetContent: View {
             }
         }
         .onDisappear { store.ask.connectivity.stop() }
-        .onChange(of: store.ledger.locked) { _, locked in if locked { store.ask.cancel(); closeNow() } }
+        .onChange(of: store.ledger.locked) { _, locked in if locked { store.ask.cancel() } }
     }
 
     private var header: some View {
