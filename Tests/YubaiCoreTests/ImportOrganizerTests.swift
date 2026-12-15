@@ -2255,9 +2255,12 @@ extension ImportOrganizerTests {
         var batch = ImportBatch(filename: "还款.csv", importedCount: 2, duplicateCount: 0, skippedCount: 0)
         batch.needsOrganization = true; batch.undo = ImportUndo(updatedAt: ledger.updatedAt)
         ledger.imports = [batch]
-        var out = Entry(date: Dates.parse("2026-11-08 10:00:00")!, amount: 50_000, nature: .unknownOut, accountID: bank.id, title: "招行信用卡还款")
-        var into = Entry(date: Dates.parse("2026-11-08 10:05:00")!, amount: 50_000, nature: .unknownIn, accountID: credit.id, title: "还款入账")
-        out.batchID = batch.id; into.batchID = batch.id
+        func imported(_ day: String, _ nature: Nature, _ account: Account, _ title: String) -> Entry {
+            var entry = Entry(date: Dates.parse(day)!, amount: 50_000, nature: nature, accountID: account.id, title: title)
+            entry.batchID = batch.id; return entry
+        }
+        let out = imported("2026-11-08 10:00:00", .unknownOut, bank, "招行信用卡还款")
+        let into = imported("2026-11-08 10:05:00", .unknownIn, credit, "还款入账")
         ledger.entries = [out, into]
         let script = ImportScript(entries: ledger.entries) { request in
             if request.purpose == "导入短评" { return .object(["cards": .array([])]) }

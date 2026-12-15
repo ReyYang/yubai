@@ -120,6 +120,70 @@ final class ImportIntegrityTests: XCTestCase {
         XCTAssertNil(fixture.ledger.entries.first { $0.id == fixture.incoming }?.mergedIntoID)
     }
 
+    func testUndoingBothBatchesOneAfterAnotherLeavesNothing() throws {
+        var fixture = try pairedImports(recordedIn: true)
+        BillImporter.undo(batchID: fixture.first, in: &fixture.ledger, now: now)
+        BillImporter.undo(batchID: fixture.second, in: &fixture.ledger, now: now)
+        XCTAssertTrue(fixture.ledger.entries.isEmpty); XCTAssertTrue(fixture.ledger.imports.isEmpty)
+    }
+
+    func testWholeSnapshotRestoreReleasesEvidenceOfTheRestoredRow() throws {
+        var ledger = FutureLedgerFixture.ledger()
+        let wallet = Account(name: "余额宝", kind: .cash, balance: 0, at: d("2026-08-01")); ledger.accounts.append(wallet)
+        let hand = manual(ledger, purpose: "转出", amount: 50_000, date: "2026-11-18 09:00"); ledger.entries = [hand]
+        let (firstData, firstPreview) = try csv("日期,金额,收支,用途\n2026-11-18 10:00,500.00,支出,转出\n", into: ledger.accounts[0].id, of: ledger, filename: "银行.csv")
+        let first = try BillImporter.commit(firstPreview, data: firstData, to: &ledger, now: now)
+        XCTAssertEqual(ledger.entries.map(\.id), [hand.id])
+        let (secondData, secondPreview) = try csv("日期,金额,收支,用途\n2026-11-18 10:01,500.00,收入,转入\n", into: wallet.id, of: ledger, filename: "余额宝.csv")
+        let second = try BillImporter.commit(secondPreview, data: secondData, to: &ledger, now: now)
+        let incoming = try XCTUnwrap(ledger.entries.first { $0.batchID == second.id }).id
+        _ = try ChangeSet(source: "导入整理", reason: "配对", items: [.pairTransfer(a: hand.id, b: incoming, nature: .transfer)]).apply(to: &ledger)
+        // An older batch kept only the pre-import copy.
+        let index = try XCTUnwrap(ledger.imports.firstIndex { $0.id == first.id })
+        ledger.imports[index].undo?.appliedEntries = nil
+        BillImporter.undo(batchID: first.id, in: &ledger, now: now)
+        XCTAssertEqual(ledger.entries.first { $0.id == hand.id }, hand)
+        let freed = try XCTUnwrap(ledger.entries.first { $0.id == incoming })
+        XCTAssertNil(freed.deletedAt); XCTAssertNil(freed.mergedIntoID)
+        XCTAssertNoThrow(try ledger.validate())
+    }
+
+    func testLegacyBatchUndoOnEitherSideDoesNotRevive() throws {
+        var fixture = try pairedImports(recordedIn: false)
+        for id in [fixture.first, fixture.second] {
+            let i = try XCTUnwrap(fixture.ledger.imports.firstIndex { $0.id == id }); fixture.ledger.imports[i].undo = nil
+        }
+        BillImporter.undo(batchID: fixture.second, in: &fixture.ledger, now: now)
+        let undone = try XCTUnwrap(fixture.ledger.entries.first { $0.id == fixture.incoming })
+        XCTAssertNotNil(undone.deletedAt); XCTAssertNil(undone.mergedIntoID)
+        XCTAssertNil(fixture.ledger.entries.first { $0.id == fixture.outgoing }?.otherAccountID)
+        BillImporter.undo(batchID: fixture.first, in: &fixture.ledger, now: now)
+        XCTAssertTrue(fixture.ledger.activeEntries.isEmpty)
+        XCTAssertNoThrow(try fixture.ledger.validate())
+        // Kept side undone first: the other batch's evidence comes back; then undoing that batch removes it.
+        var other = try pairedImports(recordedIn: false)
+        for id in [other.first, other.second] {
+            let i = try XCTUnwrap(other.ledger.imports.firstIndex { $0.id == id }); other.ledger.imports[i].undo = nil
+        }
+        BillImporter.undo(batchID: other.first, in: &other.ledger, now: now)
+        XCTAssertEqual(other.ledger.activeEntries.map(\.id), [other.incoming])
+        BillImporter.undo(batchID: other.second, in: &other.ledger, now: now)
+        XCTAssertTrue(other.ledger.activeEntries.isEmpty)
+    }
+
+    func testClearingTheKeptRecordTakesItsEvidenceAlong() throws {
+        for clearing in [true, false] {
+            var fixture = try pairedImports(recordedIn: true)
+            let i = try XCTUnwrap(fixture.ledger.entries.firstIndex { $0.id == fixture.outgoing })
+            fixture.ledger.entries[i].deletedAt = now
+            XCTAssertEqual(RecentlyDeleted.entries(in: fixture.ledger, now: now).map(\.id), [fixture.outgoing])
+            let later = Dates.addDays(clearing ? 1 : 40, to: now)
+            if clearing { RecentlyDeleted.clear(in: &fixture.ledger) } else { RecentlyDeleted.purge(in: &fixture.ledger, now: later) }
+            XCTAssertTrue(RecentlyDeleted.entries(in: fixture.ledger, now: later).isEmpty)
+            XCTAssertTrue(fixture.ledger.entries.isEmpty)
+        }
+    }
+
     func testUndoKeepsEditsMadeAfterTheImport() throws {
         var ledger = FutureLedgerFixture.ledger(); let original = manual(ledger); ledger.entries = [original]
         let (data, preview) = try csv("日期,金额,收支,用途\n2026-11-20 10:00,32.00,支出,某某餐厅 午饭\n", into: ledger.accounts[0].id, of: ledger)
@@ -175,6 +239,16 @@ final class ImportIntegrityTests: XCTestCase {
         let (_, wechatPreview) = try csv(wechat, into: ledger.accounts[0].id, of: ledger, filename: "wechat.csv")
         XCTAssertEqual(wechatPreview.source, "微信")
         XCTAssertEqual(wechatPreview.rows.compactMap { $0.entry?.nature }, [.unknownOut, .unknownOut])
+        // Wallet moves without a cash-tool word stay unknown flows, never spending or income.
+        let moves = """
+        交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号
+        2026-11-08 10:00:00,投资理财,余额宝,单次转入,不计收支,1000.00,账户余额,交易成功,B1
+        2026-11-09 10:00:00,其他,某银行,快速转出,不计收支,200.00,账户余额,交易成功,B2
+        2026-11-10 10:00:00,其他,某平台,保证金退回,不计收支,50.00,账户余额,交易成功,B3
+
+        """
+        let (_, movePreview) = try csv(moves, into: ledger.accounts[0].id, of: ledger, filename: "alipay.csv")
+        XCTAssertEqual(movePreview.rows.compactMap { $0.entry?.nature }, [.unknownOut, .unknownOut, .unknownIn])
         // Still unknowable: kept visible as invalid, never guessed.
         let (_, unclear) = try csv("交易时间,交易分类,交易对方,商品说明,收/支,金额,交易状态\n2026-11-07 10:00:00,其他,某人,,不计收支,1.00,交易成功\n", into: ledger.accounts[0].id, of: ledger, filename: "alipay.csv")
         XCTAssertEqual(unclear.rows.first?.status, .invalid)

@@ -40,6 +40,9 @@ public enum StorageAttachments {
             for j in ledger.imports[i].undo!.entries.indices where ledger.imports[i].undo!.entries[j].attachmentID.map(ids.contains) == true {
                 ledger.imports[i].undo!.entries[j].attachmentID = nil
             }
+            for j in (ledger.imports[i].undo!.appliedEntries ?? []).indices where ledger.imports[i].undo!.appliedEntries![j].attachmentID.map(ids.contains) == true {
+                ledger.imports[i].undo!.appliedEntries![j].attachmentID = nil
+            }
         }
         return removed
     }

@@ -5,14 +5,21 @@ extension BillImporter {
     /// Ambiguous matches are deliberately left for review. Only a match that the
     /// merchant or purpose also supports merges silently.
     public static func manualMergeCandidate(for imported: Entry, accountIsUnknown: Bool = false, in ledger: Ledger) -> Entry? {
-        let matches = ledger.entries.filter { manualMatches($0, imported: imported, accountIsUnknown: accountIsUnknown, in: ledger) }
+        manualMergeCandidate(for: imported, accountIsUnknown: accountIsUnknown, among: ledger.entries, in: ledger)
+    }
+    static func manualMergeCandidate(for imported: Entry, accountIsUnknown: Bool, among candidates: [Entry], in ledger: Ledger) -> Entry? {
+        let matches = candidates.filter { manualMatches($0, imported: imported, accountIsUnknown: accountIsUnknown, in: ledger) }
         return matches.count == 1 ? matches[0] : nil
     }
     /// The same amount on a neighbouring day, but nothing names the same merchant
     /// or purpose: it may be one payment, or two. The user decides; nothing merges.
     public static func unconfirmedManualMatch(for imported: Entry, accountIsUnknown: Bool = false, in ledger: Ledger) -> Entry? {
-        guard manualMergeCandidate(for: imported, accountIsUnknown: accountIsUnknown, in: ledger) == nil else { return nil }
-        let matches = ledger.entries.filter { manualShapeMatches($0, imported: imported, accountIsUnknown: accountIsUnknown) }
+        unconfirmedManualMatch(for: imported, accountIsUnknown: accountIsUnknown, among: ledger.entries, in: ledger)
+    }
+    /// `candidates` may be any superset of the same-amount rows, such as a per-amount group.
+    static func unconfirmedManualMatch(for imported: Entry, accountIsUnknown: Bool, among candidates: [Entry], in ledger: Ledger) -> Entry? {
+        guard manualMergeCandidate(for: imported, accountIsUnknown: accountIsUnknown, among: candidates, in: ledger) == nil else { return nil }
+        let matches = candidates.filter { manualShapeMatches($0, imported: imported, accountIsUnknown: accountIsUnknown) }
         return matches.count == 1 ? matches[0] : nil
     }
     static func manualMatches(_ manual: Entry, imported: Entry, accountIsUnknown: Bool, in ledger: Ledger) -> Bool {
@@ -47,7 +54,8 @@ extension BillImporter {
     }
     /// True when a merchant or purpose term of one side appears in the other side.
     static func corroborates(_ a: [String], _ b: [String]) -> Bool {
-        let whole = { (texts: [String]) in normalized(texts.joined(separator: " ")) }
+        // Newlines survive normalization, so neighbouring fields never glue into a false match.
+        let whole = { (texts: [String]) in normalized(texts.joined(separator: "\n")) }
         let wa = whole(a), wb = whole(b)
         return evidenceTerms(a).contains { wb.contains($0) } || evidenceTerms(b).contains { wa.contains($0) }
     }
@@ -129,13 +137,18 @@ extension BillImporter {
         }
     }
     /// A pairing keeps one record and parks the other as evidence. When undo
-    /// removes one side, the survivor must not stay half of a vanished pair.
-    static func releasePairs(removed: [Entry], in ledger: inout Ledger) {
-        guard !removed.isEmpty else { return }
+    /// removes one side, or puts the kept side back to before the pairing,
+    /// the survivor must not stay half of a vanished pair.
+    static func releasePairs(removed: [Entry], restored: Set<UUID>, in ledger: inout Ledger) {
+        guard !removed.isEmpty || !restored.isEmpty else { return }
         let removedIDs = Set(removed.map(\.id))
-        // Evidence whose kept record left: it is the only record of that money again.
-        for i in ledger.entries.indices where !removedIDs.contains(ledger.entries[i].id) && ledger.entries[i].mergedIntoID.map(removedIDs.contains) == true {
-            ledger.entries[i].mergedIntoID = nil; ledger.entries[i].deletedAt = nil
+        let byID = Dictionary(ledger.entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Evidence whose kept record left or no longer holds it: it is the only record of that money again.
+        for i in ledger.entries.indices where !removedIDs.contains(ledger.entries[i].id) {
+            guard let target = ledger.entries[i].mergedIntoID else { continue }
+            let released = removedIDs.contains(target) ||
+                (restored.contains(target) && byID[target]?.otherAccountID != ledger.entries[i].accountID)
+            if released { ledger.entries[i].mergedIntoID = nil; ledger.entries[i].deletedAt = nil }
         }
         // A kept record whose evidence left: back to a one-sided flow.
         let evidence = Dictionary(removed.compactMap { e in e.mergedIntoID.map { ($0, e) } }, uniquingKeysWith: { a, _ in a })

@@ -92,12 +92,17 @@ public enum RecentlyDeleted {
     }
     @discardableResult public static func purge(in ledger: inout Ledger, now: Date = Dates.now, calendar: Calendar = Dates.calendar) -> Int {
         let cutoff = cutoff(now: now, calendar: calendar); let count = ledger.entries.count
-        let kept = Set(ledger.entries.map(\.id))
-        ledger.entries.removeAll { entry in entry.deletedAt.map { $0 <= cutoff } ?? false && !isMergeEvidence(entry, kept: kept) }
+        // Evidence lives exactly as long as its kept record, whatever its own date,
+        // so it never reappears on its own.
+        let kept = Set(ledger.entries.lazy.filter { $0.mergedIntoID == nil && $0.deletedAt.map { $0 > cutoff } ?? true }.map(\.id))
+        ledger.entries.removeAll { entry in
+            guard let deleted = entry.deletedAt else { return false }
+            return entry.mergedIntoID != nil ? !isMergeEvidence(entry, kept: kept) : deleted <= cutoff
+        }
         return count - ledger.entries.count
     }
     public static func clear(in ledger: inout Ledger) {
-        let kept = Set(ledger.entries.map(\.id))
+        let kept = Set(ledger.entries.lazy.filter { $0.deletedAt == nil }.map(\.id))
         ledger.entries.removeAll { $0.deletedAt != nil && !isMergeEvidence($0, kept: kept) }
     }
 }
