@@ -131,9 +131,13 @@ struct AskApprovalCard: View {
     /// nil for a change dated after today: 还能花 does not move yet.
     let change: (label: String, from: String, to: String, better: Bool)?
     let facts: [AskFact]
+    /// Every item, 改前 → 改后. Empty when the facts already cover the whole change.
+    var details: [String] = []
     let action: String
     var onEdit: () -> Void = {}
     var onConfirm: () -> Void = {}
+    @State private var expanded = false
+    @Environment(\.dsReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: .zero) {
@@ -144,8 +148,29 @@ struct AskApprovalCard: View {
                     .padding(.top, DS.Space.s12).padding(.bottom, DS.Space.s12)
             }
             VStack(spacing: .zero) {
-                ForEach(Array(facts.enumerated()), id: \.element.id) { index, fact in
-                    AskFactRow(key: fact.key, value: fact.value, separator: index > 0)
+                if expanded {
+                    ForEach(Array(details.enumerated()), id: \.offset) { index, line in
+                        Text(line).dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: AskSpec.factRow, alignment: .leading).padding(.vertical, DS.Space.s8)
+                            .overlay(alignment: .top) { if index > 0 { DS.Color.separator.frame(height: DS.Stroke.hairline) } }
+                            .transition(.opacity)
+                    }
+                } else {
+                    ForEach(Array(facts.enumerated()), id: \.element.id) { index, fact in
+                        AskFactRow(key: fact.key, value: fact.value, separator: index > 0)
+                    }
+                }
+                if !details.isEmpty {
+                    Button {
+                        withAnimation(DSMotion.animation(.accordion, reduceMotion: reduceMotion)) { expanded.toggle() }
+                    } label: {
+                        Text(expanded ? "收起" : "全部 \(details.count) 项").dsText(DS.Font.tLabel).monospacedDigit()
+                            .foregroundStyle(DS.Color.accentInk)
+                            .frame(maxWidth: .infinity, minHeight: DS.Size.tapMin, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }.dsPressStyle().accessibilityIdentifier("askApprovalExpand")
+                        .overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
                 }
             }.overlay(alignment: .top) { DS.Color.separator.frame(height: DS.Stroke.hairline) }
                 .padding(.top, change == nil ? DS.Space.s8 : .zero)

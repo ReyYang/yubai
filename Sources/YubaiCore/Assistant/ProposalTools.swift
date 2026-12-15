@@ -10,7 +10,7 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
         switch self {
         case .entryChanges: return "提议整理现有记录，只能改变分类、性质、用途或关联，不能改金额、主账户、原始日期。用户确认后才应用。"
         case .plan: return "提议新增/结束资金安排或新增房租；金额为人民币元。收入安排可用into_fixed_savings直接放入存着。用户确认后才应用。"
-        case .entry: return "提议语音或截图补记，多笔用entries一次提出全部。金额只能取本机从原文解析的候选或用户已核对金额；AI不能确认金额，草稿等待用户确认。收入可用into_fixed_savings直接放入存着，不计入要攒的收入比例。"
+        case .entry: return "提议语音或截图补记，多笔用entries一次提出全部。金额只能取本机从原文解析的候选或用户已核对金额；AI不能确认金额，草稿等待用户确认。收入可用into_fixed_savings直接放入存着，不计入要攒的收入比例。还款、转账、申购赎回、借入借出必须同时给出account和other_account；用户没说另一边是哪个账户时先问，不要只记一边。"
         case .profile: return "提议新增/修改/移除愿意多花或想克制的领域、消费原则或存着；不搬动储蓄目标。可用items一次提交整份消费观，用户确认后才应用。"
         }
     }
@@ -31,7 +31,7 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
                 "kind": Self.choice(["set_category", "set_nature", "set_purpose", "pair_transfer", "link_refund", "link_plan", "link_rent", "mark_duplicate"]),
                 "entry": id, "other_entry": id, "category": Self.string("分类名"),
                 "nature": Self.choice(Nature.allCases.map(\.rawValue)), "other_account": id,
-                "text": Self.string("用途"), "plan": id, "rent": id, "date": Self.string("仅 link_plan/link_rent 使用，yyyy-MM-dd；不修改原始日期")
+                "text": Self.string("用途"), "plan": id, "rent": id, "date": Self.string("仅 link_plan/link_rent 使用，yyyy-MM-dd；不修改原始日期。link_rent 付房租填那一期房东的到期日（季付/年付按那期到期日），收到分摊填所属月份")
             ], required: ["kind", "entry"])])
         case .plan:
             fields.merge(["operation": Self.choice(["add_plan", "end_plan", "add_rent"]), "id": id,
@@ -43,7 +43,8 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
             ]) { _, new in new }
         case .entry:
             let entryFields: [String: JSONValue] = ["title": Self.string("原始描述，参考parsed_entries"), "amount": amount, "date": date, "account": id,
-                "nature": Self.choice(Nature.allCases.map(\.rawValue)), "category": Self.string("分类"), "purpose": Self.string("用途"), "into_fixed_savings": intoFixedSavings]
+                "nature": Self.choice(Nature.allCases.map(\.rawValue)), "category": Self.string("分类"), "purpose": Self.string("用途"), "into_fixed_savings": intoFixedSavings,
+                "other_account": Self.string("本地UUID；仅资金移动（transfer/repayment/investBuy/investSell/borrow/lend/loanReturn/loanRecovery）必填：钱流入或流出的另一边账户，如还款对应的信用卡")]
             fields.merge(entryFields) { _, new in new }
             fields["entries"] = .object(["type": .string("array"), "minItems": .number(1),
                 "description": .string("一次提出全部补记；与顶层单笔字段二选一，金额及同额次数必须来自本机候选。"),
@@ -194,10 +195,15 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
                 let confirmed = confirmedAvailable && ctx.confirmedEntryAmount == amount
                 if confirmed { confirmedAvailable = false }
                 let nature = try row.nature(default: .expense)
-                return .addEntry(EntryDraft(date: try row.date("date"), amount: amount, amountConfirmed: confirmed,
-                    nature: nature, accountID: try row.uuid("account"), title: try row.text("title"),
+                let account = try row.uuid("account")
+                let other = try Self.otherAccount(row, nature: nature, account: account, in: ctx.ledger)
+                var draft = EntryDraft(date: try row.date("date"), amount: amount, amountConfirmed: confirmed,
+                    nature: nature, accountID: account, title: try row.text("title"),
                     category: try category(row.optionalText("category") ?? Classification.pendingCategory, nature: nature), purpose: try row.optionalText("purpose"),
-                    intoFixedSavings: try row.intoFixedSavings(nature: nature)))
+                    intoFixedSavings: try row.intoFixedSavings(nature: nature))
+                draft.otherAccountID = other
+                if nature == .investBuy || nature == .investSell { draft.savingsSide = .spendable }
+                return .addEntry(draft)
             }
         case .profile:
             if let rows = a.fields["items"]?.arrayValue {
@@ -223,6 +229,22 @@ public enum ProposalTool: String, CaseIterable, AssistantTool {
             return item
         }
         return check
+    }
+    /// A two-sided move needs both accounts; a one-sided one must not carry a second account.
+    /// The error goes back to the model, which then asks the user for the missing side.
+    private static func otherAccount(_ row: Arguments, nature: Nature, account: UUID, in ledger: Ledger) throws -> UUID? {
+        let other = try row.optionalUUID("other_account")
+        guard nature.paired else {
+            guard other == nil else { throw YubaiError.invalid("只有资金移动需要 other_account。") }
+            return nil
+        }
+        guard let other else {
+            throw YubaiError.invalid("\(nature.label)需要两边的账户：请先问用户另一边是哪个账户（例如还的是哪张信用卡），拿到后再提出补记，不要只记一边。")
+        }
+        guard other != account, ledger.accounts.contains(where: { $0.id == other }) else {
+            throw YubaiError.invalid("other_account 需要另一个已有账户。")
+        }
+        return other
     }
     private static func resolvedPairNature(a: UUID, b: UUID, requested: Nature, in ledger: Ledger) -> Nature {
         guard requested.paired, a != b,

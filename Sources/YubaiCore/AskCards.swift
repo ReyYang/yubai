@@ -115,6 +115,17 @@ public struct AskApproval: Equatable, Sendable {
     public let facts: [AskFact]
     /// The entry 修改 opens: the original bill for an offset, otherwise the first touched entry.
     public let editEntryID: UUID?
+    /// One line per proposed item, 改前 → 改后 where the item changes a field. The card shows the first
+    /// `collapsedCount` facts and opens these when the change has more items than that.
+    public let details: [String]
+    public static let collapsedCount = 3
+    /// The card offers 展开 only when facts alone cannot show every item.
+    public var needsExpansion: Bool { details.count > Self.collapsedCount }
+
+    init(title: String, action: String, change: AskChange, facts: [AskFact], editEntryID: UUID?, details: [String]) {
+        self.title = title; self.action = action; self.change = change; self.facts = facts
+        self.editEntryID = editEntryID; self.details = details
+    }
 
     public static func make(_ proposed: ChangeSet, ledger: Ledger, now: Date) -> AskApproval {
         let change = proposed.confirmingAmounts()
@@ -124,6 +135,7 @@ public struct AskApproval: Equatable, Sendable {
         let line = AskChange(label: "还能花", from: before, to: after,
                              deferredTo: added.count == change.items.count ? AskChange.deferredDate(added, before: before, after: after, now: now) : nil)
         let entries = Dictionary(ledger.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let details = change.preview(in: ledger, showPreviousValues: true)
         // A refund draft linked to an existing expense: 报销 or 退款 到账.
         for case .linkRefund(let refundID, let originalID) in change.items {
             guard let original = entries[originalID],
@@ -142,17 +154,48 @@ public struct AskApproval: Equatable, Sendable {
             }
             let day = ManualBookkeeping.dayLabel(original.date, now: now)
             return AskApproval(title: "把到账的 \(Money.text(draft.amount, currency: false)) 冲抵\(day)的\(original.displayTitle)",
-                               action: "确认冲抵", change: line, facts: facts, editEntryID: original.id)
+                               action: "确认冲抵", change: line, facts: facts, editEntryID: original.id, details: details)
         }
         let touched = change.items.flatMap(\.entryIDs).compactMap { entries[$0] }
         return AskApproval(title: change.reason, action: "确认", change: line,
-                           facts: touched.prefix(3).map { AskFact(key: monthDay($0.date), value: $0.displayTitle + " " + Money.text($0.amount, currency: false)) },
-                           editEntryID: touched.first?.id)
+                           facts: touched.prefix(collapsedCount).map { AskFact(key: monthDay($0.date), value: $0.displayTitle + " " + Money.text($0.amount, currency: false)) },
+                           editEntryID: touched.first?.id, details: details)
     }
 
     static func monthDay(_ date: Date) -> String {
         let parts = Dates.calendar.dateComponents([.month, .day], from: date)
         return "\(parts.month ?? 1)月\(parts.day ?? 1)日"
+    }
+}
+
+/// What 确认 actually did: every item, some of them, or none. `ChangeSet.apply` reports each skipped item
+/// with its reason; the card and the toast repeat them instead of always saying 已改好.
+public enum AskApplyOutcome: Equatable, Sendable {
+    case applied
+    case partial(applied: Int, skipped: [String])
+    case none(skipped: [String])
+
+    public init(total: Int, skipped: [String]) {
+        if skipped.isEmpty { self = .applied }
+        else if skipped.count >= total { self = .none(skipped: skipped) }
+        else { self = .partial(applied: total - skipped.count, skipped: skipped) }
+    }
+    /// The line left on the card. `done` is the card's own verb (已改好 / 已冲抵).
+    public func summary(done: String) -> String {
+        switch self {
+        case .applied: done
+        case .partial(let applied, let skipped): "改好 \(applied) 项，跳过 \(skipped.count) 项"
+        case .none: "没有改动"
+        }
+    }
+    /// The toast: the summary plus why each item was skipped.
+    public func message(done: String) -> String {
+        switch self {
+        case .applied: return done
+        case .partial(_, let skipped), .none(let skipped):
+            let reasons = skipped.map { $0.hasPrefix("已跳过：") ? String($0.dropFirst(4)) : $0 }
+            return summary(done: done) + "：" + reasons.joined(separator: "；")
+        }
     }
 }
 

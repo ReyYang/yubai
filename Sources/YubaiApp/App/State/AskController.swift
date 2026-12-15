@@ -19,6 +19,8 @@ import YubaiDesignSystem
     /// Short factual cause shown at the bottom of a local fallback card (4B).
     private(set) var failureReason: String? = nil
     var draft = ""
+    /// What 确认 did to each applied change card (全部生效 / 部分跳过 / 未生效), keyed by change id.
+    private(set) var outcomes: [UUID: AskApplyOutcome] = [:]
     @ObservationIgnored private var session = AskYubaiSession()
     @ObservationIgnored private var day = Dates.day(Dates.now)
     @ObservationIgnored private var ledgerID: UUID?
@@ -32,7 +34,10 @@ import YubaiDesignSystem
 
     func reset() {
         cancel(); messages = []; session = AskYubaiSession(); day = Dates.day(Dates.now); failed = false; failureReason = nil; draft = ""
+        outcomes = [:]
     }
+
+    func record(_ outcome: AskApplyOutcome, for changeID: UUID) { outcomes[changeID] = outcome }
 
     func cancel() { task?.cancel(); task = nil; busy = false }
 

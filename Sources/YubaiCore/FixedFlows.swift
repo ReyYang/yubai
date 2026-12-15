@@ -6,13 +6,18 @@ struct FixedFlowPayments {
     var rentPaid: [FixedFlowPaymentKey: Int64] = [:]; var rentReceived: [FixedFlowPaymentKey: Int64] = [:]
     var latest: [UUID: Entry] = [:]
     init(in ledger: Ledger, now: Date = .distantFuture) {
+        let rents = Dictionary(ledger.rents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for entry in ledger.entries where entry.deletedAt == nil && entry.date <= now {
             if let id = entry.planID, let date = entry.occurrence {
                 plans[FixedFlowPaymentKey(id: id, day: Dates.day(date)), default: 0] += entry.amount
                 if latest[id] == nil || entry.date > latest[id]!.date || (entry.date == latest[id]!.date && (entry.recordedAt ?? entry.date) > (latest[id]!.recordedAt ?? latest[id]!.date)) { latest[id] = entry }
             }
             if let id = entry.rentID, let date = entry.rentPeriod {
-                if entry.nature == .expense { rentPaid[FixedFlowPaymentKey(id: id, day: Dates.day(date)), default: 0] += entry.amount }
+                if entry.nature == .expense {
+                    // Older links stored the 1st of the month; count them against that month's real due day.
+                    let due = rents[id]?.paymentDueDay(for: date) ?? Dates.day(date)
+                    rentPaid[FixedFlowPaymentKey(id: id, day: due), default: 0] += entry.amount
+                }
                 if entry.nature == .contribution {
                     let month = Dates.calendar.dateInterval(of: .month, for: date)!.start
                     rentReceived[FixedFlowPaymentKey(id: id, day: month), default: 0] += entry.amount
@@ -423,5 +428,24 @@ extension FixedFlows {
             $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date > $1.date
         }.prefix(12))
         return History(entries: rows, average: rows.isEmpty ? 0 : rows.reduce(0) { $0 + $1.amount } / Int64(rows.count))
+    }
+}
+
+extension Rent {
+    /// The landlord payment a rent expense settles: the due day itself, or the one due day in that calendar
+    /// month (季付 / 年付 fall due once every few months). Roommate shares are per month and never use this.
+    /// `nil` when no payment of this rent falls in that month.
+    public func paymentDueDay(for period: Date) -> Date? {
+        let target = Dates.day(period)
+        guard let month = Dates.calendar.dateInterval(of: .month, for: target), monthsPerPayment > 0 else { return nil }
+        let anchor = Dates.day(nextDueDate)
+        let monthsAway = Dates.calendar.dateComponents([.month], from: Dates.calendar.dateInterval(of: .month, for: anchor)?.start ?? anchor, to: month.start).month ?? 0
+        // Due days repeat every `monthsPerPayment` months from `nextDueDate`, forwards and backwards.
+        let steps = monthsAway >= 0 ? monthsAway / monthsPerPayment : -((-monthsAway + monthsPerPayment - 1) / monthsPerPayment)
+        for step in [steps - 1, steps, steps + 1] {
+            let due = Dates.day(Dates.addMonths(step * monthsPerPayment, to: nextDueDate))
+            if month.contains(due) { return due }
+        }
+        return nil
     }
 }

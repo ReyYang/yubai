@@ -318,19 +318,22 @@ private struct AskApprovalView: View {
             let card = YubaiCore.AskApproval.make(change, ledger: store.ledger.current, now: store.ledger.financialNow)
             let line = AskDisplay.change(card.change, currency: true)
             AskApprovalCard(title: card.title, change: card.change.deferredTo == nil ? (line.label, line.from, line.to, card.change.better) : nil,
-                            facts: card.facts, action: card.action,
+                            facts: card.facts, details: card.needsExpansion ? card.details : [], action: card.action,
                             onEdit: { if let id = card.editEntryID { store.requestCapture(.editEntry(id)) } },
                             onConfirm: { confirm(card) })
         } else {
-            AskDoneLine(text: change.items.contains { if case .linkRefund = $0 { return true }; return false } ? "已冲抵" : "已改好")
+            let done = change.items.contains { if case .linkRefund = $0 { return true }; return false } ? "已冲抵" : "已改好"
+            AskDoneLine(text: (store.ask.outcomes[change.id] ?? .applied).summary(done: done))
         }
     }
 
     private func confirm(_ card: YubaiCore.AskApproval) {
-        // The generic entry toast would read 已记下 1 笔; this change is an offset.
-        if store.apply(change.confirmingAmounts(), label: "问余白修改", silently: true) {
-            store.navigation.toast = card.action == "确认" ? "已改好" : card.action.replacingOccurrences(of: "确认", with: "已")
-        }
+        // Silent: the generic entry toast would read 已记下 1 笔, and its 已改好 would hide skipped items.
+        guard let skipped = store.applyReporting(change.confirmingAmounts(), label: "问余白修改", silently: true) else { return }
+        let outcome = AskApplyOutcome(total: change.items.count, skipped: skipped)
+        store.ask.record(outcome, for: change.id)
+        let done = card.action == "确认" ? "已改好" : card.action.replacingOccurrences(of: "确认", with: "已")
+        store.navigation.toast = outcome.message(done: done)
     }
 }
 
