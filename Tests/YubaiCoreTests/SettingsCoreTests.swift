@@ -176,7 +176,9 @@ final class SettingsCoreTests: XCTestCase {
         XCTAssertEqual(ledger.accounts[0].anchorBalance, -321_680)
         try Accounts.update(id, .init(name: "信用卡"), in: &ledger, now: now)
         XCTAssertEqual(ledger.accounts[0].name, "信用卡"); XCTAssertEqual(ledger.accounts[0].creditLimit, 3_000_000)
-        try Accounts.archive(id, in: &ledger, now: now)
+        // YHU-34: money still owed would vanish from every list, so the balance is cleared first.
+        XCTAssertThrowsError(try Accounts.archive(id, in: &ledger, now: now))
+        try Accounts.archive(id, clearBalance: true, in: &ledger, now: now)
         XCTAssertTrue(ledger.accounts[0].archived)
     }
 
@@ -194,7 +196,7 @@ final class SettingsCoreTests: XCTestCase {
         XCTAssertEqual(OverviewAnalytics.assets(in: ledger, now: now).investments.map(\.id), [fundID])
         XCTAssertTrue(EntrySaveMapper.selectableAccounts(in: ledger).contains { $0.id == fundID })
 
-        try Accounts.archive(fundID, in: &ledger, now: now)
+        try Accounts.archive(fundID, clearBalance: true, in: &ledger, now: now)
 
         XCTAssertTrue(ledger.accounts.first { $0.id == fundID }?.archived == true)
         XCTAssertTrue(OverviewAnalytics.assets(in: ledger, now: now).investments.isEmpty)
@@ -239,7 +241,8 @@ final class SettingsCoreTests: XCTestCase {
         let start = d("2026-11-01 12:00"), later = d("2026-11-20 12:00")
         let old = try Accounts.add(.init(name: "投资", kind: .bank, balance: 1_000_00), in: &ledger, now: start)
         ledger.entries.append(Entry(date: d("2026-11-05 12:00"), amount: 200_00, accountID: old, title: "旧账"))
-        try Accounts.archive(old, in: &ledger, now: d("2026-11-10 12:00"))
+        // An account archived by an older build may still hold money (YHU-34 now clears it first).
+        ledger.accounts[0].archived = true
         let new = try Accounts.add(.init(name: "投资", kind: .bank, balance: 500_00), in: &ledger, now: later)
         ledger.entries.append(Entry(date: d("2026-11-21 12:00"), amount: 30_00, accountID: new, title: "新账"))
         XCTAssertNoThrow(try ledger.validate())

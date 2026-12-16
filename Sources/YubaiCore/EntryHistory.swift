@@ -90,6 +90,7 @@ public enum RecentlyDeleted {
         guard !isMergeEvidence(ledger.entries[index], kept: kept) else { throw YubaiError.invalid("这笔已并入一笔转账") }
         try FixedFlows.checkRestorable([id], in: ledger)
         ledger.entries[index].deletedAt = nil; ledger.entries[index].mergedIntoID = nil
+        Reconciliation.syncAnchor(with: ledger.entries[index], restoring: true, in: &ledger)
     }
     @discardableResult public static func purge(in ledger: inout Ledger, now: Date = Dates.now, calendar: Calendar = Dates.calendar) -> Int {
         let cutoff = cutoff(now: now, calendar: calendar); let count = ledger.entries.count

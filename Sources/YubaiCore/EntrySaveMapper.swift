@@ -459,7 +459,16 @@ public enum EntrySaveMapper {
         edited.accountID = draft.accountID
         // A matched far-side posting day belongs to that account only; another destination posts on the bill's date.
         if draft.otherAccountID != original.otherAccountID { edited.otherDate = nil }
+        // YHU-34: moved to another day, both sides move together, so one side never lands across its account's check alone.
+        else if let far = original.otherDate, !Dates.calendar.isDate(edited.date, inSameDayAs: original.date) {
+            edited.otherDate = far.addingTimeInterval(edited.date.timeIntervalSince(original.date))
+        }
         edited.otherAccountID = draft.otherAccountID
+        let sides = Set([edited.accountID, edited.otherAccountID].compactMap { $0 })
+        edited.inReconciledBalance = edited.inReconciledBalance.flatMap { ids in
+            let kept = ids.filter(sides.contains)
+            return kept.isEmpty ? nil : kept
+        }
         edited.intoFixedSavings = draft.intoFixedSavings
         edited.fromReserve = draft.fromReserve
         edited.savingsSide = draft.savingsSide
@@ -483,6 +492,12 @@ public enum EntrySaveMapper {
         edited.subcategory = draft.subcategory
         edited.subcategoryUserEdited = true
         if !input.purpose.isEmpty && input.purpose != original.displayTitle { edited.purpose = input.purpose }
+        // YHU-34: a 调整 is what a balance check worked out. Turned into spending or given another amount, day or account,
+        // the checked balance and the history behind it would no longer agree; checking the balance again is the way.
+        if original.kind == .adjustment, edited.nature != original.nature || edited.amount != original.amount
+            || edited.accountID != original.accountID || edited.date != original.date {
+            throw YubaiError.invalid("余额校准跟着核对余额走，不能改成收支或改金额、日期、账户；要改请重新核对余额。")
+        }
         if edited.nature != original.nature {
             edited.relatedEntryID = nil
             edited.planID = nil
@@ -731,6 +746,77 @@ public enum EntrySaveMapper {
                 }
             }
             return change
+        }
+    }
+}
+
+/// YHU-34: what 记下 asks before a new bill is written. A balance checked earlier the same day may already hold the bill
+/// (a 转账 / 还款 typed in afterwards, or a bill deleted and typed again): only the person knows, so the sheet asks once
+/// instead of a hidden second-level timestamp deciding. A repayment that leaves a card holding a large overpayment is
+/// usually a slip of the amount or the card.
+public struct EntrySaveCheck: Equatable, Sendable {
+    /// Accounts checked earlier today whose checked balance may already hold this bill.
+    public var reconciledAccounts: [Account] = []
+    /// The card a repayment would leave in credit, and by how much.
+    public var overpaidCard: Account?
+    public var overpayment: Int64 = 0
+    public init() {}
+    /// Below this, a card left in credit is rounding or a refund on its way, not a slip.
+    public static let overpaymentNotice: Int64 = 10_000
+
+    /// `heldIn`: accounts the person already said hold this bill in their checked balance. Their balance does not move,
+    /// so a card among them is never warned about an overpayment.
+    public static func check(_ change: ChangeSet, in ledger: Ledger, now: Date, heldIn: Set<UUID> = []) -> EntrySaveCheck {
+        var result = EntrySaveCheck()
+        let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
+        for case .addEntry(let draft) in change.items {
+            var entry = Entry(date: draft.date, amount: draft.amount, nature: draft.nature, accountID: draft.accountID, title: draft.title)
+            entry.otherAccountID = draft.otherAccountID
+            entry.recordedAt = now
+            for id in [draft.accountID, draft.otherAccountID].compactMap({ $0 }) {
+                guard let account = accountsByID[id], !account.archived else { continue }
+                if mayAlreadyHold(entry, account: account, in: ledger, now: now), !result.reconciledAccounts.contains(where: { $0.id == id }) {
+                    result.reconciledAccounts.append(account)
+                }
+                let delta = entry.delta(for: id)
+                let held = heldIn.contains(id) && result.reconciledAccounts.contains(where: { $0.id == id })
+                if account.kind == .credit, !held, delta > 0, entry.date <= now, result.overpaidCard == nil {
+                    let before = Finance.balance(account, in: ledger, at: now)
+                    let after = before + delta
+                    if after >= overpaymentNotice, after > before {
+                        result.overpaidCard = account
+                        result.overpayment = after
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    /// Same day as the account's latest check (not its opening), on or before now, and either a move between accounts
+    /// or the same amount as a bill on that account that was inside the checked balance and has been deleted since.
+    static func mayAlreadyHold(_ entry: Entry, account: Account, in ledger: Ledger, now: Date) -> Bool {
+        let anchor = account.anchorDate
+        guard account.reconciled, anchor <= now, entry.date <= now,
+              Dates.day(entry.date) == Dates.day(anchor),
+              account.openingDate.map({ abs($0.timeIntervalSince(anchor)) >= 1 }) ?? true else { return false }
+        if entry.nature.paired { return true }
+        return ledger.entries.contains { old in
+            guard let deleted = old.deletedAt, deleted >= anchor, old.amount == entry.amount, old.delta(for: account.id) != 0 else { return false }
+            let posting = old.postingDate(for: account.id)
+            return Dates.day(posting) == Dates.day(anchor) && !account.includes(old, posting: posting)
+        }
+    }
+
+    /// The person said the bill was already in these accounts' checked balances: it is kept as a record only there.
+    public static func markInReconciledBalance(_ change: ChangeSet, accountIDs: [UUID], in ledger: inout Ledger) {
+        guard !accountIDs.isEmpty else { return }
+        let ids = Set(change.items.compactMap { item -> UUID? in if case .addEntry(let draft) = item { return draft.id }; return nil })
+        for index in ledger.entries.indices where ids.contains(ledger.entries[index].id) {
+            let entry = ledger.entries[index]
+            let sides = Set([entry.accountID, entry.otherAccountID].compactMap { $0 })
+            let kept = accountIDs.filter(sides.contains)
+            ledger.entries[index].inReconciledBalance = kept.isEmpty ? nil : kept
         }
     }
 }

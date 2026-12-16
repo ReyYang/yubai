@@ -323,27 +323,154 @@ public enum Accounts {
         guard let index = ledger.accounts.firstIndex(where: { $0.id == id }) else { throw YubaiError.invalid("找不到这个账户。") }
         var next = ledger
         var account = next.accounts[index]
+        let previous = account
         if let name = change.name?.trimmingCharacters(in: .whitespacesAndNewlines) {
             guard !name.isEmpty else { throw YubaiError.invalid("请给账户起一个名称。") }
             guard !AccountFormCheck.takenNames(excluding: id, in: next).contains(name) else { throw YubaiError.invalid("已有同名账户，换一个名称。") }
             account.name = name
         }
-        if let kind = change.kind { account.kind = kind }
+        if let kind = change.kind {
+            guard kind != .receivable || previous.kind == .receivable, previous.kind != .receivable || kind == .receivable else {
+                throw YubaiError.invalid("借出待收不能改成别的账户类型。")
+            }
+            account.kind = kind
+        }
         if let limit = change.creditLimit { account.creditLimit = limit }
         if let day = change.statementDay { account.creditStatementDay = day }
         if let day = change.paymentDay { account.creditPaymentDay = day }
         if account.kind != .credit { account.creditStatementDay = nil; account.creditPaymentDay = nil; account.creditLimit = 0 }
+        // YHU-34: a card keeps what is owed negative. Typed under the other kind, the opening figure meant the same
+        // amount the other way round, so crossing the credit line turns its sign; every bill's own delta stays.
+        if (previous.kind == .credit) != (account.kind == .credit) { account.anchorBalance = -account.anchorBalance }
         next.accounts[index] = account
+        if previous.kind != account.kind { remapRoutes(touching: id, in: &next) }
         next.updatedAt = max(next.updatedAt, now)
         try next.validate()
         ledger = next
     }
 
-    /// Archived accounts keep their entries and leave 资产 and 记一笔.
-    public static func archive(_ id: UUID, in ledger: inout Ledger, now: Date) throws {
+    /// YHU-34: after an account changes kind, every two-account bill (deleted ones too) and every plan through it
+    /// reads its real 从 → 到 back and is stored again by `Nature.pairedRoute`, so 申购 becomes 转账, 转账 becomes 还款
+    /// and so on in one save. Choices that only belong to the old kind pair (存着 sides, 从存着出) are cleared.
+    static func remapRoutes(touching id: UUID, in ledger: inout Ledger) {
+        let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
+        func route(nature: Nature, accountID: UUID, otherAccountID: UUID?) -> (nature: Nature, accountID: UUID, otherAccountID: UUID, swapped: Bool)? {
+            guard nature.paired, let otherAccountID, accountID == id || otherAccountID == id else { return nil }
+            let flow = nature.directionalRoute(accountID: accountID, otherAccountID: otherAccountID)
+            guard let to = flow.to, let source = accountsByID[flow.from], let target = accountsByID[to] else { return nil }
+            var mapped = Nature.pairedRoute(from: source, to: target)
+            // Kinds that still fit keep their finer meaning (归还借款 vs 信用还款, a transfer into a card…).
+            if Nature.paired(from: source.kind, to: target.kind) == canonical(nature) { mapped.nature = nature; mapped.accountID = accountID; mapped.otherAccountID = otherAccountID }
+            return (mapped.nature, mapped.accountID, mapped.otherAccountID, mapped.accountID != accountID)
+        }
+        for index in ledger.entries.indices {
+            let entry = ledger.entries[index]
+            guard let mapped = route(nature: entry.nature, accountID: entry.accountID, otherAccountID: entry.otherAccountID) else { continue }
+            var edited = entry
+            edited.nature = mapped.nature
+            edited.accountID = mapped.accountID
+            edited.otherAccountID = mapped.otherAccountID
+            if mapped.swapped, let far = entry.otherDate {
+                // Each account keeps the day the money moved there.
+                edited.date = far
+                edited.otherDate = entry.date
+            }
+            let investment = [edited.accountID, mapped.otherAccountID].compactMap { accountsByID[$0] }.contains { $0.kind == .investment }
+            if !investment || mapped.nature != entry.nature { edited.savingsSide = nil }
+            if mapped.nature != entry.nature { edited.fromReserve = false; edited.intoFixedSavings = false }
+            ledger.entries[index] = edited
+        }
+        for index in ledger.plans.indices {
+            let plan = ledger.plans[index]
+            guard let accountID = plan.accountID,
+                  let mapped = route(nature: plan.nature, accountID: accountID, otherAccountID: plan.otherAccountID) else { continue }
+            ledger.plans[index].nature = mapped.nature
+            ledger.plans[index].accountID = mapped.accountID
+            ledger.plans[index].otherAccountID = mapped.otherAccountID
+            ledger.plans[index].inflow = mapped.nature.inflow
+        }
+        // Older plans that kept their far account only on their payments follow what those payments became.
+        let linked = Dictionary(grouping: ledger.entries.filter { $0.deletedAt == nil && $0.planID != nil }, by: { $0.planID! })
+        for index in ledger.plans.indices {
+            guard let natures = linked[ledger.plans[index].id].map({ Set($0.map(\.nature)) }), natures.count == 1,
+                  let nature = natures.first, nature != ledger.plans[index].nature, nature.paired, ledger.plans[index].nature.paired else { continue }
+            ledger.plans[index].nature = nature
+            ledger.plans[index].inflow = nature.inflow
+        }
+    }
+
+    /// The nature `Nature.paired(from:to:)` gives for the kind pair this stored nature implies.
+    private static func canonical(_ nature: Nature) -> Nature {
+        switch nature {
+        case .loanReturn: .repayment
+        case .lend: .lend
+        default: nature
+        }
+    }
+
+    /// What stands in the way of archiving (YHU-34). Money left in the account would vanish from every list while still
+    /// counted; the last cash account would leave 记一笔 nowhere to post; live fixed flows would keep posting into it.
+    public enum ArchiveBlock: Equatable, Sendable {
+        case balance(Int64)
+        case lastCashAccount
+        case fixedFlows([String])
+    }
+
+    public static func archiveBlocks(_ id: UUID, in ledger: Ledger, now: Date) -> [ArchiveBlock] {
+        guard let account = ledger.accounts.first(where: { $0.id == id && !$0.archived }) else { return [] }
+        var blocks: [ArchiveBlock] = []
+        let balance = Finance.balance(account, in: ledger, at: now)
+        if balance != 0 { blocks.append(.balance(balance)) }
+        if account.holdsCash, !ledger.activeVisibleAccounts.contains(where: { $0.id != id && $0.holdsCash }) { blocks.append(.lastCashAccount) }
+        let flows = livePlans(using: id, in: ledger).map(\.title)
+        if !flows.isEmpty { blocks.append(.fixedFlows(flows)) }
+        return blocks
+    }
+
+    private static func livePlans(using id: UUID, in ledger: Ledger) -> [Plan] {
+        ledger.plans.filter { $0.active && $0.deletedAt == nil && $0.endDate == nil && ($0.accountID == id || $0.otherAccountID == id) }
+    }
+
+    /// Archived accounts keep their entries and leave 资产 and 记一笔. `clearBalance` first records a 调整 to zero;
+    /// `stopFixedFlows` stops every live fixed flow through the account. Anything still in the way throws.
+    public static func archive(_ id: UUID, clearBalance: Bool = false, stopFixedFlows: Bool = false, in ledger: inout Ledger, now: Date) throws {
         guard let index = ledger.accounts.firstIndex(where: { $0.id == id }) else { throw YubaiError.invalid("找不到这个账户。") }
         var next = ledger
+        if !next.accounts[index].archived {
+            if clearBalance, Finance.balance(next.accounts[index], in: next, at: now) != 0 {
+                if next.accounts[index].kind == .investment {
+                    try Reconciliation.revalueInvestment(&next, accountID: id, newValue: 0, now: now)
+                } else {
+                    try Reconciliation.reconcileAccount(&next, accountID: id, actualBalance: 0, now: now)
+                }
+            }
+            if stopFixedFlows {
+                for plan in livePlans(using: id, in: next) {
+                    try FixedFlows.stop(planID: plan.id, in: next, now: now).apply(to: &next)
+                }
+            }
+            for block in archiveBlocks(id, in: next, now: now) {
+                switch block {
+                case .balance(let value): throw YubaiError.invalid("这个账户还有 \(Money.text(value))，先清零或转出再归档。")
+                case .lastCashAccount: throw YubaiError.invalid("这是最后一个现金账户，先添加另一个再归档。")
+                case .fixedFlows(let titles): throw YubaiError.invalid("「\(titles.joined(separator: "」「"))」还在用这个账户，先停掉或换账户再归档。")
+                }
+            }
+        }
         next.accounts[index].archived = true
+        next.updatedAt = max(next.updatedAt, now)
+        try next.validate()
+        ledger = next
+    }
+
+    /// Brings an archived account back into 资产 and 记一笔 as it was.
+    public static func unarchive(_ id: UUID, in ledger: inout Ledger, now: Date) throws {
+        guard let index = ledger.accounts.firstIndex(where: { $0.id == id && $0.archived }) else { throw YubaiError.invalid("找不到这个已归档账户。") }
+        var next = ledger
+        guard !AccountFormCheck.takenNames(excluding: id, in: next).contains(next.accounts[index].name) else {
+            throw YubaiError.invalid("已有同名账户，先给那个账户换个名称。")
+        }
+        next.accounts[index].archived = false
         next.updatedAt = max(next.updatedAt, now)
         try next.validate()
         ledger = next

@@ -110,7 +110,9 @@ final class Batch3OverviewRebuildTests: YubaiUITestCase {
         dismissEntrySheet(in: app)
 
         tap("reconcileAccount"); label("overviewValuationAmount", contains: "32,180.00")
-        XCTAssertFalse(element("reconcileApply").isEnabled)
+        // YHU-34: a balance that already agrees can be confirmed, which refreshes the check.
+        XCTAssertTrue(element("reconcileApply").isEnabled)
+        XCTAssertEqual(element("reconcileApply").label, "余额无误")
         XCTAssertFalse(element("keypad_+").exists)
         XCTAssertFalse(element("saveQuickEntry").exists)
         keys("32056.40")

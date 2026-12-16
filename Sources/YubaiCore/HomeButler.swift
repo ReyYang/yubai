@@ -237,7 +237,7 @@ public enum HomeButler {
     public static func confirmRent(_ bill: Occurrence, in ledger: inout Ledger, now: Date) throws {
         guard let rentID = bill.rentID, let rent = ledger.rents.first(where: { $0.id == rentID }),
               Finance.occurrences(in: ledger, now: now, days: 1).contains(bill),
-              let account = rent.accountID ?? ManualBookkeeping.defaultAccount(in: ledger)?.id else { throw YubaiError.invalid("这期账单或账户已经变了。") }
+              let account = ledger.activeAccountID(rent.accountID) ?? ManualBookkeeping.defaultAccount(in: ledger)?.id else { throw YubaiError.invalid("这期账单或账户已经变了。") }
         var next = ledger
         var entry = Entry(date: now, amount: bill.amount, nature: bill.inflow ? .contribution : .expense,
                           accountID: account, title: bill.title, category: bill.inflow ? "其他收入" : "居住")

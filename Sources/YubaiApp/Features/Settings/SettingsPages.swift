@@ -977,7 +977,7 @@ struct AccountEditView: View {
                             }
                         }
                         if !account.archived {
-                            Button { confirmingArchive = true } label: {
+                            Button { askToArchive() } label: {
                                 Text("归档这个账户").dsText(DS.Font.tTitle).foregroundStyle(DS.Color.warnInk)
                                     .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH).dsPill(DS.Color.surface)
                             }.dsPressStyle().accessibilityIdentifier("archiveAccount")
@@ -989,10 +989,13 @@ struct AccountEditView: View {
             .background(DS.Color.bg.ignoresSafeArea())
             .overlay {
                 if confirmingArchive {
-                    SettingsConfirm(consequence: "归档后不再出现在资产和记一笔里，账目保留。", action: "归档",
+                    SettingsConfirm(consequence: archiveConsequence, action: "归档",
                                     cancel: { confirmingArchive = false }) {
                         confirmingArchive = false
-                        if store.update("归档账户", entryMotion: false, { try Accounts.archive(accountID, in: &$0, now: store.ledger.financialNow) }) {
+                        // What the line above said happens is what this does: clear the balance, stop the flows (YHU-34).
+                        if store.update("归档账户", entryMotion: false, {
+                            try Accounts.archive(accountID, clearBalance: true, stopFixedFlows: true, in: &$0, now: store.ledger.financialNow)
+                        }) {
                             store.navigation.dismissedAccountID = accountID
                         }
                     }
@@ -1003,6 +1006,30 @@ struct AccountEditView: View {
             .toolbar(.hidden, for: .navigationBar)
             #endif
         }
+    }
+
+    /// The last cash account cannot go; anything else in the way is said in the confirmation and dealt with by it.
+    private func askToArchive() {
+        let blocks = Accounts.archiveBlocks(accountID, in: store.ledger.current, now: store.ledger.financialNow)
+        if blocks.contains(.lastCashAccount) {
+            store.navigation.error = "这是最后一个现金账户，先添加另一个再归档。"
+            return
+        }
+        confirmingArchive = true
+    }
+
+    private var archiveConsequence: String {
+        var lines = ["归档后不再出现在资产和记一笔里，账目保留。"]
+        for block in Accounts.archiveBlocks(accountID, in: store.ledger.current, now: store.ledger.financialNow) {
+            switch block {
+            case .balance(let value):
+                let investment = store.ledger.current.accounts.first { $0.id == accountID }?.kind == .investment
+                lines.append(investment ? "现值 " + OverviewDisplay.money(value) + " 会清零。" : "余额 " + OverviewDisplay.money(value) + " 会记一笔调整清零。")
+            case .fixedFlows(let titles): lines.append("「" + titles.joined(separator: "」「") + "」会停掉。")
+            case .lastCashAccount: break
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func row(_ name: String, _ value: String, first: Bool = false, ink: Bool = false, id: String, action: @escaping () -> Void) -> some View {
@@ -1115,13 +1142,19 @@ struct WishesHubView: View {
     }
 }
 
-/// 设置 › 账户: the same accounts and balances as 全景 · 资产, pushed with its own back.
+/// 设置 › 账户: the same accounts and balances as 全景 · 资产, pushed with its own back; archived accounts
+/// follow under 已归档, each one tap from coming back (YHU-34).
 struct SettingsAccountsPage: View {
+    @Environment(AppStore.self) private var store
+
     var body: some View {
         VStack(spacing: .zero) {
             OverviewNavigationBar(title: "账户")
             ScrollView {
-                AssetsView().padding(.horizontal, DS.Space.s20).padding(.bottom, DS.Space.s28)
+                VStack(spacing: SettingsSpec.groupGap) {
+                    AssetsView()
+                    archivedAccounts
+                }.padding(.horizontal, DS.Space.s20).padding(.bottom, DS.Space.s28)
             }.scrollIndicators(.hidden)
         }
         .background(DS.Color.bg.ignoresSafeArea())
@@ -1129,5 +1162,40 @@ struct SettingsAccountsPage: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+    }
+    @ViewBuilder private var archivedAccounts: some View {
+        let archived = store.ledger.current.archivedAccounts
+        if !archived.isEmpty {
+            VStack(alignment: .leading, spacing: .zero) {
+                Text("已归档").dsText(DS.Font.tBody).fontWeight(.semibold).foregroundStyle(DS.Color.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(height: DS.Size.chipH)
+                VStack(spacing: .zero) {
+                    ForEach(Array(archived.enumerated()), id: \.element.id) { index, account in
+                        HStack(spacing: DS.Space.s12) {
+                            DSIconView(icon: account.kind.icon, size: DS.Size.icon, color: DS.Color.ink3)
+                            Text(account.name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink3).lineLimit(1)
+                            Spacer(minLength: .zero)
+                            Button { restore(account) } label: {
+                                Text("恢复").dsText(DS.Font.tLabel).foregroundStyle(DS.Color.accentInk)
+                                    .frame(minWidth: DS.Size.tapMin, minHeight: DS.Size.tapMin).contentShape(Rectangle())
+                            }.dsPressStyle().accessibilityLabel("恢复" + account.name)
+                                .accessibilityIdentifier("restoreAccount_" + account.name)
+                        }
+                        .frame(minHeight: OverviewSpec.accountRowHeight)
+                        .overlay(alignment: .top) {
+                            if index > 0 { DS.Color.separator.frame(height: DS.Stroke.hairline) }
+                        }
+                    }
+                }.padding(.horizontal, DS.Space.s16).dsSurface(DS.Color.raised, radius: DS.Radius.m)
+            }.accessibilityIdentifier("archivedAccounts")
+        }
+    }
+
+    private func restore(_ account: Account) {
+        let now = store.ledger.financialNow
+        if store.update("恢复账户", entryMotion: false, showToast: false, { try Accounts.unarchive(account.id, in: &$0, now: now) }) {
+            store.navigation.toast = "已恢复「\(account.name)」"
+        }
     }
 }

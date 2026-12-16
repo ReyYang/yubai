@@ -276,7 +276,8 @@ public struct TodayEntries: Equatable, Sendable {
     public init(in ledger: Ledger, now: Date = Dates.now) {
         let start = Dates.day(now); let end = Dates.addDays(1, to: start)
         for entry in ledger.entries where entry.deletedAt == nil && entry.date >= start && entry.date < end && entry.date <= now {
-            count += 1; net += entry.nature.inflow ? entry.amount : -entry.amount
+            count += 1
+            net = HomeBillList.net([entry]) + net
             if latest == nil || (entry.recordedAt ?? entry.date) > (latest!.recordedAt ?? latest!.date) { latest = entry }
         }
     }

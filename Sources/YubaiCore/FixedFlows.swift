@@ -153,8 +153,10 @@ extension FixedFlows {
     }
 
     private static func canSettle(_ plan: Plan, source: UUID, destination: UUID?, in ledger: Ledger) -> Bool {
+        // An archived account takes no new postings on either side (YHU-34).
+        guard ledger.activeAccountID(source) != nil else { return false }
         guard let destination else { return plan.nature != .investBuy }
-        guard destination != source, let target = ledger.accounts.first(where: { $0.id == destination }) else { return false }
+        guard destination != source, let target = ledger.accounts.first(where: { $0.id == destination && !$0.archived }) else { return false }
         guard let required = plan.nature.requiredPairedDestination else { return true }
         return target.kind == required && ledger.accounts.contains {
             $0.id == source && ($0.kind == .cash || $0.kind == .bank)
@@ -165,7 +167,15 @@ extension FixedFlows {
         guard let plan = ledger.plans.first(where: { $0.id == planID && $0.active }), plan.occurrenceIndex(on: occurrence) != nil else { throw YubaiError.invalid("找不到这期固定收付。") }
         let payments = FixedFlowPayments(in: ledger, now: now); let remaining = payments.remaining(for: plan, on: occurrence)
         guard remaining > 0 else { throw YubaiError.invalid(plan.inflow ? "这期已经收到了。" : "这期已经付了。") }
-        guard let account = accountID ?? plan.accountID ?? ManualBookkeeping.defaultAccount(in: ledger, nature: plan.nature)?.id else { throw YubaiError.invalid("先添加一个收付款账户。") }
+        // A plan's payments stay on its own account; one since archived takes no new postings (YHU-34).
+        if let accountID, ledger.activeAccountID(accountID) == nil {
+            throw YubaiError.invalid(ledger.accounts.contains { $0.id == accountID } ? "这个账户已归档，换个账户再记。" : "找不到这个账户。")
+        }
+        if accountID == nil, plan.accountID != nil, ledger.activeAccountID(plan.accountID) == nil {
+            throw YubaiError.invalid("「\(plan.title)」用的账户已归档，先给它换个账户。")
+        }
+        guard let account = accountID ?? ledger.activeAccountID(plan.accountID)
+                ?? ManualBookkeeping.defaultAccount(in: ledger, nature: plan.nature)?.id else { throw YubaiError.invalid("先添加一个收付款账户。") }
         let destination = settlementDestination(for: plan, in: ledger)
         guard canSettle(plan, source: account, destination: destination, in: ledger) else {
             throw YubaiError.invalid("请核对固定收付的目标账户。")
@@ -251,7 +261,7 @@ extension FixedFlows {
             guard let id = occurrence.planID, let plan = plans[id], let account = plan.accountID,
                   !scheduled.contains(FixedFlowPaymentKey(id: id, day: Dates.day(occurrence.date))),
                   !removed.contains(FixedFlowPaymentKey(id: id, day: Dates.day(occurrence.date))),
-                  ledger.accounts.contains(where: { $0.id == account }),
+                  ledger.accounts.contains(where: { $0.id == account && !$0.archived }),
                   Dates.day(occurrence.date) >= Dates.day(plan.autoPaySince ?? plan.dueDate), Dates.day(occurrence.date) <= today else { return nil }
             let destination = settlementDestination(for: plan, in: ledger)
             guard canSettle(plan, source: account, destination: destination, in: ledger) else { return nil }

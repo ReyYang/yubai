@@ -270,8 +270,10 @@ public enum Finance {
         let expectedIncome = occurrences.filter(\.inflow).reduce(Int64(0)) { $0 + $1.amount }
         var warnings: [String] = []
         if accounts.isEmpty { warnings.append("还没有账户") }
-        if accounts.contains(where: { !$0.reconciled }) { warnings.append("有账户还没对过账。") }
-        if ledger.visibleAccounts.contains(where: { now.timeIntervalSince($0.anchorDate) > 14 * 86400 }) { warnings.append("部分账户上次对账已超过 14 天，请补齐账单。") }
+        // Archived accounts keep their money in the totals above but never ask to be checked again (YHU-34).
+        let active = ledger.activeVisibleAccounts
+        if active.contains(where: { !$0.reconciled }) { warnings.append("有账户还没对过账。") }
+        if active.contains(where: { now.timeIntervalSince($0.anchorDate) > 14 * 86400 }) { warnings.append("部分账户上次对账已超过 14 天，请补齐账单。") }
         if entries.contains(where: { $0.nature.uncertain }) { warnings.append("有账目没写用途，请补上。") }
         if occurrences.contains(where: \.overdue) { warnings.append("有固定收付已到期，请确认是否已付。") }
         if entries.contains(where: { $0.nature.paired && $0.otherAccountID == nil }) { warnings.append("有转账没选另一账户，请补上。") }
@@ -374,7 +376,7 @@ public enum Finance {
     public static func assessPurchase(_ ledger: Ledger, amount: Int64, title purchaseTitle: String = "", category: String? = nil, subcategory: String? = nil, now: Date = Dates.now) -> PurchaseAssessment {
         let f = funds(ledger, now: now); let rawAfter = f.spendable.rawR - amount
         let after = max(0, rawAfter), deficit = max(0, -rawAfter - f.spendable.remainingSaving)
-        let incomplete = ledger.accounts.isEmpty || ledger.accounts.contains { !$0.reconciled } || !f.warnings.isEmpty
+        let incomplete = ledger.accounts.isEmpty || ledger.activeVisibleAccounts.contains { !$0.reconciled } || !f.warnings.isEmpty
         let severity = deficit > 0 ? 2 : (rawAfter < 0 || incomplete || amount > f.available / 3 ? 1 : 0)
         let title = deficit > 0 ? "先别买" : rawAfter < 0 ? "等等再说" : (incomplete ? "买前先核对明细" : "已知安排内，可以承受")
         let explanation = deficit > 0 ? "买了以后，要付的账单还差 \(Money.text(deficit))。" : rawAfter < 0 ? "买了以后会超支 \(Money.text(-rawAfter))。" : "买了以后还能花 \(Money.text(after))。"

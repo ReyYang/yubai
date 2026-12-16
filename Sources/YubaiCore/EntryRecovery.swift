@@ -157,6 +157,7 @@ public struct EntryRecovery: Equatable, Sendable {
         let original = next.entries[index]
         var deleted: Set<UUID> = [id]
         next.entries[index].deletedAt = now
+        Reconciliation.syncAnchor(with: original, restoring: false, in: &next)
         if original.nature == .expense {
             for index in next.entries.indices where next.entries[index].relatedEntryID == id
                 && next.entries[index].nature == .refund && next.entries[index].deletedAt == nil {
@@ -180,6 +181,7 @@ public struct EntryRecovery: Equatable, Sendable {
         for index in next.entries.indices where ids.contains(next.entries[index].id)
             && next.entries[index].deletedAt.map({ abs($0.timeIntervalSince(deletedAt)) < 1 }) == true {
             next.entries[index].deletedAt = nil
+            Reconciliation.syncAnchor(with: next.entries[index], restoring: true, in: &next)
             restored = true
         }
         guard restored else { throw YubaiError.invalid("这笔账单已不在最近删除里。") }

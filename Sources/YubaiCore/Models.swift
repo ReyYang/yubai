@@ -61,6 +61,16 @@ public enum Dates {
         return (year == calendar.component(.year, from: now) ? "" : "\(year)年") + monthDay(date)
     }
     public static func day(_ d: Date) -> Date { calendar.startOfDay(for: d) }
+    /// `day`'s date at `time`'s time of day (YHU-34): picking a day in the calendar never resets a bill to midnight,
+    /// so picking its own day again changes nothing and an imported bill never falls before that day's balance check.
+    public static func keepingTime(of time: Date, on day: Date) -> Date {
+        let start = Self.day(day)
+        if calendar.isDate(time, inSameDayAs: start) { return time }
+        let offset = time.timeIntervalSince(Self.day(time))
+        let moved = start.addingTimeInterval(offset)
+        // A day shorter than the offset (clock change) keeps to the same day.
+        return calendar.isDate(moved, inSameDayAs: start) ? moved : start
+    }
     public static func addDays(_ n: Int, to date: Date) -> Date { calendar.date(byAdding: .day, value: n, to: date)! }
     public static func addMonths(_ n: Int, to date: Date) -> Date { calendar.date(byAdding: .month, value: n, to: date)! }
     public static func text(_ d: Date, time: Bool = false) -> String {
@@ -124,15 +134,18 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
     }
     /// Date-only in-app entries recorded after reconciliation still move that day's balance.
     /// Earlier posting days are already included in the anchor; imports use posting time alone.
-    public func includes(_ entry: Entry, posting: Date) -> Bool {
-        Self.includes(entry, posting: posting, after: anchorDate)
-    }
     /// 存着 replay boundary: only history before the opening baseline is excluded, never later reconciliations.
     func includesInSavings(_ entry: Entry, posting: Date) -> Bool {
         Self.includes(entry, posting: posting, after: savingsBaseline)
     }
     private static func includes(_ entry: Entry, posting: Date, after anchor: Date) -> Bool {
         posting > anchor || (entry.recordedAt.map { $0 > anchor && Dates.day(posting) >= Dates.day(anchor) } ?? false)
+    }
+    /// YHU-34: whether the bill moves this account's balance. A bill the person said was already in the balance they
+    /// checked that day stays out while it still posts on or before the checked day; any later day counts as usual.
+    public func includes(_ entry: Entry, posting: Date) -> Bool {
+        if entry.inReconciledBalance?.contains(id) == true, Dates.day(posting) <= Dates.day(anchorDate) { return false }
+        return Self.includes(entry, posting: posting, after: anchorDate)
     }
 }
 
@@ -147,6 +160,8 @@ public enum Nature: String, Codable, CaseIterable, Identifiable, Sendable {
         case .adjustmentIn, .adjustmentOut: "调整"; case .unknownIn: "没写用途的进账"; case .unknownOut: "没写用途的出账"
         }
     }
+    /// The 性质 cell Yubai's own CSV writes: 调整 says which way, so a re-import never turns 调减 into 调增 (YHU-34).
+    public var exportLabel: String { switch self { case .adjustmentIn: "调增"; case .adjustmentOut: "调减"; default: label } }
     public var categoryIncome: Bool { self != .refund && inflow }
     public var inflow: Bool { [.income, .borrow, .loanRecovery, .refund, .contribution, .investSell, .adjustmentIn, .unknownIn].contains(self) }
     public var paired: Bool { [.transfer, .repayment, .investBuy, .investSell, .borrow, .lend, .loanReturn, .loanRecovery].contains(self) }
@@ -184,6 +199,7 @@ public enum Nature: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
     public var uncertain: Bool { self == .unknownIn || self == .unknownOut }
+    public var isAdjustment: Bool { self == .adjustmentIn || self == .adjustmentOut }
     public var symbol: String {
         switch self { case .income: "arrow.down.left"; case .expense: "arrow.up.right"; case .refund: "arrow.uturn.backward"; case .contribution: "person.2"; default: paired ? "arrow.left.arrow.right" : "circle.dotted" }
     }
@@ -242,13 +258,15 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
     public var rentID: UUID?; public var rentPeriod: Date?
     public var attachmentID: UUID?; public var classificationReason: String = "手动选择"
     public var otherDate: Date?; public var mergedIntoID: UUID?; public var personalExpense: Int64?
+    /// YHU-34: accounts whose balance, checked the same day, already holds this bill (再记一遍的明细). Nil: none.
+    public var inReconciledBalance: [UUID]?
     public init(date: Date = Dates.now, amount: Int64, nature: Nature = .expense, accountID: UUID, title: String, category: String = Classification.pendingCategory, intoFixedSavings: Bool = false, fromReserve: Bool = false, savingsSide: SavingsSide? = nil) {
         self.date = date; self.amount = amount; self.nature = nature; self.accountID = accountID; self.title = title; self.category = category
         self.intoFixedSavings = (nature == .income || nature == .transfer || nature == .investSell) && intoFixedSavings
         self.fromReserve = (nature == .expense || nature == .investBuy || nature == .transfer) && fromReserve
         self.savingsSide = savingsSide
     }
-    private enum CodingKeys: String, CodingKey { case fromReserve, spreadFrom, intoFixedSavings, savingsSide, pendingRecovery, recoveryParticipants, recoveryParticipantID, recoveryIntoReserve, countsFromCycleStart, partID, id, date, amount, recordedAt, nature, accountID, otherAccountID, title, category, note, purpose, subcategory, subcategoryUserEdited, source, externalID, batchID, sourceIdentity, quickCapture, sourceRow, fingerprint, userEdited, deletedAt, relatedEntryID, planID, occurrence, rentID, rentPeriod, attachmentID, classificationReason, otherDate, mergedIntoID, personalExpense }
+    private enum CodingKeys: String, CodingKey { case fromReserve, spreadFrom, intoFixedSavings, savingsSide, pendingRecovery, recoveryParticipants, recoveryParticipantID, recoveryIntoReserve, countsFromCycleStart, partID, id, date, amount, recordedAt, nature, accountID, otherAccountID, title, category, note, purpose, subcategory, subcategoryUserEdited, source, externalID, batchID, sourceIdentity, quickCapture, sourceRow, fingerprint, userEdited, deletedAt, relatedEntryID, planID, occurrence, rentID, rentPeriod, attachmentID, classificationReason, otherDate, mergedIntoID, personalExpense, inReconciledBalance }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
@@ -295,6 +313,7 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
         otherDate = try c.decodeIfPresent(Date.self, forKey: .otherDate)
         mergedIntoID = try c.decodeIfPresent(UUID.self, forKey: .mergedIntoID)
         personalExpense = try c.decodeIfPresent(Int64.self, forKey: .personalExpense)
+        inReconciledBalance = try c.decodeIfPresent([UUID].self, forKey: .inReconciledBalance).flatMap { $0.isEmpty ? nil : $0 }
     }
     public func encode(to encoder: Encoder) throws {
         // All omitted values already have explicit defaults in init(from:).
@@ -331,6 +350,7 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(recoveryParticipantID, forKey: .recoveryParticipantID)
         try c.encodeIfPresent(recoveryIntoReserve, forKey: .recoveryIntoReserve)
         try c.encodeIfPresent(countsFromCycleStart, forKey: .countsFromCycleStart)
+        if let inReconciledBalance, !inReconciledBalance.isEmpty { try c.encode(inReconciledBalance, forKey: .inReconciledBalance) }
     }
     public func delta(for account: UUID) -> Int64 {
         if accountID == account { return nature.inflow ? amount : -amount }
@@ -1420,7 +1440,8 @@ public struct Ledger: Codable, Equatable, Sendable {
                   e.countsFromCycleStart.map(dateValid) ?? true,
                   e.spreadFrom.map({ dateValid($0) && Dates.day($0) <= Dates.day(e.date) }) ?? true,
                   e.subcategory.map({ !$0.isEmpty && $0.count <= 200 && !$0.contains("/") }) ?? true,
-                  (e.purpose?.count ?? 0) <= 4000 else { throw YubaiError.invalid("交易金额、日期或账户无效。") }
+                  (e.purpose?.count ?? 0) <= 4000,
+                  e.inReconciledBalance.map({ $0.count <= 2 && $0.allSatisfy(ids.contains) }) ?? true else { throw YubaiError.invalid("交易金额、日期或账户无效。") }
             if let other = e.otherAccountID { guard ids.contains(other), other != e.accountID, e.nature.paired else { throw YubaiError.invalid("转账的两个账户必须不同且存在。") } }
             if let required = e.nature.requiredPairedDestination, let other = e.otherAccountID,
                let kind = accounts.first(where: { $0.id == other })?.kind {

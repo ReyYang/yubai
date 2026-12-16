@@ -51,6 +51,15 @@ public struct PendingRecoveries: Equatable, Sendable {
 public extension Ledger {
     /// User-facing accounts, including archived accounts for history.
     var visibleAccounts: [Account] { accounts.filter { $0.kind != .receivable } }
+    /// YHU-34: the accounts in use: not archived and not a borrower's 借出待收. Reminders, checks and defaults read these.
+    var activeVisibleAccounts: [Account] { accounts.filter { !$0.archived && $0.kind != .receivable } }
+    /// 设置 › 账户 › 已归档: what can be brought back.
+    var archivedAccounts: [Account] { accounts.filter { $0.archived && $0.kind != .receivable } }
+    /// `id` when it names an account still in use; an archived or missing one gives nil, so callers fall back.
+    func activeAccountID(_ id: UUID?) -> UUID? {
+        guard let id, accounts.contains(where: { $0.id == id && !$0.archived }) else { return nil }
+        return id
+    }
 }
 
 public enum LendingOperations {

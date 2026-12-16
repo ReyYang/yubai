@@ -116,7 +116,8 @@ public enum ButlerCards {
                 facts: [CardFact("没写用途的进账", cents: entry.amount), CardFact("入账日", Dates.text(entry.date))], title: "这笔是什么？",
                 body: "\(Money.text(entry.amount)) 的用途还没记下，可以看看原始记录。", action: .openEvidence, priority: 3))
         }
-        for account in ledger.visibleAccounts where account.anchorDate < Dates.addDays(-30, to: now) {
+        // An investment is revalued, never reconciled: its card would open a sheet that refuses it (YHU-34).
+        for account in ledger.activeVisibleAccounts where account.kind != .investment && account.anchorDate < Dates.addDays(-30, to: now) {
             let activity = ledger.activeEntries.filter { $0.delta(for: account.id) != 0 && account.includes($0, posting: $0.postingDate(for: account.id)) && $0.postingDate(for: account.id) <= now }
             guard !activity.isEmpty else { continue }
             let monthKey = String(Dates.text(now).prefix(7))
@@ -155,6 +156,10 @@ public enum ButlerCards {
             }
             if card.kind == .unknownInflow {
                 return card.evidence.contains { !asked.contains($0) && active[$0]?.nature == .unknownIn }
+            }
+            // A saved 对一下余额 for an account since archived, or an investment (revalued, never reconciled), stays hidden.
+            if case .reconcileAccount(let id) = card.action {
+                return ledger.accounts.contains { $0.id == id && !$0.archived && $0.kind != .investment }
             }
             return true
         }.sorted {
