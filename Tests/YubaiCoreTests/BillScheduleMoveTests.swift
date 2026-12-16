@@ -51,7 +51,8 @@ final class BillScheduleMoveTests: XCTestCase {
     func testMoveMatchesAndAutoLinksAtNewDate() throws {
         var ledger = billLedger(); let id = ledger.plans[0].id
         try FixedFlows.moveOccurrence(planID: id, occurrence: d("2026-11-25"), to: d("2026-11-20"), in: &ledger, now: now)
-        let entry = FutureLedgerFixture.entry(ledger, date: "2026-11-20 10:00", amount: 18_000)
+        // Automatic linking wants the plan's name on the bill (YHU-37).
+        let entry = FutureLedgerFixture.entry(ledger, date: "2026-11-20 10:00", amount: 18_000, title: "电费", category: "居住")
         ledger.entries = [entry]
         XCTAssertEqual(FixedFlows.matchingEntries(planID: id, occurrence: d("2026-11-20"), in: ledger, now: now).map(\.id), [entry.id])
         XCTAssertEqual(FixedFlows.autoLink(&ledger, addedEntryIDs: [entry.id], now: now).first?.occurrence, d("2026-11-20"))

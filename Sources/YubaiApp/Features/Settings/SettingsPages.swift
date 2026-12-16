@@ -217,8 +217,8 @@ struct RecurringView: View {
         let now = store.ledger.financialNow
         let toast = (row.inflow ? "已收到「" : "已记下「") + row.title + "」"
         _ = store.update(row.inflow ? "收到固定收入" : "记下固定支出", entryMotion: false, toast: toast) { ledger in
-            let change = try FixedFlows.settle(planID: planID, occurrence: row.date, in: ledger, now: now)
-            try change.apply(to: &ledger)
+            // A late payday goes through 记工资's confirmation, so its new period starts and the last one closes.
+            try FixedFlows.settlePending(planID: planID, occurrence: row.date, in: &ledger, now: now)
         }
     }
 

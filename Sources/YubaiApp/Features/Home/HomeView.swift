@@ -267,7 +267,8 @@ private struct HomePage: View {
         let amount = period.headlineAmount
         let days = HomeDisplay.daysLeft(period)
         let daily = HomePace.daily(available: period.available, daysLeft: days)
-        let burn = HomePace.burn(spent: period.spent, daysTotal: period.daysTotal, daysLeft: days)
+        // Everyday spending only: fixed flows and rent were already reserved in 还要付 (YHU-37).
+        let burn = HomePace.burn(spent: period.paceSpent, daysTotal: period.daysTotal, daysLeft: days)
         let projected: Int
         if fixture?.isTight == true, let today = series.amounts.last(where: { $0 > 0 }) {
             projected = HomePace.daysUntilSpent(available: period.available, perDay: today)
