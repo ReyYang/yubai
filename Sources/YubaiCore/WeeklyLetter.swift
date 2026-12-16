@@ -35,6 +35,7 @@ public enum WeeklyLetter {
     static func snapshot(_ ledger: Ledger, at date: Date) -> Ledger {
         var snapshot = ledger
         for i in snapshot.accounts.indices where snapshot.accounts[i].anchorDate > date {
+            snapshot.accounts[i].freezeSavingsBaseline()
             let account = snapshot.accounts[i]
             var earlier = account; earlier.anchorDate = date
             // Rewind only activity included in the later anchor, not entries recorded after it.

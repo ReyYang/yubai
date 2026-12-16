@@ -341,7 +341,9 @@ final class EntrySheetLogicTests: XCTestCase {
         var reconciled = ledger
         let reconciliationDate = Dates.addDays(1, to: now)
         try Reconciliation.apply(&reconciled, actual: [wallet.id: 30_000], now: reconciliationDate)
-        XCTAssertEqual(reconciled.fixedSavings, 30_000)
+        // YHU-33: reconciling no longer rewrites the 存着 base; the deposit stays itemized.
+        XCTAssertEqual(reconciled.fixedSavings, ledger.fixedSavings)
+        XCTAssertEqual(reconciled.fixedSavingsTotal(now: reconciliationDate), 30_000)
         XCTAssertEqual(Finance.spendableBreakdown(reconciled, now: reconciliationDate).available, 70_000)
         Savings.closeCycles(&reconciled, now: nextCycle)
         XCTAssertEqual(reconciled.savingHistory.last?.leftover, 0)

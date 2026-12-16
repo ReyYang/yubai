@@ -21,7 +21,8 @@ public struct SavingsTransfer: Codable, Equatable, Identifiable, Sendable {
     public var allocation: PutBackAllocation?
     public var effectiveAllocation: PutBackAllocation { allocation ?? .extra }
     /// YHU-8:「存着」与「本月先攒」周期内彻底独立，手动「存进去」不再抵扣本月先攒。
-    public var countsTowardPlan: Bool { false }
+    /// Only put-backs stored as `.cyclePlan` by the earlier model still offset their own cycle's plan (YHU-33).
+    public var countsTowardPlan: Bool { direction == .putBack && allocation == .cyclePlan }
     public var delta: Int64 { direction == .putBack ? amount : -(amount - fromSetAside) }
 
     public init(id: UUID, date: Date, cycleStart: Date, direction: Direction, amount: Int64, fromSetAside: Int64, allocation: PutBackAllocation? = nil) {
@@ -31,9 +32,9 @@ public struct SavingsTransfer: Codable, Equatable, Identifiable, Sendable {
 }
 
 public enum SavingsTopupChoice: String, Codable, Equatable, Sendable {
-    /// 下期补齐: add the shortfall/withdrawal onto the current/next cycle's saving plan until satisfied.
+    /// 本期补齐 (payday view): add the shortfall/withdrawal onto the current/next cycle's saving plan until satisfied.
     case makeUpNextCycle
-    /// 本期认亏: waive the shortfall/withdrawal permanently and continue with the normal rule.
+    /// 上期认亏: waive the shortfall/withdrawal permanently and continue with the normal rule.
     case forgive
 }
 
@@ -138,7 +139,7 @@ extension Reserve {
     /// The App uses its shared whole-ledger undo snapshot; this operation also
     /// supports reversing a transfer by identity without altering cash postings.
     public static func undoTransfer(_ id: UUID, in ledger: inout Ledger, now: Date) throws {
-        guard ledger.savingsTransfers.contains(where: { $0.id == id }) else { throw YubaiError.invalid("找不到这笔存取记录。") }
+        guard let row = ledger.savingsTransfers.first(where: { $0.id == id }) else { throw YubaiError.invalid("找不到这笔存取记录。") }
         var next = ledger
         next.savingsTransfers.removeAll { $0.id == id }
         next.savingsTopupDecisions.removeAll { $0.transferID == id }
@@ -147,14 +148,35 @@ extension Reserve {
             next.savingHistory[index].leftoverTransferID = nil
             next.savingHistory[index].leftoverChoice = .keep
         }
+        if row.direction == .putBack {
+            try checkReserveRemoval(postedOn: row.date, from: ledger, to: next, now: now)
+        }
         next.updatedAt = max(next.updatedAt, now)
         try next.validate(); ledger = next
+    }
+
+    static let removalBreaksTimeline = "后面的存取用到了这笔钱，请用「拿来花」调整。"
+
+    /// YHU-33: removing or lowering an earlier deposit into 存着 must not leave a later withdrawal or
+    /// purchase without money, nor rewrite a cycle that already settled against 存着 at its close.
+    static func checkReserveRemoval(postedOn date: Date, from ledger: Ledger, to projected: Ledger, now: Date) throws {
+        let settledLater = ledger.savingHistory.contains {
+            let closedAt = Dates.addDays(1, to: $0.cycleEnd)
+            return ($0.reserveTruncated ?? 0) > 0 && date < closedAt && closedAt <= now
+        }
+        let before = ledger.fixedSavingsActivity(now: .distantFuture)
+        let after = projected.fixedSavingsActivity(now: .distantFuture)
+        if (settledLater && after.total < before.total) || after.shortage > before.shortage {
+            throw YubaiError.invalid(removalBreaksTimeline)
+        }
     }
 
     /// An unanswered question stays in the shared queue. A recorded answer,
     /// including zero or forgiving, consumes every included item permanently.
     /// Aggregates both unfunded closed-cycle shortfalls and prior-cycle reserve withdrawals.
     public static func topupOffer(_ ledger: Ledger, now: Date) -> SavingsTopupOffer? {
+        // While the salary is late the old cycle has not closed; a make-up now would come out of its leftover.
+        guard Finance.cycleInfo(in: ledger, now: now).lateSince == nil else { return nil }
         let answered = Set(ledger.savingsTopupDecisions.flatMap(\.withdrawals) + (ledger.reservePaybacks ?? []).map(\.withdrawal))
         let pending = withdrawals(ledger, now: now).filter { !answered.contains($0.withdrawal) }
         guard !pending.isEmpty else { return nil }

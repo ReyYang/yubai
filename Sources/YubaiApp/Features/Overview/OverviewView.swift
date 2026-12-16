@@ -17,6 +17,7 @@ extension Funds {
 struct SavingsView: View {
     @Environment(AppStore.self) private var store
     @State private var editing: SavingsAmountField?
+    @State private var forgivingPayback = false
     private var fixed: Int64 { store.ledger.funds.fixedSavingsTotal }
     private var sharing: Bool { if case .share = store.ledger.current.savingRule { true } else { false } }
     private var percent: Int { if case .share(let value) = store.ledger.current.savingRule { value } else { 20 } }
@@ -32,6 +33,7 @@ struct SavingsView: View {
             howCard
             if let suggestion { suggestionChip(suggestion) }
             if !sharing { fixedSavingsRow }
+            if paybackDue > 0 { paybackRow }
             if !directIncome.isEmpty { directSection }
         }
             .navigationTitle("每月存").yubaiNavigation().accessibilityIdentifier("savingsPage")
@@ -60,7 +62,7 @@ struct SavingsView: View {
                 }.buttonStyle(PressButtonStyle()).accessibilityLabel(sharing ? "修改存着" : "修改每月存")
                     .accessibilityIdentifier(sharing ? "editFixedSavings" : "editSavingTarget")
             }
-            Text("这个月已存进 " + AmountLabel.text(store.ledger.reserve.setAside)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk)
+            Text("本月已预留 " + AmountLabel.text(store.ledger.reserve.setAside)).yubaiFont(YubaiFont.callout).foregroundStyle(YubaiColor.brandInk)
         }.frame(maxWidth: .infinity, alignment: sharing ? .center : .leading)
     }
     private var fixedSavingsRow: some View {
@@ -74,6 +76,32 @@ struct SavingsView: View {
                 }
             }
         }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("editFixedSavings")
+    }
+
+    // MARK: 补上期 (YHU-33): an accepted make-up can be given up here instead of staying due.
+    private var activePaybacks: [ReservePaybackProgress] {
+        Reserve.paybackProgress(store.ledger.current, now: store.ledger.financialNow).filter { $0.thisCycle > 0 }
+    }
+    private var paybackDue: Int64 { activePaybacks.reduce(Int64(0)) { $0 + $1.thisCycle } }
+    private var paybackRow: some View {
+        Button { forgivingPayback = true } label: {
+            Card(style: .list) {
+                EntryFormRow(title: "补上期") {
+                    HStack(spacing: YubaiSpace.space8) {
+                        AmountLabel(cents: paybackDue, role: .small, ink: YubaiColor.labelSecondary)
+                        DSIconView(icon: .chevron, size: YubaiFont.meta.size, color: YubaiColor.labelSecondary)
+                    }
+                }
+            }
+        }.buttonStyle(PressButtonStyle()).accessibilityIdentifier("savingPaybackRow")
+            .confirmationDialog("补上期 " + AmountLabel.text(paybackDue), isPresented: $forgivingPayback, titleVisibility: .visible) {
+                Button("上期认亏", role: .destructive) {
+                    let ids = Set(activePaybacks.map(\.id))
+                    _ = store.update("上期认亏", entryMotion: false, toast: "上期已认亏") {
+                        try Reserve.forgivePaybacks(ids, in: &$0, now: store.ledger.financialNow)
+                    }
+                }
+            }
     }
 
     // MARK: 怎么存

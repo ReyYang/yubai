@@ -102,9 +102,21 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
     public var creditPaymentDay: Int?
     /// Nil, including an older ledger, means no statement day was set.
     public var creditStatementDay: Int?
+    /// YHU-33: the account's opening baseline for the 存着 ledger. Earmarked postings up to it are already in the
+    /// opening 存着; reconciling the balance moves `anchorDate` but never this. Nil (older ledgers) freezes on decode.
+    public var openingDate: Date?
     public init(name: String, kind: AccountKind = .bank, balance: Int64 = 0, at: Date = Dates.now, reconciled: Bool = true) {
         self.name = name; self.kind = kind; self.anchorBalance = balance; self.anchorDate = at; self.reconciled = reconciled
+        self.openingDate = at
     }
+    var savingsBaseline: Date { openingDate ?? anchorDate }
+    /// True once the account had a real opening at or before `date`: its anchor, or a 存着 baseline frozen before a
+    /// later reconciliation moved the anchor. FirstUse's placeholder baseline is not a real opening.
+    func opened(onOrBefore date: Date) -> Bool {
+        anchorDate <= date || (openingDate.map { $0 <= date && $0.timeIntervalSince1970 != -2_208_988_800 } ?? false)
+    }
+    /// Freezes the current anchor as the 存着 baseline before a reconciliation moves it.
+    mutating func freezeSavingsBaseline() { if openingDate == nil { openingDate = anchorDate } }
     public var holdsCash: Bool { kind.holdsCash }
     var hasOpeningBalance: Bool {
         // FirstUse's earliest supported anchor is a placeholder even when reconciled.
@@ -113,7 +125,14 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
     /// Date-only in-app entries recorded after reconciliation still move that day's balance.
     /// Earlier posting days are already included in the anchor; imports use posting time alone.
     public func includes(_ entry: Entry, posting: Date) -> Bool {
-        posting > anchorDate || (entry.recordedAt.map { $0 > anchorDate && Dates.day(posting) >= Dates.day(anchorDate) } ?? false)
+        Self.includes(entry, posting: posting, after: anchorDate)
+    }
+    /// 存着 replay boundary: only history before the opening baseline is excluded, never later reconciliations.
+    func includesInSavings(_ entry: Entry, posting: Date) -> Bool {
+        Self.includes(entry, posting: posting, after: savingsBaseline)
+    }
+    private static func includes(_ entry: Entry, posting: Date, after anchor: Date) -> Bool {
+        posting > anchor || (entry.recordedAt.map { $0 > anchor && Dates.day(posting) >= Dates.day(anchor) } ?? false)
     }
 }
 
@@ -1068,6 +1087,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
         isSample = try c.decodeIfPresent(Bool.self, forKey: .isSample) ?? isSample
         accounts = try c.decode([Account].self, forKey: .accounts)
+        for index in accounts.indices { accounts[index].freezeSavingsBaseline() }
         entries = try c.decode([Entry].self, forKey: .entries)
         plans = try c.decode([Plan].self, forKey: .plans)
         goals = try c.decode([Goal].self, forKey: .goals)
@@ -1384,7 +1404,7 @@ public struct Ledger: Codable, Equatable, Sendable {
                   category.subcategories.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 200 && !$0.contains("/") }) else { throw YubaiError.invalid("主项和小项只支持两级。") }
         }
         guard Set(categoryNames).count == categoryNames.count else { throw YubaiError.invalid("分类名称不能重复。") }
-        for a in accounts { guard !a.name.trimmingCharacters(in: .whitespaces).isEmpty, a.anchorBalance >= -Money.limit, a.anchorBalance <= Money.limit, (0...Money.limit).contains(a.creditLimit), a.creditPaymentDay.map({ (1...31).contains($0) }) ?? true, a.creditStatementDay.map({ (1...31).contains($0) }) ?? true, dateValid(a.anchorDate) else { throw YubaiError.invalid("账户信息无效。") } }
+        for a in accounts { guard !a.name.trimmingCharacters(in: .whitespaces).isEmpty, a.anchorBalance >= -Money.limit, a.anchorBalance <= Money.limit, (0...Money.limit).contains(a.creditLimit), a.creditPaymentDay.map({ (1...31).contains($0) }) ?? true, a.creditStatementDay.map({ (1...31).contains($0) }) ?? true, dateValid(a.anchorDate), a.openingDate.map(dateValid) ?? true else { throw YubaiError.invalid("账户信息无效。") } }
         for e in entries {
             guard ids.contains(e.accountID), e.amount > 0, e.amount <= Money.limit, !e.title.isEmpty,
                   dateValid(e.date), e.recordedAt.map(dateValid) ?? true, e.otherDate.map(dateValid) ?? true,

@@ -427,6 +427,7 @@ final class SpendableFromBalanceTests: XCTestCase {
         let firstUse = Dates.parse("2026-12-03 12:00")!
         var ledger = ledger(cash: 1_000_000, saved: 0)
         ledger.accounts[0].anchorDate = firstUse
+        ledger.accounts[0].openingDate = firstUse
         ledger.savingRule = .fixed(200_000)
 
         Savings.closeCycles(&ledger, now: firstUse)
@@ -439,10 +440,38 @@ final class SpendableFromBalanceTests: XCTestCase {
         XCTAssertEqual(ledger.savingHistory.last?.saved, 200_000)
     }
 
+    func testFirstUseReconcilingThePlaceholderCashAccountDoesNotCloseThePreviousMonth() throws {
+        let firstUse = Dates.parse("2026-12-03 12:00")!
+        var ledger = Ledger()
+        ledger.cycleAnchor = .calendarMonth
+        ledger.accounts = [Account(name: "现金", kind: .cash, balance: 0, at: Date(timeIntervalSince1970: -2_208_988_800))]
+        ledger.savingRule = .fixed(200_000)
+        _ = try Reconciliation.reconcileAccount(&ledger, accountID: ledger.accounts[0].id, actualBalance: 1_000_000, now: firstUse)
+
+        Savings.closeCycles(&ledger, now: firstUse)
+
+        XCTAssertTrue(ledger.savingHistory.isEmpty)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: firstUse), 0)
+    }
+
+    func testReconcilingCashOnPaydayMorningStillClosesTheEndedMonth() throws {
+        let payday = Dates.parse("2026-12-01 08:00")!
+        var ledger = ledger(cash: 1_000_000, saved: 0)
+        ledger.savingRule = .fixed(200_000)
+        _ = try Reconciliation.reconcileAccount(&ledger, accountID: ledger.accounts[0].id, actualBalance: 1_000_000, now: payday)
+        XCTAssertGreaterThan(ledger.accounts[0].anchorDate, Dates.parse("2026-11-30")!)
+
+        Savings.closeCycles(&ledger, now: payday)
+
+        XCTAssertEqual(ledger.savingHistory.last?.cycleStart, Dates.parse("2026-11-01")!)
+        XCTAssertEqual(ledger.savingHistory.last?.saved, 200_000)
+    }
+
     func testFirstUseCloseRequiresACashPostingBeforeTheBoundary() {
         let firstUse = Dates.parse("2026-12-03 12:00")!
         var ledger = ledger(cash: 100_000, saved: 0)
         ledger.accounts[0].anchorDate = firstUse
+        ledger.accounts[0].openingDate = firstUse
         ledger.savingRule = .fixed(20_000)
         let investment = Account(name: "基金", kind: .investment, at: opening)
         ledger.accounts.append(investment)
@@ -488,7 +517,7 @@ final class SpendableFromBalanceTests: XCTestCase {
 
     func testInvestmentBeforeTheCashAnchorNeitherCreditsPlanNorReducesSavings() {
         var ledger = ledger(cash: 800_000, saved: 400_000)
-        ledger.accounts[0].anchorDate = now
+        ledger.accounts[0].anchorDate = now; ledger.accounts[0].openingDate = now
         ledger.savingRule = .fixed(200_000)
         let investment = Account(name: "余额宝", kind: .investment, at: opening)
         ledger.accounts.append(investment)
@@ -617,7 +646,8 @@ final class SpendableFromBalanceTests: XCTestCase {
         XCTAssertEqual(reloaded.fixedSavingsTotal(now: now), 80_000)
     }
 
-    func testReconcilingAfterAReserveInvestmentDoesNotRestoreItOnDeletion() throws {
+    /// YHU-33: reconciling the balance does not detach the 存着 ledger, so deleting the buy still returns it.
+    func testReconcilingAfterAReserveInvestmentStillRestoresItOnDeletion() throws {
         var ledger = ledger(cash: 500_000, saved: 50_000)
         let investment = Account(name: "余额宝", kind: .investment, at: opening)
         ledger.accounts.append(investment)
@@ -628,7 +658,7 @@ final class SpendableFromBalanceTests: XCTestCase {
         try Reconciliation.apply(&ledger, actual: [ledger.accounts[0].id: 450_000], now: now)
         XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 30_000)
         try EntryRecovery.delete(id, from: &ledger, now: now)
-        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 30_000)
+        XCTAssertEqual(ledger.fixedSavingsTotal(now: now), 80_000)
     }
 
     private func deposit(_ amount: Int64, into destination: Account, exception: EntryException? = nil, in ledger: inout Ledger) throws {

@@ -155,6 +155,8 @@ public struct EntryRecovery: Equatable, Sendable {
                 deleted.insert(next.entries[index].id)
             }
         }
+        // Replay both versions: a deposit already spent by a later withdrawal leaves the total unchanged.
+        try Reserve.checkReserveRemoval(postedOn: original.date, from: ledger, to: next, now: now)
         try next.validate()
         ledger = next
         return deleted

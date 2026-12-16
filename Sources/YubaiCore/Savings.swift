@@ -99,9 +99,20 @@ extension Ledger {
     /// When `includeClosedLegacyInvestments` is true (used only by `fixedSavingsActivity`),
     /// pre-YHU-7 closed historical cycles (`orthogonalModel != true`) retain their legacy replay
     /// so existing ledgers' historical「存着」balances never jump on upgrade.
+    ///
+    /// YHU-33: put-backs stored as `.cyclePlan` by the pre-YHU-8 model still offset the plan of the cycle they
+    /// were made in, including a cycle that was open at upgrade and closes afterwards. New put-backs never
+    /// carry `.cyclePlan`, so this only keeps old ledgers from being asked to save the same amount twice.
     func planDeposits(accountsByID: [UUID: Account], now: Date, includeClosedLegacyInvestments: Bool = false) -> [PlanDeposit] {
-        guard includeClosedLegacyInvestments else { return [] }
         let today = Dates.day(now)
+        guard includeClosedLegacyInvestments else {
+            return savingsTransfers.compactMap { transfer in
+                guard transfer.direction == .putBack, transfer.allocation == .cyclePlan, transfer.date <= now,
+                      closedSavingCycle(containing: transfer.date, by: today) == nil else { return nil }
+                return PlanDeposit(amount: transfer.amount, date: transfer.date, recordedAt: transfer.date,
+                                   isLegacyInvestment: false, affectsSavingsBalance: true)
+            }
+        }
         var result: [PlanDeposit] = []
         for transfer in savingsTransfers where transfer.direction == .putBack && transfer.effectiveAllocation == .cyclePlan && transfer.date <= now {
             if let closed = closedSavingCycle(containing: transfer.date, by: today), closed.orthogonalModel != true {
@@ -116,7 +127,7 @@ extension Ledger {
                closed.orthogonalModel != true {
                 result.append(PlanDeposit(amount: entry.amount, date: legacy.date, recordedAt: entry.recordedAt ?? legacy.date,
                                           isLegacyInvestment: true,
-                                          affectsSavingsBalance: legacy.account.includes(entry, posting: legacy.date)))
+                                          affectsSavingsBalance: legacy.account.includesInSavings(entry, posting: legacy.date)))
                 continue
             }
             if entry.nature == .income, entry.intoFixedSavings, entry.planID != nil,
@@ -127,7 +138,7 @@ extension Ledger {
                    closed.orthogonalModel != true {
                     result.append(PlanDeposit(amount: entry.amount, date: date, recordedAt: entry.recordedAt ?? date,
                                               isLegacyInvestment: false,
-                                              affectsSavingsBalance: account.includes(entry, posting: date)))
+                                              affectsSavingsBalance: account.includesInSavings(entry, posting: date)))
                 }
                 continue
             }
@@ -140,7 +151,7 @@ extension Ledger {
                    closed.orthogonalModel != true {
                     result.append(PlanDeposit(amount: entry.amount, date: date, recordedAt: entry.recordedAt ?? date,
                                               isLegacyInvestment: false,
-                                              affectsSavingsBalance: other.includes(entry, posting: date)))
+                                              affectsSavingsBalance: other.includesInSavings(entry, posting: date)))
                 }
             }
         }
@@ -159,10 +170,23 @@ extension Ledger {
         case refund(originalID: UUID, amount: Int64)
     }
 
-    private func fixedSavingsActivity(now: Date, checkingPurchase: UUID? = nil) -> (total: Int64, requiresDatedEdit: Bool, purchaseIsFunded: Bool) {
+    struct FixedSavingsReplay {
+        /// The 存着 balance, never negative.
+        var total: Int64
+        /// The unclamped running balance after the last posting.
+        var raw: Int64
+        var requiresDatedEdit: Bool
+        var purchaseIsFunded: Bool
+        /// Withdrawals the balance could not fund at their time (clamped takes, partly funded purchases).
+        var shortage: Int64
+    }
+
+    func fixedSavingsActivity(now: Date, checkingPurchase: UUID? = nil) -> FixedSavingsReplay {
         typealias Posting = (date: Date, order: Date, change: FixedSavingsChange)
         var postings: [Posting] = []
-        var opening = (fixedSavings ?? 0) + migratedSavingCredit
+        // YHU-33: amounts older versions kept on legacy goals are part of the opening 存着, so the formula's
+        // 存着 row and the 存着 page show one number.
+        var opening = (fixedSavings ?? 0) + migratedSavingCredit + goals.reduce(Int64(0)) { $0 + max(0, $1.reserved) }
         for cycle in savingHistory {
             let date = Dates.addDays(1, to: cycle.cycleEnd)
             if date <= now {
@@ -200,7 +224,7 @@ extension Ledger {
         var expensePurchasesByID: [UUID: Entry] = [:]
         for entry in entries where entry.deletedAt == nil {
             if let posting = fixedSavingsPosting(for: entry, accountsByID: accountsByID, now: now),
-               posting.account.includes(entry, posting: posting.date) {
+               posting.account.includesInSavings(entry, posting: posting.date) {
                 postings.append((posting.date, entry.recordedAt ?? posting.date, .delta(entry.amount)))
             }
             if entry.nature == .expense && entry.fromReserve && entry.date <= now {
@@ -208,7 +232,7 @@ extension Ledger {
                 reserveDrawCount += 1
                 postings.append((entry.date, entry.recordedAt ?? entry.date, .purchase(entry)))
             } else if let posting = investmentBuyPosting(for: entry, accountsByID: accountsByID, now: now),
-                      posting.account.includes(entry, posting: posting.date) {
+                      posting.account.includesInSavings(entry, posting: posting.date) {
                 reserveDrawCount += 1
                 postings.append((posting.date, entry.recordedAt ?? posting.date, .purchase(entry)))
             }
@@ -243,19 +267,23 @@ extension Ledger {
         var balance = opening
         var requiresDatedEdit = reserveDrawCount > 0 || !datedEdits.isEmpty
         var purchaseIsFunded = true
+        var shortage: Int64 = 0
         var refundable: [UUID: Int64] = [:]
         for posting in postings {
             switch posting.change {
             case .delta(let amount):
                 if amount < 0 {
                     requiresDatedEdit = true
-                    balance = max(0, balance + amount)
+                    let next = balance + amount
+                    if next < 0 { shortage += min(-amount, -next) }
+                    balance = max(0, next)
                 } else {
                     balance += amount
                 }
             case .purchase(let entry):
                 let used = min(max(0, balance), entry.amount)
                 if entry.id == checkingPurchase { purchaseIsFunded = used == entry.amount }
+                shortage += entry.amount - used
                 refundable[entry.id] = used
                 balance -= used
             case .refund(let id, let amount):
@@ -264,7 +292,8 @@ extension Ledger {
                 balance += restored
             }
         }
-        return (max(0, balance), requiresDatedEdit, purchaseIsFunded)
+        return FixedSavingsReplay(total: max(0, balance), raw: balance, requiresDatedEdit: requiresDatedEdit,
+                                  purchaseIsFunded: purchaseIsFunded, shortage: shortage)
     }
 
     func canFundReservePurchase(_ purchase: Entry, now: Date) -> Bool {
@@ -277,20 +306,21 @@ extension Ledger {
         fixedSavingsActivity(now: now).total
     }
 
+    /// Afterwards `fixedSavingsTotal(now:) == target` always holds (YHU-33).
     public mutating func setFixedSavingsTotal(_ total: Int64, now: Date = Dates.now) {
         let target = max(0, min(Money.limit + migratedSavingCredit, total))
         let activity = fixedSavingsActivity(now: now)
-        let delta = target - activity.total
         if fixedSavings == nil { fixedSavings = 0 }
-        guard delta != 0 else { return }
-        if activity.requiresDatedEdit {
+        guard target != activity.total else { return }
+        let base = (fixedSavings ?? 0) + migratedSavingCredit + target - activity.total
+        if activity.requiresDatedEdit || base < 0 || activity.raw != activity.total {
             // Apply the edit after existing postings. Moving the opening amount
-            // would change how much a withdrawal could take before hitting zero.
-            var adjustment = ReserveAdjustment(date: now, delta: delta)
+            // would change how much a withdrawal could take before hitting zero,
+            // and cannot go below zero when earmarked income alone exceeds the target.
+            var adjustment = ReserveAdjustment(date: now, delta: target - activity.raw)
             adjustment.appliedToSavings = true
             reserveAdjustments.append(adjustment)
         } else {
-            let base = max(0, (fixedSavings ?? 0) + migratedSavingCredit + delta)
             migratedSavingCredit = min(migratedSavingCredit, base)
             fixedSavings = base - migratedSavingCredit
         }
@@ -441,7 +471,7 @@ public enum Savings {
                 ($0.cycleStart <= previous.end && previous.start <= $0.cycleEnd)
         }
         guard previous.end < Dates.day(now), !alreadyClosed else { return }
-        let hadCashAccount = ledger.accounts.contains { $0.holdsCash && $0.hasOpeningBalance && $0.anchorDate <= close }
+        let hadCashAccount = ledger.accounts.contains { $0.holdsCash && $0.hasOpeningBalance && $0.opened(onOrBefore: close) }
         if !hadCashAccount {
             let cashAccountIDs = Set(ledger.accounts.lazy.filter(\.holdsCash).map(\.id))
             let hadCashPosting = ledger.entries.contains { entry in
@@ -466,9 +496,11 @@ public enum Savings {
         let baseRule = snapshot.isSavingSkipped(forCycleStart: previous.start) ? 0 : (snapshot.savingRule?.target(income: value.income) ?? 0)
         let baseTarget = snapshot.effectiveSavingTarget(baseRule, cycleStart: previous.start, now: close)
         Reserve.recordPaybacks(&ledger, cycleStart: previous.start, saved: saved, baseTarget: baseTarget, close: close)
+        // A make-up that ran its cycles without being saved returns to the payday question instead of staying due forever.
+        let expiredPayback = Reserve.expirePaybacks(&ledger, cycleStart: previous.start, close: close)
         ledger.fixedSavings = (ledger.fixedSavings ?? 0) + addedAtClose
         let planShortfall = (ledger.savingRule != nil && value.offersFormula) ? max(0, baseTarget - saved) : 0
-        let totalShortfall = min(Money.limit, planShortfall + reserveTruncated)
+        let totalShortfall = min(Money.limit, planShortfall + reserveTruncated + expiredPayback)
         let shouldPromptLeftover = value.offersFormula && value.available > 0
 
         // Multi-cycle gap rule: closing a newer cycle settles earlier unanswered leftover

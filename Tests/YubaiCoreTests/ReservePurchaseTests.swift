@@ -110,12 +110,14 @@ final class ReservePurchaseTests: XCTestCase {
         XCTAssertEqual(result.total, 680_000)
         XCTAssertEqual(result.lines.first { if case .purchase = $0.kind { return true }; return false }?.title, "Coat")
         XCTAssertEqual(result.lines.first { if case .purchase = $0.kind { return true }; return false }?.amount, -120_000)
-        XCTAssertEqual(result.lines.reduce(0) { $0 + $1.amount } + 500_000, result.total)
+        // YHU-33: an opening row makes the recorded rows add up to 存着 (pending rows are this cycle's set-aside).
+        XCTAssertEqual(result.lines.first { $0.id == "opening" }?.amount, 500_000)
+        XCTAssertEqual(result.lines.reduce(0) { $0 + $1.amount }, result.total)
         let before = l; Reserve.setTotal(480_000, in: &l, now: now); XCTAssertEqual(l, before)
         l.fixedSavings = 0
         var income = LedgerFixture.entry(l, amount: 100_000, date: "2026-11-20 12:00", nature: .income); income.intoFixedSavings = true; income.recordedAt = now
         l.entries = [income]; l.cycleCovers = []
-        l.setFixedSavingsTotal(0, now: now); XCTAssertEqual(l.fixedSavingsTotal(now: now), 100_000)
+        l.setFixedSavingsTotal(0, now: now); XCTAssertEqual(l.fixedSavingsTotal(now: now), 0)
     }
     func testFormulaIdentityWithDebtGoalUncertainAndReserve() throws {
         var l = LedgerFixture.ledger()

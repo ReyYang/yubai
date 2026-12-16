@@ -189,6 +189,9 @@ public enum ManualBookkeeping {
         if checksSavingsLimit, projected.fixedSavingsTotal(now: .distantFuture) > Money.limit {
             throw YubaiError.invalid("存着的总额超出范围。")
         }
+        if let original, checksSavingsLimit {
+            try Reserve.checkReserveRemoval(postedOn: min(original.date, entry.date), from: ledger, to: projected, now: now)
+        }
     }
     private static func available(removing original: Entry?, adding entry: Entry, in ledger: Ledger, now: Date) -> Int64 {
         var projected = ledger

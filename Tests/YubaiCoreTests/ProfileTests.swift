@@ -33,7 +33,7 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(limit?["per_week_count"], .number(3))
         XCTAssertEqual(limit?["per_month_amount"], .money(50_000))
         XCTAssertEqual(limit?["text"], .string("每期最多 3 次 · 每期最多 " + Money.text(50_000)))
-        XCTAssertEqual(first["fixed_savings"], .money(500_000))
+        XCTAssertEqual(first["fixed_savings"], .money(500_000 + 120_000)) // YHU-33: legacy goal reserve is part of 存着
         let goal = first["goals"]?.arrayValue?.first
         XCTAssertEqual(goal?["title"], .string("旅行")); XCTAssertEqual(goal?["target"], .money(800_000))
         XCTAssertEqual(goal?["saved"], .money(120_000)); XCTAssertEqual(goal?["date"], .string(Dates.text(now)))

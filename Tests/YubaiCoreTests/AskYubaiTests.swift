@@ -63,7 +63,8 @@ final class AskYubaiTests: XCTestCase {
         XCTAssertEqual(profiled.facts["values"]?["restrain"]?.arrayValue?.first?["quote"], .string("下午少点外卖咖啡"))
         XCTAssertEqual(profiled.facts["values"]?["restrain"]?.arrayValue?.first?["confirmed_at"], .string(Dates.text(Dates.addDays(-200, to: ctx.now))))
         XCTAssertEqual(profiled.facts["values"]?["principles"]?.arrayValue?.first?["confirmed_at"], .string(Dates.text(ctx.now)))
-        XCTAssertEqual(profiled.facts["affordability"]?["fixed_savings"], .money(5000))
+        // YHU-33: legacy goal reserves are part of 存着.
+        XCTAssertEqual(profiled.facts["affordability"]?["fixed_savings"], .money(5000 + ledger.goals.reduce(0) { $0 + $1.reserved }))
         XCTAssertEqual(profiled.facts["affordability"]?["saving_target"], .money(0))
         XCTAssertNil(profiled.facts["affordability"]?["floor_already_reserved"])
         XCTAssertEqual(profiled.facts["affordability"]?["available_after_purchase"], .money(max(0, Finance.funds(ledger, now: ctx.now).spendable.rawR - 3200)))
