@@ -307,16 +307,25 @@ struct EntryCategoryState: Equatable {
         store?.ledger.funds ?? Finance.funds(ledger, now: now)
     }
 
-    var availableReserveForInvestment: Int64 {
-        var reserve = currentFunds.fixedSavingsTotal
-        if let editingID,
-           let original = ledger.entries.first(where: { $0.id == editingID && $0.deletedAt == nil }),
-           (original.savingsSide == .savings || original.fromReserve),
-           (original.nature == .investBuy || original.nature == .transfer) {
-            reserve += original.amount
+    @ObservationIgnored private var fundsBeforeEditCache: (revision: UInt64, day: Date, funds: Funds)?
+
+    /// What the draft's preview starts from. Editing a bill starts from the ledger without it, so the
+    /// bill is never counted once as saved and again as typed.
+    private var previewFunds: Funds {
+        guard let editingID, ledger.entries.contains(where: { $0.id == editingID && $0.deletedAt == nil }) else {
+            return currentFunds
         }
-        return reserve
+        let revision = store?.ledger.ledgerRevision
+        let day = Dates.day(now)
+        if let revision, let cached = fundsBeforeEditCache, cached.revision == revision, cached.day == day { return cached.funds }
+        var before = ledger
+        if let index = before.entries.firstIndex(where: { $0.id == editingID }) { before.entries[index].deletedAt = now }
+        let funds = Finance.funds(before, now: now)
+        if let revision { fundsBeforeEditCache = (revision, day, funds) }
+        return funds
     }
+
+    var availableReserveForInvestment: Int64 { previewFunds.fixedSavingsTotal }
 
     var reserveShortageForInvestment: Bool {
         investmentDirection == .buy && effectiveSavingsSide == .savings && money > 0 && money > availableReserveForInvestment
@@ -327,7 +336,7 @@ struct EntryCategoryState: Equatable {
         if reserveShortageForInvestment {
             return ("存着不足 · 仅剩 " + Money.text(availableReserveForInvestment, currency: false), true)
         }
-        let funds = currentFunds
+        let funds = previewFunds
         switch direction {
         case .buy:
             if effectiveSavingsSide == .savings {
@@ -414,10 +423,18 @@ struct EntryCategoryState: Equatable {
 
     func account(_ id: UUID?) -> Account? { ledger.accounts.first { $0.id == id } }
     func accounts(destination: Bool) -> [Account] {
-        let original = editingID.flatMap { id in ledger.entries.first { $0.id == id } }
-        let originalID = destination ? original?.otherAccountID : original?.accountID
+        let original = editingID.flatMap { id in ledger.entries.first { $0.id == id } }?.directionalRoute
+        let originalID = destination ? original?.to : original?.from
         let selectedID = destination ? draft.destinationID : draft.accountID
-        return EntrySaveMapper.selectableAccounts(in: ledger, keeping: originalID).filter { account in
+        var pool = EntrySaveMapper.selectableAccounts(in: ledger, keeping: originalID)
+        // A 借出 / 收回借款 read back keeps its borrower's 借出待收 on its side, so changing the cash account
+        // never swaps the person for an ordinary account.
+        let keptID = destination ? draft.keptRoute?.destinationID : draft.keptRoute?.accountID
+        // Only while the draft is still a route: a 支出 or 收入 never lands on a 借出待收.
+        for id in Set([originalID, keptID].compactMap { $0 }) where draft.isRoute && !pool.contains(where: { $0.id == id }) {
+            if let kept = ledger.accounts.first(where: { $0.id == id && $0.kind == .receivable }) { pool.append(kept) }
+        }
+        return pool.filter { account in
             if account.id == originalID && account.id == selectedID { return true }
             // A lend comes out of cash or a bank card only.
             if draft.lendTo != nil && !destination && account.kind != .cash && account.kind != .bank { return false }
@@ -465,6 +482,29 @@ struct EntryCategoryState: Equatable {
         drawer = nil
         normalizeAccounts()
     }
+    /// A new 支出 whose words pay back a card (还信用卡、还花呗…): the card, so one tap makes it a 信用还款
+    /// instead of spending that would also teach the category guesser a wrong habit.
+    var repaymentTarget: Account? {
+        guard editingID == nil, draft.type == .expense, draft.originalNature == nil, draft.lendTo == nil,
+              draft.exception == nil, draft.relatedEntryID == nil else { return nil }
+        return ManualBookkeeping.repaymentTarget(for: draft.purpose, in: ledger)
+    }
+
+    /// 记成还款: 转账 from a cash account to the card; the amount and words stay.
+    func switchToRepayment() {
+        guard let card = repaymentTarget else { return }
+        let paying = account(draft.accountID).flatMap { $0.holdsCash ? $0.id : nil }
+        select(.transfer)
+        draft.accountID = paying
+            ?? ManualBookkeeping.defaultAccount(in: ledger, nature: .income).flatMap { $0.holdsCash ? $0.id : nil }
+            ?? accounts(destination: false).first(where: \.holdsCash)?.id
+            ?? draft.accountID
+        draft.destinationID = card.id
+        draft.routeTouched = true
+        normalizeAccounts()
+        schedulePreview()
+    }
+
     func select(category: String, subcategory: String? = nil) {
         categoryTouched = true
         draft.category = category
@@ -813,8 +853,15 @@ struct EntryCategoryState: Equatable {
         guard key != "+", key != "−", key != "-" else { return }
         var pad = shareKeypad ?? EntryKeypad()
         pad.press(key)
-        shareKeypad = pad
-        draft.personalShare = pad.amount.map { $0 > 0 ? Money.input($0) : "" } ?? ""
+        // A typed 0 is a real answer (paid it all for a friend); only clearing the keypad goes back to 平分,
+        // and then the field shows its empty placeholder again.
+        if key == "⌫" && pad.expression == "0" {
+            shareKeypad = nil
+            draft.personalShare = ""
+        } else {
+            shareKeypad = pad
+            draft.personalShare = pad.amount.map(Money.input) ?? ""
+        }
     }
 
     /// Why 记下 did nothing, so the sheet can point at the row that needs it.

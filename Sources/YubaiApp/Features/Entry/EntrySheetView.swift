@@ -1277,7 +1277,13 @@ private struct EntryEffectLineView: View {
     var body: some View {
         let _ = EntryRenderDiagnostics.hit(.effectLine)
         Group {
-            if let investment = model.investmentPreviewText {
+            if let card = model.repaymentTarget {
+                EntryPill(title: "记成还款", icon: .acctCredit, suffix: " · " + card.name, accent: true,
+                          hint: "改成从现金账户还到 " + card.name) { model.switchToRepayment() }
+                    .frame(maxWidth: .infinity, minHeight: EntrySpec.effectHeight)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("entryRepaymentHint")
+            } else if let investment = model.investmentPreviewText {
                 Text(investment.text)
                     .dsText(DS.Font.tSub).monospacedDigit()
                     .foregroundStyle(investment.warning ? DS.Color.warnInk : DS.Color.ink3)
@@ -1308,7 +1314,8 @@ private struct EntryEffectLineView: View {
             }
         }
         .animation(DSMotion.animation(.stateChange, reduceMotion: reduced, property: .opacity),
-                   value: model.effect != nil || model.depositedThisCycle != nil || model.lendEffect != nil || model.investmentPreviewText != nil)
+                   value: model.effect != nil || model.depositedThisCycle != nil || model.lendEffect != nil || model.investmentPreviewText != nil
+                       || model.repaymentTarget != nil)
     }
 }
 

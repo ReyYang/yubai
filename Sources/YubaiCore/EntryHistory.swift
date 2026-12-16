@@ -264,7 +264,8 @@ extension EntryHistory {
                 let category = ledger.normalizedCategory(for: entry).category
                 return "income:\(name.utf8.count):\(name):\(entry.amount):\(category)"
             default:
-                return "transfer:\(name.utf8.count):\(name):\(entry.amount):\(entry.accountID.uuidString):\(entry.otherAccountID?.uuidString ?? "")"
+                let route = entry.directionalRoute
+                return "transfer:\(name.utf8.count):\(name):\(entry.amount):\(route.from.uuidString):\(route.to?.uuidString ?? "")"
             }
         }
         return Dictionary(grouping: rows, by: key).filter { $0.value.count >= 2 }.sorted {
@@ -278,9 +279,11 @@ extension EntryHistory {
             if nature == .transfer {
                 let side: SavingsSide? = entry.savingsSide
                     ?? (entry.fromReserve ? .savings : (entry.intoFixedSavings ? .savings : nil))
+                // 常用 transfers are 从 → 到: a 赎回 starts at the investment, not at the cash it lands in.
+                let route = entry.directionalRoute
                 return Repeat(id: id, nature: .transfer, purpose: purpose(entry), amount: entry.amount,
-                              category: "内部移动", subcategory: nil, accountID: entry.accountID,
-                              otherAccountID: entry.otherAccountID, savingsSide: side)
+                              category: "内部移动", subcategory: nil, accountID: route.from,
+                              otherAccountID: route.to, savingsSide: side)
             }
             let assignment = ledger.normalizedCategory(for: entry)
             return Repeat(id: id, nature: nature, purpose: purpose(entry), amount: entry.amount,

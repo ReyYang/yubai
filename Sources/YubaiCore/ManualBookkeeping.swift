@@ -115,6 +115,22 @@ public enum ManualBookkeeping {
         }
         return accounts.first { $0.kind == .cash || $0.kind == .bank } ?? accounts.first
     }
+    /// Words that read as paying back a card: the import rules plus the everyday 还花呗 / 还白条.
+    public static let repaymentKeywords = ImportSemantics.offlineRepaymentKeywords + ["还花呗", "还白条"]
+    /// A 支出 whose words say it pays back a card (还信用卡、信用卡还款、还花呗…): the credit account it most likely
+    /// pays, so the bill can be a 信用还款 instead of spending. Nil when the words say otherwise or there is no card.
+    public static func repaymentTarget(for purpose: String, in ledger: Ledger) -> Account? {
+        let text = purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, repaymentKeywords.contains(where: text.contains) else { return nil }
+        let cards = ledger.visibleAccounts.filter { $0.kind == .credit && !$0.archived }
+        let brands = ["花呗", "白条", "信用卡"]
+        if let named = cards.first(where: { text.contains($0.name.trimmingCharacters(in: .whitespacesAndNewlines)) })
+            ?? cards.first(where: { card in brands.contains { text.contains($0) && card.name.contains($0) } }) {
+            return named
+        }
+        // A bare 还款 (房贷还款、还款给朋友) names no card: only words that do pick the first card.
+        return brands.contains(where: text.contains) ? cards.first : nil
+    }
     public static func entryDate(for day: Date, now: Date) -> Date {
         Dates.calendar.isDate(day, inSameDayAs: now) ? now : Dates.calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day)!
     }

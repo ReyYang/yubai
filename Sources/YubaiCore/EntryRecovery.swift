@@ -16,7 +16,13 @@ public struct EntryRecovery: Equatable, Sendable {
     public struct Person: Equatable, Identifiable, Sendable {
         public var id: UUID { participant.id }
         public let participant: RecoveryParticipant
+        /// This person's latest receipt; a share may come back in several.
         public let receipt: Entry?
+        /// Everything this person has paid back so far.
+        public var received: Int64 = 0
+        /// What this person still owes.
+        public var outstanding: Int64 { max(0, participant.amount - received) }
+        public var isPending: Bool { outstanding > 0 }
     }
 
     public let kind: PendingRecovery
@@ -53,7 +59,9 @@ public struct EntryRecovery: Equatable, Sendable {
     static func status(for original: Entry, receipts: [Entry]) -> Self? {
         guard original.deletedAt == nil, let kind = original.pendingRecovery else { return nil }
         let people = (original.recoveryParticipants ?? []).map { participant in
-            Person(participant: participant, receipt: receipts.first { $0.recoveryParticipantID == participant.id })
+            let own = receipts.filter { $0.recoveryParticipantID == participant.id }
+            return Person(participant: participant, receipt: own.max { ($0.recordedAt ?? $0.date) < ($1.recordedAt ?? $1.date) },
+                          received: own.reduce(0) { $0 + $1.amount })
         }
         return Self(kind: kind, remaining: max(0, pendingAmount(for: original) - receipts.reduce(0) { $0 + $1.amount }),
                     people: people, receipts: receipts)
@@ -78,21 +86,22 @@ public struct EntryRecovery: Equatable, Sendable {
         let receipts = ledger.activeEntries.filter { $0.nature == .refund && $0.relatedEntryID == originalID }
         let received = receipts.reduce(Int64(0)) { $0 + $1.amount }
         guard pending >= received else { throw YubaiError.invalid("待收金额不能少于已收回的金额。") }
-        let paid = Dictionary(uniqueKeysWithValues: receipts.compactMap { receipt in
-            receipt.recoveryParticipantID.map { ($0, receipt.amount) }
-        })
+        let paid = receipts.reduce(into: [UUID: Int64]()) { sums, receipt in
+            if let person = receipt.recoveryParticipantID { sums[person, default: 0] += receipt.amount }
+        }
         let remaining = pending - received
-        let unpaid = people.filter { paid[$0.id] == nil }
+        // Anyone not yet paid in full shares what is left, on top of whatever part they already paid.
+        let unpaid = people.filter { paid[$0.id, default: 0] < $0.amount }
         let recipients = unpaid.isEmpty && remaining > 0 ? [RecoveryParticipant(name: "TA", amount: remaining)] : unpaid
         let count = Int64(recipients.count)
         let share = count > 0 ? remaining / count : 0
         let extra = count > 0 ? remaining % count : 0
         let allocations = Dictionary(uniqueKeysWithValues: recipients.enumerated().map {
-            ($0.element.id, share + ($0.offset == 0 ? extra : 0))
+            ($0.element.id, paid[$0.element.id, default: 0] + share + ($0.offset == 0 ? extra : 0))
         })
         let known = Set(people.map(\.id))
         let updated = (people + recipients.filter { !known.contains($0.id) }).compactMap { person -> RecoveryParticipant? in
-            let amount = paid[person.id] ?? allocations[person.id] ?? 0
+            let amount = allocations[person.id] ?? paid[person.id] ?? 0
             guard amount > 0 else { return nil }
             return RecoveryParticipant(id: person.id, name: person.name, amount: amount)
         }
@@ -110,10 +119,10 @@ public struct EntryRecovery: Equatable, Sendable {
         }
         let amount: Int64
         if let participantID {
-            guard let person = status.people.first(where: { $0.id == participantID }), person.receipt == nil else {
+            guard let person = status.people.first(where: { $0.id == participantID }), person.isPending else {
                 throw YubaiError.invalid("这笔分摊已收回。")
             }
-            amount = min(person.participant.amount, status.remaining)
+            amount = min(person.outstanding, status.remaining)
         } else {
             guard status.people.isEmpty else { throw YubaiError.invalid("请选择收到的分摊。") }
             amount = status.remaining

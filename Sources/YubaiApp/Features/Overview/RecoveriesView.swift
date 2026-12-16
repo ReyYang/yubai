@@ -257,12 +257,12 @@ private struct RecoveryPanel: View {
     }
 
     private func people(_ entry: Entry, recovery: EntryRecovery) -> some View {
-        let waiting = recovery.people.filter { $0.receipt == nil }
+        let waiting = recovery.people.filter(\.isPending)
         return VStack(spacing: .zero) {
             ForEach(Array(waiting.enumerated()), id: \.element.id) { index, person in
                 HStack(spacing: DS.Space.s12) {
                     Text(person.participant.name).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink).lineLimit(1).dsFillWidth()
-                    Text(Money.text(person.participant.amount, currency: false)).dsText(DS.Font.tBody)
+                    Text(Money.text(person.outstanding, currency: false)).dsText(DS.Font.tBody)
                         .fontWeight(.semibold).monospacedDigit().foregroundStyle(DS.Color.ink).fixedSize()
                     Button { receive(participant: person) } label: {
                         Text("收到了").dsText(DS.Font.tLabelStrong).foregroundStyle(DS.Color.ink)
@@ -288,7 +288,7 @@ private struct RecoveryPanel: View {
     private func receive(participant: EntryRecovery.Person?) {
         let now = store.ledger.financialNow
         let account = accountID ?? defaultAccount?.id
-        guard let account, let cents = participant.map({ min($0.participant.amount, item.outstanding) }) ?? amount else { return }
+        guard let account, let cents = participant.map({ min($0.outstanding, item.outstanding) }) ?? amount else { return }
         let receipt = "收回 " + Money.text(cents, currency: false)
         let saved = withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
             store.update("收回", showToast: false) { ledger in

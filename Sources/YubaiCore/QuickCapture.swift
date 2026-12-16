@@ -76,6 +76,14 @@ public enum QuickCapture {
             var purpose = item.text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             // 金额解析仍只使用 EntryAmountParser；这里仅清理连接词。
             while let first = purpose.first, "和与及".contains(first) { purpose.removeFirst(); purpose = purpose.trimmingCharacters(in: .whitespaces) }
+            // 「还信用卡 2000」「还花呗 300」 move money to the card; they are not spending and teach no category.
+            if let card = ManualBookkeeping.repaymentTarget(for: purpose, in: ledger),
+               let cash = ManualBookkeeping.defaultAccount(in: ledger, nature: .income), cash.holdsCash {
+                var draft = EntryDraft(date: now, amount: item.amount, amountConfirmed: true, nature: .repayment, accountID: cash.id,
+                                       title: purpose, category: "内部移动", purpose: purpose)
+                draft.otherAccountID = card.id
+                return draft
+            }
             let choice = CategoryGuesser.guess(purpose, nature: .expense, date: now, in: ledger)
             let category = choice?.category ?? Classification.pendingCategory
             return EntryDraft(date: now, amount: item.amount, amountConfirmed: true, accountID: account.id,

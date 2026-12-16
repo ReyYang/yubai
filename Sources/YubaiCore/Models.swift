@@ -169,6 +169,12 @@ public enum Nature: String, Codable, CaseIterable, Identifiable, Sendable {
         let nature = paired(from: from.kind, to: to.kind)
         return nature.inflow ? (nature, to.id, from.id) : (nature, from.id, to.id)
     }
+    /// Inverse of `pairedRoute`: stored `(accountID, otherAccountID)` read back as money flowing `from → to`.
+    /// Inflow-oriented paired natures keep the receiving cash account in `accountID`, so their source is the other side.
+    public func directionalRoute(accountID: UUID, otherAccountID: UUID?) -> (from: UUID, to: UUID?) {
+        guard paired, inflow, let otherAccountID else { return (accountID, otherAccountID) }
+        return (otherAccountID, accountID)
+    }
     var requiredPairedDestination: AccountKind? {
         switch self {
         case .borrow, .loanReturn, .repayment: .credit
@@ -219,6 +225,8 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
     public var spreadFrom: Date?
     public var isUnitemized: Bool { spreadFrom != nil }
     public var accountID: UUID; public var otherAccountID: UUID?
+    /// Where the money really went (从 → 到): the single place that undoes `Nature.pairedRoute`'s storage order.
+    public var directionalRoute: (from: UUID, to: UUID?) { nature.directionalRoute(accountID: accountID, otherAccountID: otherAccountID) }
     public var title: String; public var category: String; public var note: String = ""
     public var purpose: String?
     public var partID: UUID?
@@ -1446,11 +1454,11 @@ public struct Ledger: Codable, Equatable, Sendable {
                 guard let original = entriesByID[id], original.deletedAt == nil, original.nature == .expense,
                       rows.reduce(Int64(0), { $0 + $1.amount }) <= original.amount else { throw YubaiError.invalid("关联退款超过原支出，或原支出已被移除。请先核对退款关联。") }
                 let people = Dictionary(uniqueKeysWithValues: (original.recoveryParticipants ?? []).map { ($0.id, $0.amount) })
-                let receipts = rows.filter { $0.recoveryParticipantID != nil }
-                guard Set(receipts.compactMap(\.recoveryParticipantID)).count == receipts.count,
-                      receipts.allSatisfy({ receipt in
-                          receipt.recoveryParticipantID.flatMap { people[$0] }.map { receipt.amount <= $0 } == true
-                      })
+                // One participant may pay back in several receipts; together they never exceed that person's share.
+                let received = rows.reduce(into: [UUID: Int64]()) { sums, receipt in
+                    if let person = receipt.recoveryParticipantID { sums[person, default: 0] += receipt.amount }
+                }
+                guard received.allSatisfy({ person, amount in people[person].map { amount <= $0 } == true })
                 else { throw YubaiError.invalid("分摊收款与原账单不符。") }
 
             }
