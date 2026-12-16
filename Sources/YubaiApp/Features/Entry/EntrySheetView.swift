@@ -119,6 +119,22 @@ struct EntrySheetOverlay: View {
         } message: {
             Text(model.failure ?? "")
         }
+        // YHU-34: 记下 asks what only the person knows. Every button settles the question itself; the save runs once
+        // this alert has gone, so a second question (还完多出 → 已算在余额里) can show in its place.
+        .alert(model.saveQuestion?.title ?? "", isPresented: Binding(get: { model.saveQuestion != nil }, set: { _ in }),
+               presenting: model.saveQuestion) { question in
+            switch question {
+            case .overpayment:
+                Button("照样记下") { model.answer(question); saveAfterQuestion() }
+                Button("改一下", role: .cancel) { model.dismissSaveQuestion() }
+            case .reconciled:
+                Button("已算在余额里") { model.answer(question, heldInBalance: true); saveAfterQuestion() }
+                Button("核对后新发生的") { model.answer(question, heldInBalance: false); saveAfterQuestion() }
+                Button("取消", role: .cancel) { model.dismissSaveQuestion() }
+            }
+        } message: { question in
+            Text(question.message)
+        }
     }
 
     /// Spec-Gestures: one layer closes at a time — the list, then the panel, then the sheet.
@@ -253,6 +269,10 @@ struct EntrySheetOverlay: View {
     private func save() {
         guard !motion.closing, model.save() else { return }
         motion.close(reduced: reduced, sealed: true, onClose: onClose)
+    }
+
+    private func saveAfterQuestion() {
+        Task { @MainActor in save() }
     }
 }
 

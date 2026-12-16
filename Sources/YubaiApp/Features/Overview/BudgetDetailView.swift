@@ -54,7 +54,8 @@ struct BudgetDetailView: View {
     /// Spend-Formula: which cash the first line adds up, and when it was last checked against the bank.
     private func balanceDetail(for period: SpendableBreakdown) -> String {
         let accountIDs = Set(period.rows.first { $0.kind == .balance }?.accountIDs ?? [])
-        let accounts = store.ledger.accounts.filter { accountIDs.contains($0.id) }
+        // An archived account with nothing left is not one of the accounts behind the figure (YHU-34).
+        let accounts = store.ledger.accounts.filter { accountIDs.contains($0.id) && (!$0.archived || store.ledger.balance($0) != 0) }
         let names = accounts.count == 1 ? accounts[0].name : "\(accounts.count) 个账户"
         guard let checked = store.ledger.current.lastReconciledAt else { return names }
         let days = Dates.calendar.dateComponents([.day], from: Dates.day(checked), to: Dates.day(store.ledger.financialNow)).day ?? 0

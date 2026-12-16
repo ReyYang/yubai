@@ -293,7 +293,7 @@ public enum Payday {
               !ledger.entries.contains(where: { $0.deletedAt == nil && $0.date <= now && $0.nature == .income && $0.planID == due.planID && $0.occurrence.map(Dates.day) == Dates.day(due.occurrence) }) else {
             throw YubaiError.invalid("找不到这期固定收付。")
         }
-        guard let account = accountID ?? plan.accountID ?? ManualBookkeeping.defaultAccount(in: ledger, nature: .income)?.id else {
+        guard let account = ledger.activeAccountID(accountID) ?? ledger.activeAccountID(plan.accountID) ?? ManualBookkeeping.defaultAccount(in: ledger, nature: .income)?.id else {
             throw YubaiError.invalid("先添加一个收付款账户。")
         }
         let extra = extraToSavings ? max(0, amount - due.usual) : 0

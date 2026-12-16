@@ -108,6 +108,17 @@ public enum Reconciliation {
         return adjustment
     }
 
+    /// YHU-34: a 调整 is the gap the person's checked balance closed, so the account's anchor and that row move together.
+    /// Deleting the 调整 of the latest check puts the balance back to what the book said; restoring it applies the check
+    /// again. An older 调整 sits under a later check, which already fixed the balance, so only its history moves.
+    static func syncAnchor(with adjustment: Entry, restoring: Bool, in ledger: inout Ledger) {
+        guard adjustment.kind == .adjustment,
+              let index = ledger.accounts.firstIndex(where: { $0.id == adjustment.accountID }),
+              abs(ledger.accounts[index].anchorDate.timeIntervalSince(adjustment.date)) < 1 else { return }
+        let delta = adjustment.delta(for: adjustment.accountID)
+        ledger.accounts[index].anchorBalance += restoring ? delta : -delta
+    }
+
     @discardableResult
     public static func revalueInvestment(_ ledger: inout Ledger, accountID: UUID, newValue: Int64, now: Date) throws -> Int64 {
         guard let index = ledger.accounts.firstIndex(where: { $0.id == accountID && !$0.archived && $0.kind == .investment }),

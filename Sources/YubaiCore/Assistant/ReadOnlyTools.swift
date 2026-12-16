@@ -333,7 +333,7 @@ public enum ReadOnlyTool: String, CaseIterable, AssistantTool {
     private func summary(_ entry: Entry, _ ctx: ToolContext) -> JSONValue {
         .object(["id": .string(entry.id.uuidString), "date": .string(Dates.text(entry.date)),
             "amount": .money(entry.amount), "spending_amount": .money(Finance.spendingAmount(entry, ledger: ctx.ledger)),
-            "direction": .string(entry.nature.paired ? "transfer" : (entry.nature.inflow ? "income" : "spending")),
+            "direction": .string(entry.nature.paired ? "transfer" : entry.kind == .adjustment ? "adjustment" : (entry.nature.inflow ? "income" : "spending")),
             "nature": .string(entry.nature.rawValue), "title": .string(entry.displayTitle), "category": .string(ctx.ledger.normalizedCategory(for: entry, entriesByID: ctx.entriesByID).category),
             "into_fixed_savings": .bool(entry.intoFixedSavings),
             "subcategory": ctx.ledger.normalizedCategory(for: entry, entriesByID: ctx.entriesByID).subcategory.map(JSONValue.string) ?? .null,

@@ -322,7 +322,12 @@ public enum BillImporter {
                 let fromName = field(fromAccountCol ?? (toAccountCol != nil ? paymentCol : nil)), toName = field(toAccountCol)
                 let hasExplicitAccountPair = !fromName.isEmpty && !toName.isEmpty
                 let isTransfer = ["转账", "transfer", Nature.transfer.label].contains(direction.lowercased()) || type == Nature.transfer.label || ((fromAccountCol != nil || toAccountCol != nil) && ["转账", "transfer"].contains(type.lowercased()))
-                let explicitNature = isTransfer ? Nature.transfer : Nature.allCases.first { $0.label == type }
+                // 调整 alone (an older Yubai export) cannot say which way it went: a minus sign can, otherwise it waits for the person.
+                let legacyAdjustment = type == Nature.adjustmentIn.label
+                if legacyAdjustment, signed > 0 { throw YubaiError.invalid("旧版导出的「调整」看不出是调增还是调减，请核对后手动补记") }
+                let explicitNature = isTransfer ? Nature.transfer
+                    : legacyAdjustment ? Nature.adjustmentOut
+                    : Nature.allCases.first { $0.exportLabel == type } ?? Nature.allCases.first { $0.label == type }
                 let isPairedRow = isTransfer || hasExplicitAccountPair
                 let fromAccount = isPairedRow ? transferAccount(fromName) : nil
                 let toAccount = isPairedRow ? transferAccount(toName) : nil

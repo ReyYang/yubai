@@ -44,7 +44,7 @@ public enum LedgerBackup {
             let cents = entry.amount.magnitude
             let fraction = cents % 100
             let amount = "\(cents / 100).\(fraction < 10 ? "0" : "")\(fraction)"
-            rows.append([Dates.text(entry.date, time: true), amount, entry.nature.label, entry.displayTitle,
+            rows.append([Dates.text(entry.date, time: true), amount, entry.nature.exportLabel, entry.displayTitle,
                          Classification.displayCategory(ledger.normalizedCategory(for: entry).category), entry.subcategory ?? "",
                          accounts[entry.accountID] ?? "", entry.otherAccountID.flatMap { accounts[$0] } ?? "", entry.note, entry.source])
         }

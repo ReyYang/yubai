@@ -37,10 +37,11 @@ public struct HomeBillList: Equatable, Sendable {
     public let count: Int
     public let net: Int64
 
-    /// Income minus spending (spending counts negative); transfers move money between the user's own accounts and count for nothing.
+    /// Income minus spending (spending counts negative); transfers move money between the user's own accounts and count for nothing,
+    /// and so does a 调整: it corrects a balance, nobody earned or spent it (YHU-34).
     public static func net(_ rows: [Entry]) -> Int64 {
         rows.reduce(0) { net, entry in
-            guard !entry.nature.paired else { return net }
+            guard !entry.nature.paired, entry.kind != .adjustment else { return net }
             return net + (entry.nature.inflow ? entry.amount : -entry.amount)
         }
     }

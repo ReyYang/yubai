@@ -51,7 +51,8 @@ public struct QuickCaptureSnapshot: Codable, Equatable, Sendable {
         let entries = ledger.activeEntries.filter { $0.date <= now }
         let today = entries.filter { Dates.calendar.isDate($0.date, inSameDayAs: now) }
         todayCount = today.count
-        todayTotal = today.reduce(0) { $0 + ($1.nature.inflow ? -$1.amount : $1.amount) }
+        // Spending less income, like 首页's day net turned round: moves between own accounts and 调整 are neither (YHU-34).
+        todayTotal = -HomeBillList.net(today)
         // 同一用途、金额和分类算一项；频次相同时优先最近记过的。
         let groups = Dictionary(grouping: entries.filter { $0.nature == .expense }) {
             FrequentKey(purpose: $0.displayTitle, amount: $0.amount, category: $0.category)

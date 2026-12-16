@@ -35,7 +35,8 @@ final class AccountFormCheckTests: XCTestCase {
 
     func testArchivedAccountFreesItsName() throws {
         var (ledger, account) = ledger()
-        try Accounts.archive(account.id, in: &ledger, now: Date(timeIntervalSinceReferenceDate: 0))
+        ledger.accounts.append(Account(name: "零钱", kind: .cash, at: Date(timeIntervalSinceReferenceDate: 0)))
+        try Accounts.archive(account.id, clearBalance: true, in: &ledger, now: Date(timeIntervalSinceReferenceDate: 0))
         XCTAssertNil(AccountFormCheck.nameProblem("招行储蓄", in: ledger))
         XCTAssertNil(AccountFormCheck.nameProblem(" 招行储蓄 ", in: ledger))
     }

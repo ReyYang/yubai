@@ -30,6 +30,8 @@ struct AccountValuationSheetOverlay: View {
     @State private var keypad: EntryKeypad
     @State private var replace: Bool
     @State private var saved = false
+    /// A card can hold money too (溢缴款): typed as a positive balance, never cut to 0 or saved as debt (YHU-34).
+    @State private var overpaid: Bool
 
     init(target: AccountValuationTarget, account: Account, book: Int64, initial: Int64?, close: @escaping () -> Void) {
         self.target = target
@@ -38,8 +40,10 @@ struct AccountValuationSheetOverlay: View {
         self.close = close
         let amount = initial ?? book
         _motion = State(initialValue: EntrySheetMotion(settled: initial != nil))
-        // A credit card is typed as the amount owed and stored negative.
-        let typed = account.kind == .credit && !target.isInvestment ? max(0, -amount) : max(0, amount)
+        // A credit card is typed as the amount owed and stored negative; one in credit is typed as what it holds.
+        let card = account.kind == .credit && !target.isInvestment
+        _overpaid = State(initialValue: card && amount > 0)
+        let typed = card ? abs(amount) : max(0, amount)
         var keypad = EntryKeypad()
         // A fixture's value arrives as if typed, so the box shows 32,056.40 rather than 32,056.4.
         if initial != nil { for key in Money.editableText(typed) { keypad.press(String(key)) } } else { keypad = EntryKeypad(amount: typed) }
@@ -49,21 +53,28 @@ struct AccountValuationSheetOverlay: View {
 
     private var reduced: Bool { !animationsEnabled || dsReduceMotion }
     private var owes: Bool { !target.isInvestment && account.kind == .credit }
-    private var amount: Int64 { (keypad.amount ?? 0) * (owes ? -1 : 1) }
+    private var amount: Int64 { (keypad.amount ?? 0) * (owes && !overpaid ? -1 : 1) }
     private var difference: Int64 { amount - book }
-    private var canSave: Bool { !saved && difference != 0 && keypad.amount != nil }
+    /// A balance that already agrees can be confirmed too: the check is what clears the reminders (YHU-34).
+    private var canSave: Bool { !saved && keypad.amount != nil && (difference != 0 || !target.isInvestment) }
+    private var applyTitle: String { target.isInvestment ? "更新" : difference == 0 ? "余额无误" : "记为余额校准" }
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("valuationSheetBody")
         OverviewSheet(title: target.isInvestment ? "更新" + account.name : "核对余额", motion: motion, close: close) {
             VStack(spacing: .zero) {
+                if owes {
+                    DSSegmented(choices: [(false, "欠款"), (true, "溢缴款")], selection: $overpaid, width: nil,
+                                identifier: { $0 ? "reconcileOverpaid" : "reconcileOwed" })
+                        .padding(.bottom, DS.Space.s12)
+                }
                 HStack(spacing: DS.Space.s12) {
                     box(target.isInvestment ? "上次" : "余白记的", value: book, input: false)
                     box(target.isInvestment ? "现在" : "银行 App 里", value: amount, input: true)
                 }.padding(.top, DS.Space.s4)
                 differenceRow.padding(.top, DS.Space.s16)
                 Button(action: save) {
-                    Text(target.isInvestment ? "更新" : "记为余额校准").dsText(DS.Font.tTitle)
+                    Text(applyTitle).dsText(DS.Font.tTitle)
                         .foregroundStyle(DS.Color.onAccent)
                         .frame(maxWidth: .infinity, minHeight: DS.Size.buttonH)
                         .dsPill(DS.Color.accent)
@@ -86,7 +97,7 @@ struct AccountValuationSheetOverlay: View {
         VStack(alignment: .leading, spacing: OverviewSpec.headingGap) {
             Text(label).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
                 .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
-            let text = input ? inputText : SettingsDisplay.cny(owes ? -value : value, symbol: true)
+            let text = input ? inputText : SettingsDisplay.cny(owes && !overpaid ? -value : value, symbol: true)
             let amountLabel = Text(text)
                 .dsText(DS.Font.tTitle).monospacedDigit()
                 .foregroundStyle(input ? DS.Color.ink : DS.Color.ink2)
@@ -159,6 +170,8 @@ struct AccountValuationSheetOverlay: View {
             if let adjustment {
                 let delta = adjustment.delta(for: target.accountID)
                 store.navigation.toast = "已记调整 " + SettingsDisplay.cnySigned(delta)
+            } else if !target.isInvestment {
+                store.navigation.toast = "余额无误"
             }
         }
     }

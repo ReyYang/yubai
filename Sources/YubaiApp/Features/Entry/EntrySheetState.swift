@@ -175,6 +175,10 @@ struct EntryCategoryState: Equatable {
     /// 借出: 还能花 before and after, worked out like the other effects.
     var lendEffect: EntryLendEffect?
     var failure: String?
+    /// YHU-34: what 记下 asks before writing a new bill, and the answers given so far for this draft.
+    var saveQuestion: EntrySaveQuestion?
+    @ObservationIgnored private var overpaymentConfirmed = false
+    @ObservationIgnored private var heldInCheckedBalance: Bool?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var cachedCategoryCounts: (revision: UInt64, ledgerID: UUID, nature: Nature, counts: [String: Int])?
     private var fixtureBaseline: EntrySheetDraft?
@@ -458,8 +462,11 @@ struct EntryCategoryState: Equatable {
             draft.destinationID = destinations.first?.id
         }
     }
+    /// A 调整 opened for editing stays a 调整: it is what a balance check worked out (YHU-34).
+    var locksType: Bool { draft.originalNature?.isAdjustment == true }
+
     func select(_ type: EntryType) {
-        guard type != draft.tab else { return }
+        guard type != draft.tab, !locksType else { return }
         categoryTouched = true
         needsCategory = false
         draft.type = type
@@ -644,7 +651,9 @@ struct EntryCategoryState: Equatable {
     }
 
     func setDate(_ value: Date) {
-        draft.date = value
+        // The bill's own time of day stays; today never runs ahead of now, or the bill would wait to count.
+        let kept = Dates.keepingTime(of: draft.date, on: value)
+        draft.date = Dates.calendar.isDate(kept, inSameDayAs: now) && kept > now ? now : kept
         fixtureDayLabel = nil
         drawer = nil
     }
@@ -924,8 +933,19 @@ struct EntryCategoryState: Equatable {
         }
         do {
             let change = try EntrySaveMapper.makeChange(input, in: ledger, now: now)
+            let check = EntrySaveCheck.check(change, in: ledger, now: now)
+            if let card = check.overpaidCard, !overpaymentConfirmed {
+                saveQuestion = .overpayment(card: card.name, amount: check.overpayment)
+                return false
+            }
+            if !check.reconciledAccounts.isEmpty, heldInCheckedBalance == nil {
+                saveQuestion = .reconciled(accounts: check.reconciledAccounts.map(\.name))
+                return false
+            }
+            let held = heldInCheckedBalance == true ? check.reconciledAccounts.map(\.id) : []
             func apply(_ ledger: inout Ledger) throws {
                 _ = try change.apply(to: &ledger)
+                EntrySaveCheck.markInReconciledBalance(change, accountIDs: held, in: &ledger)
                 guard userSelected, let selection else { return }
                 for case .addEntry(let added) in change.items {
                     guard ledger.entries.first(where: { $0.id == added.id })?.relatedEntryID == nil,
@@ -950,6 +970,22 @@ struct EntryCategoryState: Equatable {
             failure = error.localizedDescription
             return false
         }
+    }
+
+    /// 记下's question answered: the next save goes ahead with it.
+    func answer(_ question: EntrySaveQuestion, heldInBalance: Bool? = nil) {
+        switch question {
+        case .overpayment: overpaymentConfirmed = true
+        case .reconciled: heldInCheckedBalance = heldInBalance
+        }
+        saveQuestion = nil
+    }
+
+    /// 取消 on the question: nothing is saved and the next 记下 asks again.
+    func dismissSaveQuestion() {
+        saveQuestion = nil
+        overpaymentConfirmed = false
+        heldInCheckedBalance = nil
     }
 
     /// Canvas Q-Lend: a lend moves money to the person's 借出待收, never a spending category.
@@ -1000,6 +1036,28 @@ struct EntryCategoryState: Equatable {
     func retainDraft() {
         guard let store, editingID == nil, !didSave, !isPrefilled || draft.hasContent else { return }
         store.entry.retainedEntryDraft = draft.hasContent ? RetainedDraft(draft) : nil
+    }
+}
+
+/// YHU-34: 记下 stops once to ask what only the person knows.
+enum EntrySaveQuestion: Equatable {
+    /// A repayment would leave the card in credit by `amount`.
+    case overpayment(card: String, amount: Int64)
+    /// These accounts were checked earlier today; the bill may already be in that balance.
+    case reconciled(accounts: [String])
+
+    var title: String {
+        switch self {
+        case .overpayment(_, let amount): "还完会多出 " + Money.text(amount)
+        case .reconciled: "这笔已算在核对的余额里吗？"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .overpayment(let card, _): "「\(card)」会变成溢缴款。"
+        case .reconciled(let accounts): "「" + accounts.joined(separator: "」「") + "」今天核对过余额。"
+        }
     }
 }
 
