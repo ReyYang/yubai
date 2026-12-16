@@ -133,7 +133,13 @@ extension AppStore {
         return prepared.batch
     }
     @discardableResult func apply(_ changeSet: ChangeSet, label: String, silently: Bool = false, recordUndo: Bool = true, continuingImportOrganization: Bool = false, finishing: (inout Ledger) throws -> Void = { _ in }) -> Bool {
-        guard !continuingImportOrganization || organizer.execution != nil else { return false }
+        applyReporting(changeSet, label: label, silently: silently, recordUndo: recordUndo,
+                       continuingImportOrganization: continuingImportOrganization, finishing: finishing) != nil
+    }
+    /// Same as `apply`, returning the items `ChangeSet.apply` skipped (with reasons), or nil when nothing was saved.
+    /// Silent callers (问余白's 审批卡) report the skips themselves instead of a generic 已改好.
+    func applyReporting(_ changeSet: ChangeSet, label: String, silently: Bool = false, recordUndo: Bool = true, continuingImportOrganization: Bool = false, finishing: (inout Ledger) throws -> Void = { _ in }) -> [String]? {
+        guard !continuingImportOrganization || organizer.execution != nil else { return nil }
         var skipped: [String] = []
         let batchCapture = changeSet.items.count > 1 && changeSet.items.allSatisfy { if case .addEntry = $0 { return true }; return false }
         let saved = update(label, preservingRecovery: !continuingImportOrganization,
@@ -149,7 +155,7 @@ extension AppStore {
             }
         }
         if saved, !silently, !skipped.isEmpty { navigation.toast = "已改好 · " + label + "；" + skipped.joined(separator: "；") }
-        return saved
+        return saved ? skipped : nil
     }
     func publishOrganizationCheckpoint(_ next: Ledger, pending: PendingImportOrganization, salary: SalaryCandidate?, day: Date, derived: LedgerDerivedSnapshot) {
         if ledger.current != next {
