@@ -764,7 +764,9 @@ public struct EntrySaveCheck: Equatable, Sendable {
     /// Below this, a card left in credit is rounding or a refund on its way, not a slip.
     public static let overpaymentNotice: Int64 = 10_000
 
-    public static func check(_ change: ChangeSet, in ledger: Ledger, now: Date) -> EntrySaveCheck {
+    /// `heldIn`: accounts the person already said hold this bill in their checked balance. Their balance does not move,
+    /// so a card among them is never warned about an overpayment.
+    public static func check(_ change: ChangeSet, in ledger: Ledger, now: Date, heldIn: Set<UUID> = []) -> EntrySaveCheck {
         var result = EntrySaveCheck()
         let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
         for case .addEntry(let draft) in change.items {
@@ -777,7 +779,8 @@ public struct EntrySaveCheck: Equatable, Sendable {
                     result.reconciledAccounts.append(account)
                 }
                 let delta = entry.delta(for: id)
-                if account.kind == .credit, delta > 0, entry.date <= now, result.overpaidCard == nil {
+                let held = heldIn.contains(id) && result.reconciledAccounts.contains(where: { $0.id == id })
+                if account.kind == .credit, !held, delta > 0, entry.date <= now, result.overpaidCard == nil {
                     let before = Finance.balance(account, in: ledger, at: now)
                     let after = before + delta
                     if after >= overpaymentNotice, after > before {

@@ -105,6 +105,33 @@ final class ReconcileAnchorLifecycleTests: XCTestCase {
         XCTAssertEqual(check.overpayment, 450_000)
     }
 
+    func testARepaymentAlreadyInTheCheckedCardBalanceIsNotCalledAnOverpayment() throws {
+        var f = fixture()
+        let first = try repayment(f, amount: 50_000, now: at("10:00:00"))
+        try first.apply(to: &f.ledger)
+        XCTAssertEqual(balance(f.card, f.ledger, at("11:00:00")), 0)
+        try Reconciliation.reconcileAccount(&f.ledger, accountID: f.card.id, actualBalance: 0, now: at("11:00:00"))
+        guard case .addEntry(let original)? = first.items.first else { return XCTFail() }
+        try EntryRecovery.delete(original.id, from: &f.ledger, now: at("11:30:00"))
+        let retyped = try repayment(f, amount: 50_000, now: at("11:40:00"))
+
+        // Asked first: whether the checked card balance already holds it decides whether the card moves at all.
+        let found = EntrySaveCheck.check(retyped, in: f.ledger, now: at("11:40:00"))
+        XCTAssertEqual(found.reconciledAccounts.map(\.id), [f.card.id])
+        // 已算在余额里: the card stays at 0, so there is no overpayment to warn about.
+        let held = EntrySaveCheck.check(retyped, in: f.ledger, now: at("11:40:00"), heldIn: [f.card.id])
+        XCTAssertNil(held.overpaidCard)
+        var kept = f.ledger
+        try retyped.apply(to: &kept)
+        EntrySaveCheck.markInReconciledBalance(retyped, accountIDs: [f.card.id], in: &kept)
+        XCTAssertEqual(balance(f.card, kept, at("12:00:00")), 0)
+        // 核对后新发生的: the card would go into credit, and that is still called out.
+        XCTAssertEqual(found.overpaidCard?.id, f.card.id)
+        XCTAssertEqual(found.overpayment, 50_000)
+        // Holding only the other side does not hide the card's warning.
+        XCTAssertEqual(EntrySaveCheck.check(retyped, in: f.ledger, now: at("11:40:00"), heldIn: [f.bank.id]).overpaidCard?.id, f.card.id)
+    }
+
     func testPickingTheSameDayKeepsTheTimeAndMovingADayMovesBothSides() throws {
         let imported = at("09:31:07")
         XCTAssertEqual(Dates.keepingTime(of: imported, on: Dates.day(imported)), imported)
@@ -266,6 +293,12 @@ final class ReconcileAnchorLifecycleTests: XCTestCase {
         plan.accountID = f.wallet.id
         f.ledger.plans = [plan]
         XCTAssertThrowsError(try FixedFlows.settle(planID: plan.id, occurrence: plan.dueDate, in: f.ledger, now: now))
+        // Naming the archived account outright is refused too, and so is naming it for a plan on an open account.
+        XCTAssertThrowsError(try FixedFlows.settle(planID: plan.id, occurrence: plan.dueDate, accountID: f.wallet.id, in: f.ledger, now: now))
+        var open = f.ledger
+        open.plans[0].accountID = f.bank.id
+        XCTAssertThrowsError(try FixedFlows.settle(planID: plan.id, occurrence: plan.dueDate, accountID: f.wallet.id, in: open, now: now))
+        XCTAssertNoThrow(try FixedFlows.settle(planID: plan.id, occurrence: plan.dueDate, in: open, now: now))
         f.ledger.plans[0].autoPay = true
         let auto = FixedFlows.autoSettle(in: f.ledger, now: now)
         XCTAssertNil(auto)

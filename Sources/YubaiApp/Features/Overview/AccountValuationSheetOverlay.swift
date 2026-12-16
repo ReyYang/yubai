@@ -56,8 +56,12 @@ struct AccountValuationSheetOverlay: View {
     private var amount: Int64 { (keypad.amount ?? 0) * (owes && !overpaid ? -1 : 1) }
     private var difference: Int64 { amount - book }
     /// A balance that already agrees can be confirmed too: the check is what clears the reminders (YHU-34).
-    private var canSave: Bool { !saved && keypad.amount != nil && (difference != 0 || !target.isInvestment) }
-    private var applyTitle: String { target.isInvestment ? "更新" : difference == 0 ? "余额无误" : "记为余额校准" }
+    // Confirming an unchanged value still refreshes the check date, which clears the 14/30-day reminders (YHU-34).
+    private var canSave: Bool { !saved && keypad.amount != nil }
+    private var applyTitle: String {
+        if difference == 0 { return target.isInvestment ? "现值无误" : "余额无误" }
+        return target.isInvestment ? "更新" : "记为余额校准"
+    }
 
     var body: some View {
         let _ = OverviewRenderCounts.hit("valuationSheetBody")
@@ -154,6 +158,7 @@ struct AccountValuationSheetOverlay: View {
         let now = store.overviewFixture?.now ?? Dates.now
         let actual = amount
         let target = target
+        let unchanged = difference == 0
         var adjustment: Entry?
         let ok = store.update(target.isInvestment ? "更新" + account.name : "对余额", entryMotion: false, showToast: false) { ledger in
             switch target {
@@ -170,8 +175,8 @@ struct AccountValuationSheetOverlay: View {
             if let adjustment {
                 let delta = adjustment.delta(for: target.accountID)
                 store.navigation.toast = "已记调整 " + SettingsDisplay.cnySigned(delta)
-            } else if !target.isInvestment {
-                store.navigation.toast = "余额无误"
+            } else if unchanged {
+                store.navigation.toast = target.isInvestment ? "现值无误" : "余额无误"
             }
         }
     }

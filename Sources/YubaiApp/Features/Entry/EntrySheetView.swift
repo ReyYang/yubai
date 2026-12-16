@@ -570,6 +570,9 @@ struct EntryTopHeaderView: View {
                         .frame(minWidth: EntrySpec.tabColumn, minHeight: DS.Size.tapMin)
                 }
                 .buttonStyle(EntryTactileButtonStyle(haptic: DSMotion.Haptic.toggle))
+                // An adjustment keeps its type (YHU-34): the other tabs do nothing, so they take no tap.
+                .disabled(model.locksType && !selected)
+                .opacity(model.locksType && !selected ? RedrawSpec.disabledOpacity : 1)
                 .accessibilityHint("切换到\(type.title)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier("entryNature_" + type.rawValue)

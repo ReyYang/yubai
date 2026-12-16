@@ -1022,7 +1022,9 @@ struct AccountEditView: View {
         var lines = ["归档后不再出现在资产和记一笔里，账目保留。"]
         for block in Accounts.archiveBlocks(accountID, in: store.ledger.current, now: store.ledger.financialNow) {
             switch block {
-            case .balance(let value): lines.append("余额 " + OverviewDisplay.money(value) + " 会记一笔调整清零。")
+            case .balance(let value):
+                let investment = store.ledger.current.accounts.first { $0.id == accountID }?.kind == .investment
+                lines.append(investment ? "现值 " + OverviewDisplay.money(value) + " 会清零。" : "余额 " + OverviewDisplay.money(value) + " 会记一笔调整清零。")
             case .fixedFlows(let titles): lines.append("「" + titles.joined(separator: "」「") + "」会停掉。")
             case .lastCashAccount: break
             }

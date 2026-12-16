@@ -153,8 +153,9 @@ extension FixedFlows {
     }
 
     private static func canSettle(_ plan: Plan, source: UUID, destination: UUID?, in ledger: Ledger) -> Bool {
+        // An archived account takes no new postings on either side (YHU-34).
+        guard ledger.activeAccountID(source) != nil else { return false }
         guard let destination else { return plan.nature != .investBuy }
-        // An archived account takes no new postings (YHU-34).
         guard destination != source, let target = ledger.accounts.first(where: { $0.id == destination && !$0.archived }) else { return false }
         guard let required = plan.nature.requiredPairedDestination else { return true }
         return target.kind == required && ledger.accounts.contains {
@@ -167,10 +168,13 @@ extension FixedFlows {
         let payments = FixedFlowPayments(in: ledger, now: now); let remaining = payments.remaining(for: plan, on: occurrence)
         guard remaining > 0 else { throw YubaiError.invalid(plan.inflow ? "这期已经收到了。" : "这期已经付了。") }
         // A plan's payments stay on its own account; one since archived takes no new postings (YHU-34).
+        if let accountID, ledger.activeAccountID(accountID) == nil {
+            throw YubaiError.invalid(ledger.accounts.contains { $0.id == accountID } ? "这个账户已归档，换个账户再记。" : "找不到这个账户。")
+        }
         if accountID == nil, plan.accountID != nil, ledger.activeAccountID(plan.accountID) == nil {
             throw YubaiError.invalid("「\(plan.title)」用的账户已归档，先给它换个账户。")
         }
-        guard let account = ledger.activeAccountID(accountID) ?? plan.accountID
+        guard let account = accountID ?? ledger.activeAccountID(plan.accountID)
                 ?? ManualBookkeeping.defaultAccount(in: ledger, nature: plan.nature)?.id else { throw YubaiError.invalid("先添加一个收付款账户。") }
         let destination = settlementDestination(for: plan, in: ledger)
         guard canSettle(plan, source: account, destination: destination, in: ledger) else {

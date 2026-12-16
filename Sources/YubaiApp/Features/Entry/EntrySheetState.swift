@@ -933,16 +933,18 @@ struct EntryCategoryState: Equatable {
         }
         do {
             let change = try EntrySaveMapper.makeChange(input, in: ledger, now: now)
-            let check = EntrySaveCheck.check(change, in: ledger, now: now)
+            // Whether the bill is already in a checked balance decides whether a card moves at all, so it is asked first.
+            let found = EntrySaveCheck.check(change, in: ledger, now: now)
+            if !found.reconciledAccounts.isEmpty, heldInCheckedBalance == nil {
+                saveQuestion = .reconciled(accounts: found.reconciledAccounts.map(\.name), checkedOn: found.reconciledAccounts.map(\.anchorDate).max() ?? now, now: now)
+                return false
+            }
+            let held = heldInCheckedBalance == true ? found.reconciledAccounts.map(\.id) : []
+            let check = held.isEmpty ? found : EntrySaveCheck.check(change, in: ledger, now: now, heldIn: Set(held))
             if let card = check.overpaidCard, !overpaymentConfirmed {
                 saveQuestion = .overpayment(card: card.name, amount: check.overpayment)
                 return false
             }
-            if !check.reconciledAccounts.isEmpty, heldInCheckedBalance == nil {
-                saveQuestion = .reconciled(accounts: check.reconciledAccounts.map(\.name))
-                return false
-            }
-            let held = heldInCheckedBalance == true ? check.reconciledAccounts.map(\.id) : []
             func apply(_ ledger: inout Ledger) throws {
                 _ = try change.apply(to: &ledger)
                 EntrySaveCheck.markInReconciledBalance(change, accountIDs: held, in: &ledger)
@@ -1043,8 +1045,12 @@ struct EntryCategoryState: Equatable {
 enum EntrySaveQuestion: Equatable {
     /// A repayment would leave the card in credit by `amount`.
     case overpayment(card: String, amount: Int64)
-    /// These accounts were checked earlier today; the bill may already be in that balance.
-    case reconciled(accounts: [String])
+    /// These accounts were checked on the bill's day; the bill may already be in that balance.
+    case reconciled(accounts: [String], checkedToday: Bool)
+
+    static func reconciled(accounts: [String], checkedOn: Date, now: Date) -> EntrySaveQuestion {
+        .reconciled(accounts: accounts, checkedToday: Dates.day(checkedOn) == Dates.day(now))
+    }
 
     var title: String {
         switch self {
@@ -1056,7 +1062,7 @@ enum EntrySaveQuestion: Equatable {
     var message: String {
         switch self {
         case .overpayment(let card, _): "「\(card)」会变成溢缴款。"
-        case .reconciled(let accounts): "「" + accounts.joined(separator: "」「") + "」今天核对过余额。"
+        case .reconciled(let accounts, let today): "「" + accounts.joined(separator: "」「") + "」" + (today ? "今天" : "那天") + "核对过余额。"
         }
     }
 }
