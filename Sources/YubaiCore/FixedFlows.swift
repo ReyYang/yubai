@@ -191,6 +191,19 @@ extension FixedFlows {
         var preview = ledger; try change.apply(to: &preview)
         return change
     }
+    /// 待确认's 已收到 / 已记下. The payday that starts the period is confirmed the way 记工资 does it: the new
+    /// period starts on the day it arrived and the one before it closes now, instead of a back-dated income
+    /// that leaves the period start where it was and skips closing it (YHU-37).
+    public static func settlePending(planID: UUID, occurrence: Date, in ledger: inout Ledger, now: Date = Dates.now) throws {
+        if let due = Payday.due(in: ledger, now: now), due.planID == planID, Dates.day(due.occurrence) == Dates.day(occurrence) {
+            var next = ledger
+            try Payday.confirm(due, amount: due.usual, extraToSavings: false, accountID: nil, in: &next, now: now)
+            Savings.closeCycles(&next, now: now)
+            ledger = next
+            return
+        }
+        try settle(planID: planID, occurrence: occurrence, in: ledger, now: now).apply(to: &ledger)
+    }
     public static func skip(planID: UUID, occurrence: Date, in ledger: Ledger, now: Date = Dates.now) throws -> ChangeSet {
         guard let plan = ledger.plans.first(where: { $0.id == planID && $0.active }), plan.occurrenceIndex(on: occurrence) != nil else {
             throw YubaiError.invalid("找不到这期固定收支。")
@@ -241,9 +254,13 @@ extension FixedFlows {
             guard entry.deletedAt == nil, entry.date > now, let id = entry.planID, let day = entry.occurrence else { return nil }
             return FixedFlowPaymentKey(id: id, day: Dates.day(day))
         })
+        // A deleted payment is a tombstone: the person took that period's charge out, so it is never written again
+        // (YHU-37). The period stays in 待确认 until they record or skip it.
+        let removed = deletedPayments(in: ledger)
         let items = Finance.occurrences(in: ledger, now: now, days: 1).compactMap { occurrence -> ChangeItem? in
             guard let id = occurrence.planID, let plan = plans[id], let account = plan.accountID,
                   !scheduled.contains(FixedFlowPaymentKey(id: id, day: Dates.day(occurrence.date))),
+                  !removed.contains(FixedFlowPaymentKey(id: id, day: Dates.day(occurrence.date))),
                   ledger.accounts.contains(where: { $0.id == account && !$0.archived }),
                   Dates.day(occurrence.date) >= Dates.day(plan.autoPaySince ?? plan.dueDate), Dates.day(occurrence.date) <= today else { return nil }
             let destination = settlementDestination(for: plan, in: ledger)
@@ -257,6 +274,44 @@ extension FixedFlows {
         guard !items.isEmpty else { return nil }
         var change = ChangeSet(source: "自动扣款", reason: "记录已到期的固定收付", items: items); change.createdAt = now
         return change
+    }
+    /// Periods of 自动扣款 plans whose payment sits in 最近删除.
+    static func deletedPayments(in ledger: Ledger) -> Set<FixedFlowPaymentKey> {
+        let autoPay = Set(ledger.plans.lazy.filter(\.autoPay).map(\.id))
+        guard !autoPay.isEmpty else { return [] }
+        return Set(ledger.entries.compactMap { entry -> FixedFlowPaymentKey? in
+            guard entry.deletedAt != nil, entry.mergedIntoID == nil, let id = entry.planID, autoPay.contains(id),
+                  let day = entry.occurrence else { return nil }
+            return FixedFlowPaymentKey(id: id, day: Dates.day(day))
+        })
+    }
+    /// Bringing back a deleted 自动扣款 payment must not pay its period twice: another payment for the same
+    /// plan and period may have been recorded since.
+    static func checkRestorable(_ ids: Set<UUID>, in ledger: Ledger) throws {
+        let autoPay = Set(ledger.plans.lazy.filter(\.autoPay).map(\.id))
+        guard !autoPay.isEmpty else { return }
+        var claimed = Set(ledger.entries.compactMap { entry -> FixedFlowPaymentKey? in
+            guard entry.deletedAt == nil, let id = entry.planID, autoPay.contains(id), let day = entry.occurrence else { return nil }
+            return FixedFlowPaymentKey(id: id, day: Dates.day(day))
+        })
+        for entry in ledger.entries where ids.contains(entry.id) && entry.deletedAt != nil {
+            guard let id = entry.planID, autoPay.contains(id), let day = entry.occurrence else { continue }
+            guard claimed.insert(FixedFlowPaymentKey(id: id, day: Dates.day(day))).inserted else {
+                throw YubaiError.invalid("这期「\(entry.displayTitle)」已经记过了，放回去会记两次。")
+            }
+        }
+    }
+    /// 最近删除 forgets a payment after 30 days. A 自动扣款 period it was the tombstone for, still unpaid,
+    /// becomes a skipped period so the purge does not bring the charge back.
+    static func skipPurgedPayments(_ purged: [Entry], in ledger: inout Ledger) {
+        let payments = FixedFlowPayments(in: ledger)
+        for entry in purged {
+            guard let id = entry.planID, let day = entry.occurrence.map(Dates.day),
+                  let index = ledger.plans.firstIndex(where: { $0.id == id && $0.autoPay }),
+                  !ledger.plans[index].isSkipped(on: day), ledger.plans[index].occurrenceIndex(on: day) != nil,
+                  payments.remaining(for: ledger.plans[index], on: day) > 0 else { continue }
+            ledger.plans[index].skippedOccurrences.append(day)
+        }
     }
     public static func month(containing date: Date, in ledger: Ledger) -> FixedFlowMonth {
         month(containing: date, in: ledger, asOf: date)
@@ -337,14 +392,19 @@ extension FixedFlows {
         let name = clean(entry.displayTitle), title = clean(plan.title)
         return !name.isEmpty && !title.isEmpty && (name.contains(title) || title.contains(name))
     }
-    private static func matches(_ entry: Entry, plan: Plan, occurrence: Date, amount: Int64, allowEstimateWithoutName: Bool = false) -> Bool {
+    /// `automatic` is the silent link made when a bill is saved: it must pay from the plan's own account and
+    /// carry its name. A same-amount bill on another card a day apart is someone else's charge (YHU-37).
+    private static func matches(_ entry: Entry, plan: Plan, occurrence: Date, amount: Int64, allowEstimateWithoutName: Bool = false, automatic: Bool = false) -> Bool {
         if Payday.isSalaryPlan(plan) {
             return Payday.isSalary(entry) && Payday.isWithinArrivalWindow(entry.date, occurrence: occurrence)
         }
         let distance = abs(Dates.calendar.dateComponents([.day], from: Dates.day(entry.date), to: Dates.day(occurrence)).day ?? Int.max)
-        return distance <= 3 && entry.nature == plan.nature &&
-            (plan.otherAccountID == nil || entry.otherAccountID == plan.otherAccountID) &&
-            (entry.amount == amount || (overlap(entry, plan) && (plan.estimated || abs(entry.amount - amount) <= amount / 10)) || (allowEstimateWithoutName && plan.estimated))
+        guard distance <= 3, entry.nature == plan.nature,
+              plan.otherAccountID == nil || entry.otherAccountID == plan.otherAccountID else { return false }
+        if automatic {
+            guard plan.accountID == nil || entry.accountID == plan.accountID, overlap(entry, plan) else { return false }
+        }
+        return entry.amount == amount || (overlap(entry, plan) && (plan.estimated || abs(entry.amount - amount) <= amount / 10)) || (allowEstimateWithoutName && plan.estimated)
     }
     public static func matchingEntries(planID: UUID, occurrence: Date, in ledger: Ledger, now: Date) -> [Entry] {
         guard let plan = ledger.plans.first(where: { $0.id == planID }), plan.occurrenceIndex(on: occurrence) != nil,
@@ -405,7 +465,7 @@ extension FixedFlows {
         // A deleted plan's open periods no longer remind (YHU-13), so new bills do not attach to them either.
         for plan in ledger.plans where plan.active && plan.deletedAt == nil {
             if Payday.isSalaryPlan(plan) {
-                for entry in entries where Payday.isSalary(entry) {
+                for entry in entries where Payday.isSalary(entry) && Payday.isPlausibleReceipt(entry, plan: plan, in: ledger) {
                     guard let day = Payday.receiptOccurrence(for: entry, plan: plan, in: ledger) else { continue }
                     let key = FixedFlowPaymentKey(id: plan.id, day: day)
                     candidates[entry.id, default: []].append(key); owners[key, default: []].insert(entry.id)
@@ -416,7 +476,7 @@ extension FixedFlows {
             for item in plan.schedule(through: end) where !plan.isSkipped(on: item.date) {
                 let key = FixedFlowPaymentKey(id: plan.id, day: Dates.day(item.date))
                 guard payments.plans[key, default: 0] == 0 else { continue }
-                for entry in entries where matches(entry, plan: plan, occurrence: item.date, amount: amount) {
+                for entry in entries where matches(entry, plan: plan, occurrence: item.date, amount: amount, automatic: true) {
                     candidates[entry.id, default: []].append(key); owners[key, default: []].insert(entry.id)
                 }
             }
@@ -457,5 +517,15 @@ extension Rent {
             if month.contains(due) { return due }
         }
         return nil
+    }
+}
+
+extension Plan {
+    /// A plan made from past bills (导入整理's 固定收支, 每周来信's 停掉): those bills are its first periods.
+    /// Each linked period is settled as paid, and a plan whose bills differ in amount is estimated, so a
+    /// period paid at an older, smaller price is not owed the difference (YHU-37).
+    static func settleHistory(_ plan: inout Plan, linking rows: [Entry]) {
+        plan.settledOccurrences = rows.indices.map { Dates.day(plan.frequency.advance(plan.dueDate, by: $0)) }
+        if Set(rows.map(\.amount)).count > 1 { plan.estimated = true }
     }
 }

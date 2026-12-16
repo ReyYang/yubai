@@ -96,14 +96,15 @@ public enum CycleStart {
 public enum SettingsSummary {
     /// Active outflow plans that repeat (subscriptions), soonest due first.
     public static func subscriptions(in ledger: Ledger, now: Date) -> [(plan: Plan, due: Date)] {
-        fixedPlans(in: ledger, now: now).filter { !$0.plan.inflow }
+        fixedPlans(in: ledger, now: now).filter { !$0.plan.inflow && $0.plan.frequency != .once }
     }
 
-    /// 固定收支's list: every repeating payment and every repeating income (工资 too), next due first.
-    /// Income here is real income only, the same set the month calendar marks.
+    /// 固定收支's list: every payment and income still to come (工资 too), next due first. A one-off plan
+    /// stays listed until its day: it is reserved like the others, so it must not vanish after an edit (YHU-37);
+    /// once due and unpaid it is in 待确认. Income here is real income only, the same set the month calendar marks.
     public static func fixedPlans(in ledger: Ledger, now: Date) -> [(plan: Plan, due: Date)] {
         let today = Dates.day(now)
-        return ledger.plans.filter { $0.active && $0.stoppedAt == nil && $0.frequency != .once && (!$0.inflow || $0.nature == .income) }
+        return ledger.plans.filter { $0.active && $0.deletedAt == nil && $0.stoppedAt == nil && (!$0.inflow || $0.nature == .income) }
             .compactMap { plan in plan.nextScheduledDate(after: Dates.addDays(-1, to: today)).map { (plan, Dates.day($0)) } }
             .sorted { $0.due == $1.due ? $0.plan.title < $1.plan.title : $0.due < $1.due }
     }
@@ -127,6 +128,9 @@ public enum SettingsSummary {
     private static func repeatingFixedPlanIDs(in ledger: Ledger) -> Set<UUID> {
         Set(ledger.plans.filter { $0.active && $0.stoppedAt == nil && $0.frequency != .once && (!$0.inflow || $0.nature == .income) }.map(\.id))
     }
+    private static func listedFixedPlanIDs(in ledger: Ledger) -> Set<UUID> {
+        Set(ledger.plans.filter { $0.active && $0.stoppedAt == nil && (!$0.inflow || $0.nature == .income) }.map(\.id))
+    }
 
     /// Repeating fixed-flow occurrences (expenses + incomes) in `month`, evaluated as of `now` (YHU-11 #5/#6).
     public static func monthOccurrences(in month: Date, ledger: Ledger, now: Date) -> [FixedFlowOccurrence] {
@@ -149,28 +153,23 @@ public enum SettingsSummary {
             }
     }
 
-    /// All due (unpaid, unskipped) repeating fixed-flow occurrences in the current month and active cycle,
-    /// covering both expenses and incomes regardless of `autoPay` (YHU-11 #6a / #6b / 4B).
+    /// Every fixed-flow period that is due and not settled, from the same unsettled set 还能花 reserves
+    /// (`Finance.occurrences`), so an overdue bill from an earlier month or period stays here until it is
+    /// recorded or skipped (YHU-37). Expenses and incomes, one-off plans too, regardless of `autoPay`.
     public static func pendingFixedOccurrences(in ledger: Ledger, now: Date) -> [FixedFlowOccurrence] {
-        let allowed = repeatingFixedPlanIDs(in: ledger)
-        let cycle = Finance.cycle(in: ledger, now: now)
+        let allowed = listedFixedPlanIDs(in: ledger)
         let today = Dates.day(now)
-        var months: [Date] = []
+        let unsettled = Finance.occurrences(in: ledger, now: now, days: 1).filter { occurrence in
+            occurrence.planID.map(allowed.contains) == true && Dates.day(occurrence.date) <= today
+        }
+        let ids = Set(unsettled.map(\.id))
         let calendar = Dates.calendar
-        if let startMonth = calendar.dateInterval(of: .month, for: cycle.start)?.start {
-            months.append(startMonth)
-        }
-        if let nowMonth = calendar.dateInterval(of: .month, for: today)?.start,
-           !months.contains(where: { calendar.isDate($0, equalTo: nowMonth, toGranularity: .month) }) {
-            months.append(nowMonth)
-        }
+        let months = Set(unsettled.compactMap { calendar.dateInterval(of: .month, for: $0.date)?.start })
         var seen = Set<String>()
         var result: [FixedFlowOccurrence] = []
-        for month in months {
-            for row in FixedFlows.month(containing: month, in: ledger, asOf: now).occurrences {
-                guard let planID = row.planID, allowed.contains(planID),
-                      row.state == .due, Dates.day(row.date) <= today,
-                      seen.insert(row.id).inserted else { continue }
+        for month in months.sorted() {
+            for row in FixedFlows.month(containing: month, in: ledger, asOf: now).occurrences
+            where row.state == .due && ids.contains(row.id) && seen.insert(row.id).inserted {
                 result.append(row)
             }
         }

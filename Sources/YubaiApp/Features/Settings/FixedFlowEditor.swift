@@ -769,7 +769,8 @@ struct FixedFlowEditor: View {
 
     // MARK: Loading
 
-    /// 其他's choices. A new plan has no 一次: the 固定收支 page lists only repeating ones, so it would vanish once added.
+    /// 其他's choices. A new plan repeats, so it has no 一次. An existing plan may become one-off: the 固定收支 page
+    /// keeps listing it until its day, and 待确认 holds it once due, so it never vanishes while still reserved (YHU-37).
     private var otherFrequencies: [Frequency] {
         [.once, .weekly, .fortnightly, .quarterly, .halfYearly].filter { $0 != .once || planID != nil }
     }

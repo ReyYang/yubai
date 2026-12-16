@@ -133,8 +133,10 @@ public enum HomePace {
         Int((Double(available) / Double(perDay)).rounded(.up))
     }
 
-    /// 照这个速度会提前花完: money is left, the water bar says spending runs fast, and it runs out before the period ends.
+    /// 照这个速度会提前花完: money is left, the water bar says spending runs fast, and it runs out before the period's
+    /// last day. `daysLeft` counts today, whose spending `burn` already includes, so the money has to last the
+    /// `daysLeft - 1` days after it: running out on the last day itself is on budget, not early (YHU-37).
     public static func isTight(available: Int64, fast: Bool, daysUntilSpent: Int, daysLeft: Int) -> Bool {
-        available > 0 && fast && daysUntilSpent < daysLeft
+        available > 0 && fast && daysUntilSpent < daysLeft - 1
     }
 }

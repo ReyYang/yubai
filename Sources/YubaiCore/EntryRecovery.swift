@@ -185,6 +185,7 @@ public struct EntryRecovery: Equatable, Sendable {
             restored = true
         }
         guard restored else { throw YubaiError.invalid("这笔账单已不在最近删除里。") }
+        try FixedFlows.checkRestorable(ids, in: ledger)
         try next.validate()
         ledger = next
     }

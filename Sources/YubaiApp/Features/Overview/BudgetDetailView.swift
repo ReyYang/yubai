@@ -74,6 +74,7 @@ struct BudgetDetailView: View {
         case .savings: store.navigation.tabRouteRequest = .reserve
         case .saving: store.navigation.tabRouteRequest = .savingRule
         case .bills: store.navigation.tabRouteRequest = .cycleBills
+        case .nextCycle: store.navigation.tabRouteRequest = .filteredBills(entryIDs: Set(row.entryIDs))
         }
     }
 
@@ -281,7 +282,7 @@ private struct BudgetPage: View {
                 parts.append("含补上期 " + Money.text(period.paybackSaving, currency: false))
             }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
-        case .debt, .savings: return nil
+        case .debt, .savings, .nextCycle: return nil
         }
     }
 

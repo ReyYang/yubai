@@ -45,6 +45,8 @@ extension AppStore {
     /// and the fixed flows they pay. A preview of a write (拍小票's 记完还能花) runs this too, so it shows what saving will.
     nonisolated static func followUp(_ next: inout Ledger, after before: Ledger, now: Date) {
         ButlerSavings.synchronize(&next, now: now)
+        // A payday deleted or moved later reopens the period its record closed (YHU-37).
+        if next.savingHistory == before.savingHistory { Savings.reopenUnendedCycle(&next, now: now) }
         guard next.entries.count > before.entries.count else { return }
         let oldIDs = Set(before.entries.map(\.id))
         let addedIDs = Set(next.entries.lazy.filter { !oldIDs.contains($0.id) }.map(\.id))

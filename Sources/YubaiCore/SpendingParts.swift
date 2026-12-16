@@ -77,7 +77,11 @@ public enum SpendingParts {
             total += value
             if value != 0, let part = part(for: entry, in: ledger, entriesByID: entriesByID) { spent[part.id, default: 0] += value }
         }
-        let base = max(0, funds.available + total)
+        // The parts share what this period could spend: what is left (negative when overspent) plus what was spent.
+        // `available` floors at zero, so overspending used to make the base, and every 成数 part, grow (YHU-37).
+        // Without a known balance (这个月花了) there is no leftover to read, and the base stays what was spent.
+        let left = funds.spendable.offersFormula ? funds.spendable.rawR : funds.available
+        let base = max(0, left + total)
         let carryApplies = ledger.partLeftover == .rollOver && ledger.partCarryCycleStart.map {
             abs($0.timeIntervalSince(funds.cycleStart)) <= 36 * 3600
         } == true
@@ -162,8 +166,38 @@ public enum SpendingParts {
             ledger.partCarry = [:]; ledger.partCarryCycleStart = nil; return
         }
         let previous = summary(snapshot, now: close)
-        ledger.partCarry = Dictionary(uniqueKeysWithValues: previous.parts.map { ($0.id, $0.remaining) })
+        let carry = Dictionary(uniqueKeysWithValues: previous.parts.map { ($0.id, $0.remaining) })
+        // What rolls over is money that was actually left: never more in total than the period's leftover (YHU-37).
+        let closing = Finance.spendableBreakdown(snapshot, now: close)
+        ledger.partCarry = closing.offersFormula ? capped(carry, to: closing.available) : carry
         ledger.partCarryCycleStart = nextStart
+    }
+
+    /// 上期多剩 · 并进存着 moves that leftover into 存着, so the parts no longer carry it into this period.
+    static func releaseCarry(_ amount: Int64, in ledger: inout Ledger) {
+        guard amount > 0, !ledger.partCarry.isEmpty else { return }
+        let total = ledger.partCarry.values.reduce(Int64(0)) { $0 + max(0, $1) }
+        ledger.partCarry = capped(ledger.partCarry, to: max(0, total - amount))
+    }
+
+    /// Scales every carry down so they sum to at most `limit`, keeping their proportions (cents round down,
+    /// the last cents go to the largest carries first so the total is exact).
+    static func capped(_ carry: [UUID: Int64], to limit: Int64) -> [UUID: Int64] {
+        let positive = carry.mapValues { max(0, $0) }
+        let total = positive.values.reduce(Int64(0), +)
+        guard total > max(0, limit) else { return positive }
+        let cap = max(0, limit)
+        var result = positive.mapValues { value -> Int64 in
+            var exact = Decimal(value) * Decimal(cap) / Decimal(total), floored = Decimal()
+            NSDecimalRound(&floored, &exact, 0, .down)
+            return NSDecimalNumber(decimal: floored).int64Value
+        }
+        var rest = cap - result.values.reduce(0, +)
+        for id in positive.keys.sorted(by: { positive[$0]! == positive[$1]! ? $0.uuidString < $1.uuidString : positive[$0]! > positive[$1]! }) where rest > 0 {
+            guard result[id]! < positive[id]! else { continue }
+            result[id]! += 1; rest -= 1
+        }
+        return result
     }
 }
 

@@ -123,9 +123,20 @@ public enum Payday {
         return Dates.addDays(min(max(1, day), last) - 1, to: month)
     }
 
+    /// 工资奖金's other subcategories (奖金、补贴、公积金) are income but never the pay that starts a period:
+    /// a ¥300 餐补 a week early must not close the period (YHU-37). Only the 工资 subcategory or a title saying 工资 is.
+    static let nonSalarySubcategories: Set<String> = ["奖金", "补贴", "公积金"]
     static func isSalary(_ entry: Entry) -> Bool {
-        entry.nature == .income && entry.subcategory != "奖金" &&
-            (entry.subcategory == "工资" || entry.category == "工资" || entry.category == "工资奖金" || entry.displayTitle.contains("工资"))
+        guard entry.nature == .income, !(entry.subcategory.map(nonSalarySubcategories.contains) ?? false) else { return false }
+        return entry.subcategory == "工资" || entry.category == "工资" || entry.displayTitle.contains("工资") ||
+            (entry.category == "工资奖金" && entry.subcategory == nil)
+    }
+
+    /// Automatic binding also wants the amount to look like the pay: at least half of what the plan expects.
+    /// Smaller receipts stay plain income; 记工资 and linking by hand still accept them.
+    static func isPlausibleReceipt(_ entry: Entry, plan: Plan, in ledger: Ledger) -> Bool {
+        let expected = FixedFlowPayments(in: ledger, now: entry.date).amount(for: plan)
+        return expected <= 0 || entry.amount >= (expected + 1) / 2
     }
 
     static func isSalaryPlan(_ plan: Plan) -> Bool {
@@ -226,7 +237,8 @@ public enum Payday {
                 let candidates = next.entries.indices.filter { index in
                     let entry = next.entries[index]
                     guard entry.deletedAt == nil, entry.planID == nil, entry.rentID == nil, entry.date <= now,
-                          isSalary(entry), isWithinArrivalWindow(entry.date, occurrence: occurrence) else { return false }
+                          isSalary(entry), isPlausibleReceipt(entry, plan: plan, in: next),
+                          isWithinArrivalWindow(entry.date, occurrence: occurrence) else { return false }
                     let date = Dates.day(entry.date)
                     return [previousMonth, thisMonth].min {
                         abs($0.timeIntervalSince(date)) < abs($1.timeIntervalSince(date))

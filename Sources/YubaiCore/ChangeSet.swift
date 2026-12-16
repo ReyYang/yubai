@@ -520,6 +520,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
         // Match at application time against the current ledger and final draft.
         if draft.planID == nil, source == "手动", next.cycleAnchor != .calendarMonth,
            Payday.isSalary(e), let plan = Finance.anchorPlan(in: next, now: e.date), Payday.isSalaryPlan(plan),
+           Payday.isPlausibleReceipt(e, plan: plan, in: next),
            let occurrence = Payday.receiptOccurrence(for: e, plan: plan, in: next) {
             e.planID = plan.id; e.occurrence = occurrence
         }

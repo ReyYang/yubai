@@ -1,7 +1,7 @@
 import Foundation
 
 public struct SpendableRow: Equatable, Identifiable, Sendable {
-    public enum Kind: String, CaseIterable, Sendable { case balance, debt, savings, saving, bills }
+    public enum Kind: String, CaseIterable, Sendable { case balance, debt, savings, saving, bills, nextCycle }
     public var kind: Kind
     public var id: String { kind.rawValue }
     /// Signed contribution to 还能花. The saving row shows the plan still to be funded.
@@ -12,6 +12,8 @@ public struct SpendableRow: Equatable, Identifiable, Sendable {
     public var coverIDs: [UUID] = []
     public var accountIDs: [UUID] = []
     public var paybackIDs: [UUID] = []
+    /// `.nextCycle`: the income received early and marked 计入下周期.
+    public var entryIDs: [UUID] = []
     public var setting: SavingRule? = nil
     public var title: String {
         switch kind {
@@ -20,6 +22,7 @@ public struct SpendableRow: Equatable, Identifiable, Sendable {
         case .savings: "存着"
         case .saving: "这个月要攒"
         case .bills: "还要付"
+        case .nextCycle: "计入下周期"
         }
     }
 }
@@ -54,6 +57,9 @@ public struct SpendableBreakdown: Equatable, Sendable {
     public var remainingSaving: Int64 { max(0, plannedSaving - depositsApplied) }
     public var billsRest: Int64
     public var spent: Int64
+    /// The part of `spent` the pace forecast reads: everyday spending only. Fixed flows and rent were reserved in
+    /// 还要付 before they were paid, and money advanced for others comes back (YHU-37).
+    public var paceSpent: Int64 = 0
     /// Bills counted in spending after applying reserve and refund rules.
     public internal(set) var spentEntryIDs: Set<UUID> = []
     public var headlineAmount: Int64
@@ -125,6 +131,43 @@ extension Finance {
         }
     }
 
+    /// Income already in a cash account but marked 计入下周期: until its period starts it is held out of
+    /// 还能花 and out of the net cash a close counts, so it neither hides this period's shortfall nor is
+    /// offered as this period's leftover (YHU-37).
+    static func deferredIncome(in ledger: Ledger, now: Date, cashAccountIDs: Set<UUID>) -> [Entry] {
+        let today = Dates.day(now)
+        return ledger.entries.filter { entry in
+            guard entry.deletedAt == nil, entry.date <= now, entry.kind != .adjustment, entry.nature == .income,
+                  !entry.intoFixedSavings, cashAccountIDs.contains(entry.accountID), let deferred = entry.countsFromCycleStart else { return false }
+            return Dates.day(deferred) > today
+        }
+    }
+
+    /// A period already closed into history (a payday recorded by mistake, then deleted or moved later, rolls the
+    /// period back to the start of one that closed, and somebody already answered that close) has had its saving set
+    /// aside once; it is not asked for again (YHU-37). A period that only overlaps an old one after an anchor change
+    /// is a new period and saves as usual.
+    static func savingAlreadyClosed(in ledger: Ledger, cycle: CycleInfo) -> Bool {
+        // Same start, different end: the record closed this period at a payday that no longer ends it. A snapshot of
+        // the closed period itself (same start and end) is the period that record describes and still shows its plan.
+        ledger.savingHistory.contains {
+            abs($0.cycleStart.timeIntervalSince(cycle.start)) <= 36 * 3600 && abs($0.cycleEnd.timeIntervalSince(cycle.end)) > 36 * 3600
+        }
+    }
+
+    /// Spending the pace forecast counts: no fixed flow or rent payment (already reserved in 还要付), and no
+    /// share still waiting to come back from others.
+    static func paceSpending(for entry: Entry, amount: Int64, entriesByID: [UUID: Entry]) -> Int64 {
+        let original = entry.relatedEntryID.flatMap { entriesByID[$0] } ?? entry
+        let source = entry.nature == .refund ? original : entry
+        guard source.planID == nil, source.rentID == nil else { return 0 }
+        // A bill paid for others counts only its own share; the money coming back, and each receipt of it, does not.
+        if source.pendingRecovery != nil {
+            return entry.nature == .expense ? max(0, amount - EntryRecovery.pendingAmount(for: entry)) : 0
+        }
+        return amount
+    }
+
     static func makeSpendableBreakdown(_ ledger: Ledger, now: Date, cycle: CycleInfo, commitments: [Occurrence],
                                        cashAccounts: [Account], cash: Int64, debt: Int64, savings: Int64) -> SpendableBreakdown {
         let lookup = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
@@ -135,16 +178,19 @@ extension Finance {
             income += entry.amount
             incomeEntryIDs.insert(entry.id)
         }
-        var spent: Int64 = 0
+        var spent: Int64 = 0, paceSpent: Int64 = 0
         var spentEntryIDs: Set<UUID> = []
         for entry in ledger.entries where entry.date >= cycle.start && entry.date <= now {
             guard let amount = periodSpending(for: entry, in: ledger, entriesByID: lookup) else { continue }
             spent += amount
+            paceSpent += paceSpending(for: entry, amount: amount, entriesByID: lookup)
             spentEntryIDs.insert(entry.id)
         }
         let paybacks = Reserve.paybackAmounts(ledger, cycleStart: cycle.start, now: now)
         let paybackTotal = paybacks.reduce(Int64(0)) { $0 + $1.amount }
-        let planned = plannedSaving(in: ledger, income: income, cycleStart: cycle.start, now: now)
+        let planned = savingAlreadyClosed(in: ledger, cycle: cycle) ? 0 : plannedSaving(in: ledger, income: income, cycleStart: cycle.start, now: now)
+        let deferred = deferredIncome(in: ledger, now: now, cashAccountIDs: Set(cashAccounts.map(\.id)))
+        let held = deferred.reduce(Int64(0)) { $0 + $1.amount }
         let periodEnd = Dates.addDays(1, to: cycle.end)
         let today = Dates.day(now)
         let deposited = ledger.planDeposits(accountsByID: accountsByID, now: now)
@@ -154,7 +200,7 @@ extension Finance {
         let depositsApplied = min(planned, deposited)
         let remaining = planned - depositsApplied
         let bills = commitments.reduce(Int64(0)) { $0 + $1.amount }
-        let raw = cash - debt - max(0, savings) - remaining - bills
+        let raw = cash - debt - max(0, savings) - remaining - bills - held
         let deficit = max(0, -raw)
         let known = ledger.lastReconciledAt != nil || cashAccounts.contains(where: \.hasOpeningBalance)
         let state: SpendableBreakdown.State = !known ? .spentFallback : deficit > 0 ? .deficit(amount: deficit, bill: commitments.first) : .normal
@@ -162,9 +208,13 @@ extension Finance {
         let elapsed = (Dates.calendar.dateComponents([.day], from: cycle.start, to: Dates.day(now)).day ?? 0) + 1
         let elapsedDays = min(totalDays, max(0, elapsed))
         let tick = Double(elapsedDays) / Double(totalDays)
-        let freeTotal = raw + spent
-        let fill = freeTotal > 0 ? min(1, max(0, Double(spent) / Double(freeTotal))) : spent > 0 || raw < 0 ? 1.0 : 0.0
-        let fast = fill >= 1 || (freeTotal > 0 && spent > 0 && Decimal(spent) * Decimal(totalDays) * 20 > Decimal(freeTotal) * (Decimal(elapsedDays) * 20 + Decimal(totalDays) * 3))
+        // The bar and its 快 warning read everyday spending only: a rent paid on day two was reserved all along.
+        let freeTotal = raw + paceSpent
+        let fill = freeTotal > 0 ? min(1, max(0, Double(paceSpent) / Double(freeTotal))) : paceSpent > 0 || raw < 0 ? 1.0 : 0.0
+        // Fast = spending ahead of the calendar by more than a margin: 15% of the period, wider in its first
+        // days (40% on day one, easing to 15% by day four) so one early purchase does not sound the alarm.
+        let margin = 3 + max(0, 4 - elapsedDays) * 5 / 3
+        let fast = fill >= 1 || (freeTotal > 0 && paceSpent > 0 && Decimal(paceSpent) * Decimal(totalDays) * 20 > Decimal(freeTotal) * (Decimal(elapsedDays) * 20 + Decimal(totalDays) * Decimal(margin)))
         var rows = [SpendableRow(kind: .balance, amount: cash, originalAmount: cash, accountIDs: cashAccounts.map(\.id))]
         if debt != 0 { rows.append(SpendableRow(kind: .debt, amount: -debt, originalAmount: debt)) }
         if savings > 0 { rows.append(SpendableRow(kind: .savings, amount: -savings, originalAmount: savings)) }
@@ -176,9 +226,10 @@ extension Finance {
                 setting: ledger.savingRule))
         }
         if bills != 0 { rows.append(SpendableRow(kind: .bills, amount: -bills, originalAmount: bills, occurrences: commitments)) }
+        if held != 0 { rows.append(SpendableRow(kind: .nextCycle, amount: -held, originalAmount: held, entryIDs: deferred.map(\.id))) }
         return SpendableBreakdown(cycleStart: cycle.start, cycleEnd: cycle.end, asOf: now, rows: rows, state: state, rawR: raw,
             income: income, incomeEntryIDs: incomeEntryIDs, plannedSaving: planned, paybackSaving: min(planned, paybackTotal), depositsApplied: depositsApplied,
-            billsRest: bills, spent: spent, spentEntryIDs: spentEntryIDs,
+            billsRest: bills, spent: spent, paceSpent: paceSpent, spentEntryIDs: spentEntryIDs,
             headlineAmount: !known ? max(0, spent) : deficit > 0 ? deficit : max(0, raw),
             waterBar: known ? .init(fill: fill, tick: tick, fast: fast) : nil)
     }
