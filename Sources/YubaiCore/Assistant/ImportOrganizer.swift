@@ -996,6 +996,7 @@ public struct ImportOrganizer: Sendable {
         var plan = Plan(title: title, amount: latest.amount, dueDate: Dates.day(first.date), frequency: frequency,
                         inflow: first.nature.inflow, category: first.category, nature: first.nature)
         plan.accountID = first.accountID
+        Plan.settleHistory(&plan, linking: rows)
         return [ChangeItem.addPlan(plan)] + rows.enumerated().map { index, row in
             .linkPlan(entry: row.id, plan: plan.id, occurrence: frequency.advance(plan.dueDate, by: index))
         }

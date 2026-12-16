@@ -73,7 +73,8 @@ final class SpendingPartsTests: XCTestCase {
                      entry(l, amount: 1000, nature: .transfer)]
         let result = SpendingParts.summary(l, now: now)
         XCTAssertEqual(result.parts[0].spent, 14_000)
-        XCTAssertEqual(result.base, Finance.funds(l, now: now).available + 14_000)
+        // Overspent: the base is what is left (negative) plus what was spent, never more than that (YHU-37).
+        XCTAssertEqual(result.base, max(0, Finance.funds(l, now: now).spendable.rawR + 14_000))
     }
 
     func testShareBaseAddsBackSpendingAndFollowsArrivedIncome() {
@@ -98,12 +99,13 @@ final class SpendingPartsTests: XCTestCase {
     func testRolloverClosesWithAndWithoutSavingRuleAndSurvivesReload() throws {
         for rule: SavingRule? in [nil, .fixed(10_000)] {
             var l = ledger(); l.partLeftover = .rollOver; l.savingRule = rule
-            l.entries = [entry(l, amount: 50_000, at: "2026-10-05")]
+            // October really had money left, so the whole carry rolls over (YHU-37 caps it by that leftover).
+            l.entries = [entry(l, amount: 1_000_000, at: "2026-10-01", nature: .income), entry(l, amount: 50_000, at: "2026-10-05")]
             Savings.closeCycles(&l, now: now)
             XCTAssertEqual(l.partCarry[l.spendingParts[0].id], 200_000)
             XCTAssertEqual(l.partCarryCycleStart, date("2026-11-01"))
             XCTAssertEqual(SpendingParts.summary(l, now: now).parts[0].allowance, 450_000)
-            XCTAssertEqual(l.fixedSavings ?? 0, 0)
+            XCTAssertEqual(l.fixedSavings ?? 0, rule == nil ? 0 : 10_000)
             XCTAssertEqual(l.savingHistory[0].leftover, 0)
             let closed = l
             Savings.closeCycles(&l, now: now); XCTAssertEqual(l, closed)

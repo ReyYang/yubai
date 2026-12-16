@@ -88,6 +88,7 @@ public enum RecentlyDeleted {
         }
         let kept = Set(ledger.entries.map(\.id))
         guard !isMergeEvidence(ledger.entries[index], kept: kept) else { throw YubaiError.invalid("这笔已并入一笔转账") }
+        try FixedFlows.checkRestorable([id], in: ledger)
         ledger.entries[index].deletedAt = nil; ledger.entries[index].mergedIntoID = nil
     }
     @discardableResult public static func purge(in ledger: inout Ledger, now: Date = Dates.now, calendar: Calendar = Dates.calendar) -> Int {
@@ -95,15 +96,20 @@ public enum RecentlyDeleted {
         // Evidence lives exactly as long as its kept record, whatever its own date,
         // so it never reappears on its own.
         let kept = Set(ledger.entries.lazy.filter { $0.mergedIntoID == nil && $0.deletedAt.map { $0 > cutoff } ?? true }.map(\.id))
-        ledger.entries.removeAll { entry in
+        func purged(_ entry: Entry) -> Bool {
             guard let deleted = entry.deletedAt else { return false }
             return entry.mergedIntoID != nil ? !isMergeEvidence(entry, kept: kept) : deleted <= cutoff
         }
+        let gone = ledger.entries.filter { $0.mergedIntoID == nil && $0.planID != nil && purged($0) }
+        ledger.entries.removeAll(where: purged)
+        FixedFlows.skipPurgedPayments(gone, in: &ledger)
         return count - ledger.entries.count
     }
     public static func clear(in ledger: inout Ledger) {
         let kept = Set(ledger.entries.lazy.filter { $0.deletedAt == nil }.map(\.id))
+        let gone = ledger.entries.filter { $0.deletedAt != nil && $0.mergedIntoID == nil && $0.planID != nil && !isMergeEvidence($0, kept: kept) }
         ledger.entries.removeAll { $0.deletedAt != nil && !isMergeEvidence($0, kept: kept) }
+        FixedFlows.skipPurgedPayments(gone, in: &ledger)
     }
 }
 

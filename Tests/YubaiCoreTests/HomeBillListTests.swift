@@ -269,8 +269,11 @@ final class HomeBillListTests: XCTestCase {
         XCTAssertEqual(HomePace.burn(spent: 5_000, daysTotal: 30, daysLeft: 40), 5_000)
         XCTAssertEqual(HomePace.daysUntilSpent(available: 95_000, perDay: 10_000), 10)
         XCTAssertEqual(HomePace.daysUntilSpent(available: 100_000, perDay: 10_000), 10)
-        XCTAssertTrue(HomePace.isTight(available: 95_000, fast: true, daysUntilSpent: 9, daysLeft: 10))
+        // `daysLeft` counts today: the money must last the 9 days after it. Running out on the last day is on time (YHU-37).
+        XCTAssertTrue(HomePace.isTight(available: 95_000, fast: true, daysUntilSpent: 8, daysLeft: 10))
+        XCTAssertFalse(HomePace.isTight(available: 95_000, fast: true, daysUntilSpent: 9, daysLeft: 10))
         XCTAssertFalse(HomePace.isTight(available: 95_000, fast: true, daysUntilSpent: 10, daysLeft: 10))
+        XCTAssertFalse(HomePace.isTight(available: 5_000, fast: true, daysUntilSpent: 1, daysLeft: 1))
         XCTAssertFalse(HomePace.isTight(available: 95_000, fast: false, daysUntilSpent: 9, daysLeft: 10))
         XCTAssertFalse(HomePace.isTight(available: 0, fast: true, daysUntilSpent: 0, daysLeft: 10))
     }

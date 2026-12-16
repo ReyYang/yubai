@@ -164,10 +164,13 @@ final class EntrySheetLogicTests: XCTestCase {
         let saved = try XCTUnwrap(ledger.entries.last)
         XCTAssertEqual(saved.countsFromCycleStart, dec10)
 
-        // Cash has arrived, even though the income reference belongs to the next cycle.
+        // Cash has arrived, but it belongs to the next cycle: 还能花 holds it out until then (YHU-37).
         let onDec9 = Finance.spendableBreakdown(ledger, now: dec9)
         XCTAssertEqual(onDec9.income, before.income)
-        XCTAssertEqual(onDec9.available, before.available + 1_850_000)
+        XCTAssertEqual(onDec9.rows.first { $0.kind == .balance }?.amount, (before.rows.first { $0.kind == .balance }?.amount ?? 0) + 1_850_000)
+        XCTAssertEqual(onDec9.rows.first { $0.kind == .nextCycle }?.amount, -1_850_000)
+        XCTAssertEqual(onDec9.rows.first { $0.kind == .nextCycle }?.entryIDs, [saved.id])
+        XCTAssertEqual(onDec9.rawR, before.rawR)
 
         // Included from Dec 10 onwards (next cycle)
         let onDec10 = Finance.spendableBreakdown(ledger, now: dec10)

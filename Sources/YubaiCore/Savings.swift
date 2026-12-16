@@ -457,6 +457,7 @@ public enum Savings {
     /// Close only the latest completed cycle; history makes repeated foreground
     /// callbacks idempotent. Rewind anchors and payments to the closing instant.
     public static func closeCycles(_ ledger: inout Ledger, now: Date = Dates.now) {
+        reopenUnendedCycle(&ledger, now: now)
         let current = Finance.cycleInfo(in: ledger, now: now)
         guard current.lateSince == nil else { return }
         let close = current.start.addingTimeInterval(-0.001)
@@ -534,6 +535,40 @@ public enum Savings {
         ledger.savingHistory.append(record)
     }
 
+    /// A payday recorded by mistake closes its period at once. Deleting it, or moving it to a later day, rolls the
+    /// period boundary back: the period that close recorded has not ended after all. Its close is undone, as long as
+    /// nobody acted on it yet (no leftover moved into 存着, no shortfall answered), so the period closes again,
+    /// once, when it really ends (YHU-37). An answered close stays, and 还能花 does not ask for its saving again.
+    public static func reopenUnendedCycle(_ ledger: inout Ledger, now: Date = Dates.now) {
+        guard let index = ledger.savingHistory.indices.max(by: { ledger.savingHistory[$0].cycleStart < ledger.savingHistory[$1].cycleStart }) else { return }
+        let record = ledger.savingHistory[index]
+        let current = Finance.cycleInfo(in: ledger, now: now)
+        let tolerance: TimeInterval = 36 * 3600
+        // Only a period that starts where the closed one started again: an anchor change reshapes periods
+        // differently and keeps its history (see `closeCycles`).
+        guard ledger.cycleAnchor != .calendarMonth, abs(current.start.timeIntervalSince(record.cycleStart)) <= tolerance,
+              Dates.day(record.cycleEnd) >= Dates.day(current.start), record.leftoverTransferID == nil else { return }
+        let shortfall = ReserveWithdrawal.cycleShortfall(record.cycleStart)
+        guard !ledger.savingsTopupDecisions.contains(where: { $0.withdrawals.contains(shortfall) }),
+              !(ledger.reservePaybacks ?? []).contains(where: { $0.withdrawal == shortfall }) else { return }
+        let closedAt = Dates.addDays(1, to: Dates.day(record.cycleEnd))
+        ledger.fixedSavings = (ledger.fixedSavings ?? 0) - record.savedAtClose
+        if var rows = ledger.reservePaybacks {
+            for row in rows.indices {
+                rows[row].payments = rows[row].payments.map { payments in
+                    payments.filter { abs($0.cycleStart.timeIntervalSince(record.cycleStart)) > tolerance }
+                }
+                if let closed = rows[row].closedAt, abs(closed.timeIntervalSince(closedAt)) <= tolerance { rows[row].closedAt = nil }
+            }
+            ledger.reservePaybacks = rows
+        }
+        // The carry was worked out from the period that is open again; it is worked out anew when it closes.
+        if let carry = ledger.partCarryCycleStart, abs(carry.timeIntervalSince(closedAt)) <= tolerance {
+            ledger.partCarry = [:]; ledger.partCarryCycleStart = nil
+        }
+        ledger.savingHistory.remove(at: index)
+    }
+
     public static func pendingLeftover(in ledger: Ledger) -> CycleSaving? {
         guard let latest = ledger.savingHistory.max(by: { $0.cycleStart < $1.cycleStart }) else { return nil }
         guard latest.autoSaved != true, latest.leftoverChoice == nil, (latest.unspent ?? 0) > 0 else { return nil }
@@ -565,6 +600,7 @@ public enum Savings {
             next.savingsTransfers.append(transfer)
             next.savingHistory[index].leftover = target
             next.savingHistory[index].leftoverTransferID = transfer.id
+            SpendingParts.releaseCarry(target, in: &next)
         }
         next.savingHistory[index].leftoverChoice = choice
         next.updatedAt = max(next.updatedAt, now)
@@ -673,7 +709,8 @@ public enum SubscriptionCheck {
                 let rows = candidate.entryIDs.compactMap { entryID in ledger.activeEntries.first { $0.id == entryID } }.sorted { $0.date < $1.date }
                 guard let first = rows.first else { throw YubaiError.invalid("找不到原记录。") }
                 var plan = Plan(title: candidate.title, amount: candidate.amount, dueDate: Dates.day(first.date), frequency: candidate.frequency, category: first.category)
-                plan.accountID = first.accountID; id = plan.id; items.append(.addPlan(plan))
+                plan.accountID = first.accountID; Plan.settleHistory(&plan, linking: rows)
+                id = plan.id; items.append(.addPlan(plan))
                 items += rows.enumerated().map { index, entry in .linkPlan(entry: entry.id, plan: id, occurrence: candidate.frequency.advance(plan.dueDate, by: index)) }
             }
             items.append(.endPlan(id, now))
