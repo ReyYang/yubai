@@ -278,11 +278,6 @@ extension AppStore {
         if ledger.loadingLedger || ledger.locked { navigation.pendingSavingPage = true; return }
         navigation.sheet = nil; navigation.settingsSheet = .saving
     }
-    @discardableResult func restore(_ restored: Ledger) -> Bool {
-        guard canEditLedger() else { return false }
-        do { let saved = try persist(restored, reason: "恢复前", restoring: true); cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; ledger.undoLedger = nil; ledger.undoLabel = nil; navigation.billUndo = nil; navigation.toast = "账本已恢复，原账本已保留"; return true }
-        catch { self.navigation.error = error.localizedDescription; return false }
-    }
     enum VersionRestore: Equatable {
         /// Written to disk and adopted; the app is home.
         case restored
@@ -291,11 +286,28 @@ extension AppStore {
         /// The ledger is busy loading or writing for a moment: nothing happened, nothing to report.
         case notNow
     }
+    /// What a restore puts back: a version this device kept, or a ledger read from a `.yubaibackup` file.
+    enum RestoreSource: Sendable {
+        case version(Recovery)
+        case backup(Ledger)
+    }
 
     /// 恢复版本: reads the kept version, writes it as the ledger, and only after the disk write has finished
-    /// adopts it and goes home. Runs as a storage operation (no edit, sync or shortcut can write in between),
-    /// after every pending write. A failed read or write leaves everything as it was and says why.
+    /// adopts it and goes home. See `restore(_:toast:)`.
     func restoreVersion(_ recovery: Recovery) async -> VersionRestore {
+        await restore(.version(recovery), toast: "已恢复到所选版本")
+    }
+    /// 从备份恢复: the same pipeline as 恢复版本, so a backup restored over an unreadable iCloud ledger is marked
+    /// for upload too, and 已恢复 is said only once it is on disk.
+    func restoreBackup(_ restored: Ledger) async -> VersionRestore {
+        await restore(.backup(restored), toast: "账本已恢复，原账本已保留")
+    }
+
+    /// The one restore pipeline. Runs as a storage operation (no edit, sync or shortcut can write in between), after
+    /// every pending write; marks an iCloud ledger's restore for upload before writing it; adopts it only once
+    /// `ledgerWriter.reset` has it on disk; then uploads it. A failed read or write leaves everything as it was and says why.
+    /// After an unreadable ledger the lock is worked out again from the restored ledger, as a launch would.
+    private func restore(_ source: RestoreSource, toast: String) async -> VersionRestore {
         // A load, a storage operation or a write-failure recovery in progress: a moment, not a failure.
         guard !ledger.loadingLedger, !ledger.storageBusy, !ledger.recoveringWriteFailure else { return .notNow }
         guard canEditLedger() else {
@@ -312,15 +324,21 @@ extension AppStore {
         // ledger's restore is marked for upload and the cloud copy cannot overwrite it later.
         let unreadable = ledger.loadFailure != nil
         let location = unreadable ? persistedLedgerLocation : sync.ledgerLocation
+        let read: @Sendable () throws -> Ledger = {
+            switch source {
+            case .version(let recovery): return try repository.readRecovery(recovery)
+            case .backup(let backup): return backup
+            }
+        }
         do {
             let saved: Ledger
             if isDesignFixture {
-                saved = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try repository.readRecovery(recovery) }.value
+                saved = try await ledger.ledgerWriter.submit(invalidatingOnFailure: false) { try read() }.value
             } else {
                 // `reset` runs even on a queue a failed save has shut (the very case that leaves a ledger unreadable),
                 // and reopens it once the restored ledger is on disk.
                 saved = try await ledger.ledgerWriter.reset {
-                    let restored = try repository.readRecovery(recovery)
+                    let restored = try read()
                     try restored.validate()
                     let wasPending = repository.hasPendingSync
                     if location == .iCloud { try repository.markPendingSync(true) }
@@ -334,18 +352,28 @@ extension AppStore {
             // restored version and the app follows the disk.
             if ledger.ledgerRevision != revision { ledger.persistenceEpoch &+= 1 }
             cancelEntrySaveMotion(); setLedger(saved); resetRootNavigation(); ledger.loadFailure = nil; navigation.billUndo = nil
-            ledger.clearUndo(); navigation.toast = "已恢复到所选版本"; navigation.sheet = nil
+            ledger.clearUndo(); navigation.toast = toast; navigation.sheet = nil
+            // An unreadable ledger was never locked at launch (there was nothing to show): the restored one is, as a
+            // launch would lock it, before anything of it is shown.
+            if unreadable { ledger.locked = lockActive }
             if !isDesignFixture, location == .iCloud {
                 // Set before storage is released (the deferred finish): no older pending upload can go out first
                 // and put the cloud's copy back over the restore.
                 ledger.lastUploadedPersistenceRevision = ledger.ledgerRevision
                 sync.pendingUpload = saved; sync.pendingUploadPreservingRecovery = true
                 sync.pendingUploadRecoveryReason = "恢复版本"
-                // Sync was never set up for an unreadable ledger: setting it up now uploads the pending restore.
+                // Sync was never set up for an unreadable ledger: setting it up now uploads the pending restore
+                // (once unlocked, when the restored ledger is locked).
                 Task { if unreadable { await configureSync() } else { await synchronizeLedger() } }
             }
             return .restored
         } catch { return .failed(error.localizedDescription) }
+    }
+    /// Waits for every write submitted so far to reach the disk. False when one failed since `epoch` (the app then
+    /// went back to the disk's copy), so nothing may be reported as saved.
+    func persistenceSucceeded(since epoch: UInt64) async -> Bool {
+        await flushPersistence()
+        return ledger.persistenceEpoch == epoch && ledger.loadFailure == nil
     }
     func adoptPersistedPayloads(_ next: Ledger) { setLedger(next) }
     func adoptSyncedLedger(_ next: Ledger) {

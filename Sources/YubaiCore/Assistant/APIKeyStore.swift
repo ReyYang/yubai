@@ -48,8 +48,13 @@ public struct APIKeyStore: Sendable {
     }
 }
 
+/// One generic-password item on this device. The DeepSeek key by default; the weekly backup password uses its own account.
 public struct KeychainAPIKeyStorage: APIKeyStorage {
-    public init() {}
+    public let service: String
+    public let account: String
+    public init(service: String = "app.yubai.deepseek", account: String = "api-key") {
+        self.service = service; self.account = account
+    }
     /// The cause the user can act on; the old text blamed the lock for every status.
     public static func failureMessage(_ status: Int32, action: String = "保存") -> String {
         switch status {
@@ -61,7 +66,7 @@ public struct KeychainAPIKeyStorage: APIKeyStorage {
     #if canImport(Security)
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "app.yubai.deepseek", kSecAttrAccount as String: "api-key"]
+         kSecAttrService as String: service, kSecAttrAccount as String: account]
     }
     public func read() throws -> String? {
         var q = query; q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -90,21 +95,23 @@ public struct KeychainAPIKeyStorage: APIKeyStorage {
     private func failure(_ status: OSStatus) -> YubaiError { .invalid(Self.failureMessage(status)) }
     #else
     // Linux 仅在进程内保存；不同实例共享，不写入文件或 UserDefaults。
+    // 锁保护 `values` 的全部读写，所以可以跨线程共享。
     private final class State: @unchecked Sendable {
-        let lock = NSLock(); var key: String?
+        let lock = NSLock(); var values: [String: String] = [:]
     }
     private static let state = State()
+    private var slot: String { service + "\u{0}" + account }
     public func read() throws -> String? {
         Self.state.lock.lock(); defer { Self.state.lock.unlock() }
-        return Self.state.key
+        return Self.state.values[slot]
     }
     public func write(_ key: String) throws {
         Self.state.lock.lock(); defer { Self.state.lock.unlock() }
-        Self.state.key = key
+        Self.state.values[slot] = key
     }
     public func delete() throws {
         Self.state.lock.lock(); defer { Self.state.lock.unlock() }
-        Self.state.key = nil
+        Self.state.values[slot] = nil
     }
     #endif
 }

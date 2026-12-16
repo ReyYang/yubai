@@ -76,7 +76,8 @@ private struct CaptureWidgetView: View {
     private var small: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let snapshot = entry.snapshot {
-                Text(snapshot.headlineTitle ?? "还能花").font(.caption).foregroundStyle(.secondary)
+                // The title says 超支 or 还能花 as much as the amount does: both stay private together.
+                Text(snapshot.headlineTitle ?? "还能花").font(.caption).foregroundStyle(.secondary).privacySensitive()
                 Text(Money.text(snapshot.available)).font(.system(size: 26, weight: .semibold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.5).lineLimit(1).privacySensitive()
                 Text("今天记了 \(snapshot.todayCount.formatted()) 笔 · " + Money.text(snapshot.todayTotal)).font(.system(size: 11)).foregroundStyle(.secondary).privacySensitive()
             } else { Label("余白", systemImage: "square.righthalf.filled").font(.headline) }
@@ -86,11 +87,12 @@ private struct CaptureWidgetView: View {
     }
     private var medium: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // The title (超支 / 还能花) and the amount are one figure: private together.
             HStack {
                 Text(entry.snapshot?.headlineTitle ?? "余白").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if let snapshot = entry.snapshot { Text(Money.text(snapshot.available)).font(.system(size: 20, weight: .semibold, design: .rounded)).monospacedDigit().privacySensitive() }
-            }
+                if let snapshot = entry.snapshot { Text(Money.text(snapshot.available)).font(.system(size: 20, weight: .semibold, design: .rounded)).monospacedDigit() }
+            }.privacySensitive(entry.snapshot != nil)
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 if let snapshot = entry.snapshot {

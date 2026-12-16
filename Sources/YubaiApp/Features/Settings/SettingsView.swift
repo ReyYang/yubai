@@ -206,6 +206,14 @@ struct BackupView: View {
     @State private var backupFolderLedgerID: UUID?
     private struct BackupHeader: Decodable { let format: String; let version: Int; let encrypted: Bool }
     @FocusState private var passwordFocus: Bool
+    /// The weekly backup's own password (`AutoBackupPassword`): whether one is saved on this phone, and the one being typed.
+    @State private var autoPasswordSaved: Bool?
+    @State private var settingAutoPassword = false
+    @State private var autoPassword = ""
+    @FocusState private var autoPasswordFocus: Bool
+    private var weeklyOn: Bool { store.ledger.preferences.weeklyAutoBackup == true }
+    /// Turning the weekly backup on asks for its password first; one left on from before without a password asks too.
+    private var showsAutoPassword: Bool { settingAutoPassword || (weeklyOn && autoPasswordSaved == false) }
     var body: some View {
         Page(spacing: YubaiSpace.gapSection) {
             lastBackup
@@ -225,6 +233,7 @@ struct BackupView: View {
             if exportExpanded { exportSection }
             if encryptedRestore { restoreSection }
             Card(style: .list) { weeklyBackupToggle }
+            if showsAutoPassword { autoPasswordSection }
             if let pendingRestore { restorePreview(pendingRestore) }
             Card(style: .list) {
                 VStack(spacing: YubaiSpace.none) {
@@ -287,16 +296,23 @@ struct BackupView: View {
         }
     }
     private var weeklyBackupToggle: some View {
-        Toggle("每周自动备份一次", isOn: Binding(get: { store.ledger.preferences.weeklyAutoBackup == true }, set: { enabled in
+        Toggle("每周自动备份一次", isOn: Binding(get: { weeklyOn || settingAutoPassword }, set: { enabled in
             if !enabled {
-                store.update("保存备份偏好", entryMotion: false, showToast: false) { $0.preferences.weeklyAutoBackup = nil }
-            } else if WeeklyBackupAccess.shared.hasFolder(for: store.ledger.current.id) {
-                if store.update("保存备份偏好", entryMotion: false, showToast: false, { $0.preferences.weeklyAutoBackup = true }) { store.runAutomaticBackupIfDue() }
+                settingAutoPassword = false; autoPassword = ""
+                if weeklyOn { store.update("保存备份偏好", entryMotion: false, showToast: false) { $0.preferences.weeklyAutoBackup = nil } }
+                // Off means no weekly backup to encrypt: the password leaves the Keychain too.
+                let ledgerID = store.ledger.current.id
+                Task { await WeeklyBackupAccess.forgetPassword(for: ledgerID); autoPasswordSaved = false }
+            } else if autoPasswordSaved != true {
+                settingAutoPassword = true
             } else {
-                backupFolderLedgerID = store.ledger.current.id; choosingBackupFolder = true
+                enableWeeklyBackup()
             }
         })).yubaiFont(YubaiFont.row).tint(YubaiColor.toggleOn).frame(minHeight: YubaiSize.rowDouble)
             .accessibilityIdentifier("weeklyAutoBackup")
+            .task(id: store.ledger.current.id) {
+                autoPasswordSaved = (try? await WeeklyBackupAccess.password(for: store.ledger.current.id)) != nil
+            }
             .onAppear {
                 if store.ledger.preferences.weeklyAutoBackup == true && !WeeklyBackupAccess.shared.hasFolder(for: store.ledger.current.id) {
                     backupFolderLedgerID = store.ledger.current.id; choosingBackupFolder = true
@@ -315,6 +331,38 @@ struct BackupView: View {
                     }
                 }
             }
+    }
+    private func enableWeeklyBackup() {
+        if WeeklyBackupAccess.shared.hasFolder(for: store.ledger.current.id) {
+            if weeklyOn { store.runAutomaticBackupIfDue() }
+            else if store.update("保存备份偏好", entryMotion: false, showToast: false, { $0.preferences.weeklyAutoBackup = true }) { store.runAutomaticBackupIfDue() }
+        } else {
+            backupFolderLedgerID = store.ledger.current.id; choosingBackupFolder = true
+        }
+    }
+    private var autoPasswordSection: some View {
+        VStack(spacing: YubaiSpace.gapGroup) {
+            Card(style: .list) {
+                CardTextFieldRow(title: "备份密码", text: $autoPassword, identifier: "autoBackupPassword", hidesValue: true,
+                                 focus: $autoPasswordFocus, autofocus: true,
+                                 error: !autoPassword.isEmpty && !AutoBackupPassword.isValid(autoPassword) ? "密码至少 8 位" : nil)
+            }
+            Button("用这个密码每周备份", action: saveAutoPassword).buttonStyle(PrimaryButtonStyle())
+                .disabled(busy || !AutoBackupPassword.isValid(autoPassword)).accessibilityIdentifier("saveAutoBackupPassword")
+        }
+    }
+    /// Saved to this phone's Keychain for the weekly backup; restoring one anywhere asks for the same password.
+    private func saveAutoPassword() {
+        autoPasswordFocus = false
+        let password = autoPassword, ledgerID = store.ledger.current.id
+        busy = true; message = nil
+        Task { @MainActor in
+            do {
+                try await WeeklyBackupAccess.savePassword(password, for: ledgerID)
+                autoPassword = ""; autoPasswordSaved = true; settingAutoPassword = false; busy = false
+                if store.ledger.current.id == ledgerID { enableWeeklyBackup() }
+            } catch { message = error.localizedDescription; busy = false }
+        }
     }
     func readBackup() {
         passwordFocus = false
@@ -341,15 +389,27 @@ struct BackupView: View {
             Button("读取备份", action: readBackup).buttonStyle(PrimaryButtonStyle()).disabled(busy || restorePassword.isEmpty).accessibilityIdentifier("readBackupFile")
         }
     }
+    /// 已恢复 only once the restored ledger is on disk (`AppStore.restoreBackup`).
+    private func confirmRestore(_ ledger: Ledger) {
+        busy = true; message = nil
+        Task { @MainActor in
+            switch await store.restoreBackup(ledger) {
+            case .restored:
+                pendingRestore = nil; restoreData = nil; encryptedRestore = false; restorePassword = ""; message = "已恢复"
+            case .failed(let reason): message = reason
+            case .notNow: message = "账本正在保存，请稍后再恢复。"
+            }
+            busy = false
+        }
+    }
     private func restorePreview(_ ledger: Ledger) -> some View {
         Card {
             VStack(alignment: .leading, spacing: YubaiSpace.gapGroup) {
                 Text("已验证的备份").yubaiFont(YubaiFont.navTitle)
                 Text("\(ledger.visibleAccounts.count.formatted()) 个账户 · \(ledger.activeEntries.count.formatted()) 笔有效记录 · \(ledger.attachments.count.formatted()) 份附件")
                 Text("最后修改：\(Dates.text(ledger.updatedAt, time: true))").yubaiFont(YubaiFont.caption)
-                Button("确认恢复这份账本") {
-                    if store.restore(ledger) { pendingRestore = nil; restoreData = nil; encryptedRestore = false; restorePassword = ""; message = "已恢复" }
-                }.buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("confirmBackupRestore")
+                Button("确认恢复这份账本") { confirmRestore(ledger) }
+                    .buttonStyle(PrimaryButtonStyle()).disabled(busy).accessibilityIdentifier("confirmBackupRestore")
                 Button("取消恢复") { pendingRestore = nil; restoreData = nil; encryptedRestore = false; restorePassword = "" }.buttonStyle(SecondaryButtonStyle())
             }
         }.accessibilityIdentifier("validatedBackupPreview")

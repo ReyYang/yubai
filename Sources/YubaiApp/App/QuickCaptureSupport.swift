@@ -90,14 +90,16 @@ extension AppStore {
         }
     }
     /// App Intents 只在 App target 执行，和界面共用 MainActor、AppStore 及持久化／冲突检查。
-    @discardableResult func captureUpdate<T>(_ reason: String, _ operation: (inout Ledger) throws -> T) throws -> T {
+    /// 返回时这笔已写到磁盘：「已记下」和通知只在落盘成功后才说；写盘失败（账本退回磁盘上的版本）就报错。
+    @discardableResult func captureUpdate<T>(_ reason: String, _ operation: (inout Ledger) throws -> T) async throws -> T {
         guard !sync.syncBusy, sync.syncChoice == nil, !sync.switchingLedgerLocation, !sync.choosingSyncVersion else { throw YubaiError.invalid("账本正在同步，请稍后再记。") }
         var result: T?; var failure: Error?
+        let epoch = ledger.persistenceEpoch
         let saved = update(reason, recordUndo: false, reportError: false, entryMotion: false, allowLockedCapture: true) { ledger in
             do { result = try operation(&ledger) } catch { failure = error; throw error }
         }
         if let failure { throw failure }
-        guard saved, let result else { throw YubaiError.invalid("这次没有保存，请打开余白核对账本。") }
+        guard saved, let result, await persistenceSucceeded(since: epoch) else { throw YubaiError.invalid("这次没有保存，请打开余白核对账本。") }
         return result
     }
 }

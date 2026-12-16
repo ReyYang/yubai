@@ -6,6 +6,8 @@ import YubaiDesignSystem
 @MainActor final class WeeklyBackupAccess {
     static let shared = WeeklyBackupAccess()
     private var task: Task<Void, Never>?
+    /// Ledgers already told this launch that the weekly backup has no password: once, not on every return.
+    private var remindedWithoutPassword: Set<UUID> = []
     nonisolated private static func key(_ ledgerID: UUID) -> String { "Yubai.weeklyBackupFolder." + ledgerID.uuidString }
 
     func hasFolder(for ledgerID: UUID) -> Bool { UserDefaults.standard.data(forKey: Self.key(ledgerID)) != nil }
@@ -36,8 +38,17 @@ import YubaiDesignSystem
                   LedgerBackup.isAutoBackupDue(store.ledger.preferences, now: now) else { return }
             let ledger = store.ledger.current
             do {
+                // Encrypted with the person's own weekly backup password, or not written at all: never a plain file.
+                let password = try await Self.password(for: ledgerID)
+                guard let password else {
+                    if !self.remindedWithoutPassword.contains(ledgerID) {
+                        self.remindedWithoutPassword.insert(ledgerID)
+                        store.navigation.warning = WarningBar(message: "每周自动备份还没设密码，这次没有备份", action: .backupPassword)
+                    }
+                    return
+                }
                 let refreshedBookmark = try await Task.detached(priority: .utility) {
-                    try Self.write(ledger, bookmark: bookmark, at: now)
+                    try Self.write(ledger, password: password, bookmark: bookmark, at: now)
                 }.value
                 if let refreshedBookmark { UserDefaults.standard.set(refreshedBookmark, forKey: Self.key(ledgerID)) }
                 store.recordSuccessfulBackup(of: ledgerID, at: now)
@@ -45,14 +56,25 @@ import YubaiDesignSystem
         }
     }
 
-    nonisolated private static func write(_ ledger: Ledger, bookmark: Data, at date: Date) throws -> Data? {
+    /// Keychain reads are synchronous IPC: off the main actor.
+    nonisolated static func password(for ledgerID: UUID) async throws -> String? {
+        try await Task.detached(priority: .utility) { try AutoBackupPassword(ledgerID: ledgerID).read() }.value
+    }
+    nonisolated static func savePassword(_ password: String, for ledgerID: UUID) async throws {
+        try await Task.detached(priority: .utility) { try AutoBackupPassword(ledgerID: ledgerID).save(password) }.value
+    }
+    nonisolated static func forgetPassword(for ledgerID: UUID) async {
+        _ = await Task.detached(priority: .utility) { try? AutoBackupPassword(ledgerID: ledgerID).delete() }.value
+    }
+
+    nonisolated private static func write(_ ledger: Ledger, password: String, bookmark: Data, at date: Date) throws -> Data? {
         var stale = false
         let resolving: URL.BookmarkResolutionOptions = .withoutUI
         let creating: URL.BookmarkCreationOptions = .minimalBookmark
         let folder = try URL(resolvingBookmarkData: bookmark, options: resolving, relativeTo: nil, bookmarkDataIsStale: &stale)
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
-        let data = try Backup.export(ledger)
+        let data = try Backup.exportEncrypted(ledger, password: password)
         let filename = "余白备份-" + Dates.text(date) + "-" + UUID().uuidString + ".yubaibackup"
         let target = folder.appendingPathComponent(filename)
         var coordinationError: NSError?

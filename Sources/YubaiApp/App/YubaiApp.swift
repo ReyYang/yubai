@@ -196,8 +196,8 @@ struct RootView: View {
     /// longer than `EntrySpec.draftLifetime` is dropped on return.
     @State private var backgroundedAt: ContinuousClock.Instant?
     /// The pages have been shown unlocked. Until then a lock keeps them unmounted, so a cold start under the lock
-    /// never draws the ledger, not even for the frame before the lock's window is up. After that a lock only
-    /// covers them (`SecurityShield`).
+    /// (or a restore over an unreadable ledger that turns the lock on) never draws the ledger, not even for the frame
+    /// before the lock's window is up. After that a lock only covers them (`SecurityShield`).
     @State private var pagesShown = false
     private var hasToast: Bool { !store.showsOverviewOverlay && (store.navigation.unsortedUndo != nil || store.navigation.billUndo != nil || store.navigation.toast != nil) }
     #if os(iOS)
@@ -224,7 +224,9 @@ struct RootView: View {
             else { mainContentWithInboxLifecycle }
         }
         .modifier(RootCoveredByOverlay())
-        .onChange(of: store.ledger.loadingLedger || store.ledger.locked, initial: true) { _, hidden in
+        // An unreadable ledger counts as hidden too: a restore from it locks the restored ledger before its pages
+        // are ever drawn, as a cold start does.
+        .onChange(of: store.ledger.loadingLedger || store.ledger.locked || store.ledger.loadFailure != nil, initial: true) { _, hidden in
             if !hidden { pagesShown = true }
         }
         .environment(\.yubaiToastClearance, hasToast ? toastHeight : 0)

@@ -492,8 +492,11 @@ extension StorageTests {
             XCTAssertTrue(saved.attachments[0].data.isEmpty)
             XCTAssertEqual(try repo.attachmentData(id), original.attachments[0].data)
             // Missing live payloads must not block restoring a complete backup either.
+            // YHU-39: the "恢复前" snapshot never kept the damaged same-size copy as the shared recovery payload.
+            let shared = repo.directory.appendingPathComponent("Recovery/Payloads/" + id.uuidString)
+            XCTAssertNotEqual(try? Data(contentsOf: shared), Data([9, 9, 9, 9]))
             try FileManager.default.removeItem(at: file)
-            try FileManager.default.removeItem(at: repo.directory.appendingPathComponent("Recovery/Payloads/" + id.uuidString))
+            try? FileManager.default.removeItem(at: shared)
             XCTAssertNoThrow(try repo.restoreBackup(restored))
             XCTAssertEqual(try repo.attachmentData(id), original.attachments[0].data)
         }
