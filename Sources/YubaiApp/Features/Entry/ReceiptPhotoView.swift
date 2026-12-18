@@ -11,9 +11,12 @@ struct ReceiptPhotoView: View {
     @State private var failed = false
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
+    /// The page's size: how far a zoomed photo may move before its edge would leave the screen.
+    @State private var bounds: CGSize = .zero
     @GestureState private var pinch: CGFloat = 1
     @GestureState private var drag: CGSize = .zero
     @Environment(\.dsReduceMotion) private var reduced
+    @AccessibilityFocusState private var closeFocused: Bool
 
     private static let maxScale: CGFloat = 4
     private static let doubleTapScale: CGFloat = 2.5
@@ -26,6 +29,7 @@ struct ReceiptPhotoView: View {
                 .opacity(scale == 1 ? 1 - min(max(drag.height, 0) / (Self.closeDistance * 3), 0.4) : 1)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onGeometryChange(for: CGSize.self, of: \.size) { bounds = $0 }
             Button(action: close) {
                 DS.Icon.close.view(size: DS.Size.icon, color: DS.Color.ink)
                     .frame(width: DS.Size.tapMin, height: DS.Size.tapMin)
@@ -34,11 +38,14 @@ struct ReceiptPhotoView: View {
             .padding(.leading, DS.Space.s8)
             .accessibilityLabel("关闭")
             .accessibilityIdentifier("receiptPhotoClose")
+            .accessibilityFocused($closeFocused)
         }
         .environment(\.colorScheme, .dark)
         .task(id: photo.id) { await load() }
+        .onAppear { closeFocused = true }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("receiptPhotoViewer")
+        .accessibilityAction(.escape) { close() }
     }
 
     @ViewBuilder private var content: some View {
@@ -47,7 +54,7 @@ struct ReceiptPhotoView: View {
                 .resizable()
                 .scaledToFit()
                 .scaleEffect(scale * pinch)
-                .offset(x: offset.width + drag.width, y: offset.height + drag.height)
+                .offset(clamped(CGSize(width: offset.width + drag.width, height: offset.height + drag.height), scale: scale * pinch))
                 .gesture(zoom.simultaneously(with: pan))
                 .onTapGesture(count: 2) { toggleZoom() }
                 .accessibilityLabel("截图")
@@ -65,7 +72,7 @@ struct ReceiptPhotoView: View {
             .onEnded { value in
                 withAnimation(DSMotion.animation(.layout, reduceMotion: reduced)) {
                     scale = min(max(scale * value.magnification, 1), Self.maxScale)
-                    if scale == 1 { offset = .zero }
+                    offset = clamped(offset, scale: scale)
                 }
             }
     }
@@ -76,12 +83,20 @@ struct ReceiptPhotoView: View {
             .updating($drag) { value, state, _ in state = value.translation }
             .onEnded { value in
                 if scale > 1 {
-                    offset.width += value.translation.width
-                    offset.height += value.translation.height
+                    offset = clamped(CGSize(width: offset.width + value.translation.width,
+                                            height: offset.height + value.translation.height), scale: scale)
                 } else if value.translation.height > Self.closeDistance {
                     close()
                 }
             }
+    }
+
+    /// Keeps a zoomed photo covering the page: it can move by the part that overflows, never further.
+    /// At 1× it stays free, so the downward drag that closes the page can follow the finger.
+    private func clamped(_ proposed: CGSize, scale: CGFloat) -> CGSize {
+        guard scale > 1 else { return scale == 1 && proposed.height > 0 ? CGSize(width: 0, height: proposed.height) : .zero }
+        let x = bounds.width * (scale - 1) / 2, y = bounds.height * (scale - 1) / 2
+        return CGSize(width: min(max(proposed.width, -x), x), height: min(max(proposed.height, -y), y))
     }
 
     private func toggleZoom() {

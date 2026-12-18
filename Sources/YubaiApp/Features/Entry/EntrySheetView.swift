@@ -112,8 +112,12 @@ struct EntrySheetOverlay: View {
             if wasOpen && !isOpen { calendarFocus = .timePill }
         }
         .onChange(of: model.drawer) { old, new in
-            guard let old, old.isPopover, new?.isPopover != true else { return }
+            // 更多 → 截图 closes the list as the photo opens; focus goes to the photo, and back to 更多 after it.
+            guard let old, old.isPopover, new?.isPopover != true, !model.viewingPhoto else { return }
             pillFocus = old
+        }
+        .onChange(of: model.viewingPhoto) { wasOpen, isOpen in
+            if wasOpen && !isOpen { pillFocus = .more }
         }
         .onAppear { model.schedulePreview() }
         .onChange(of: model.draft) { _, _ in model.schedulePreview() }
@@ -144,7 +148,8 @@ struct EntrySheetOverlay: View {
 
     /// Spec-Gestures: one layer closes at a time — the list, then the panel, then the sheet.
     private func closeTopLayer() {
-        if model.managingCategories { model.managingCategories = false }
+        if model.viewingPhoto { model.viewingPhoto = false }
+        else if model.managingCategories { model.managingCategories = false }
         else if model.drawer?.isPopover == true { model.drawer = nil }
         else if model.categoryPanel && !model.categoryOnly { model.dismissCategoryPanel() }
         else { cancel() }

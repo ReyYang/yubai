@@ -10,8 +10,16 @@ extension Entry {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if title.isEmpty || title == category || title == subcategory || title == Classification.displayCategory(category)
             || Classification.isPending(title) || title == EntryDisplayName.transferCategory
-            || EntryDisplayName.defaultCategoryNames.contains(title) { return nil }
+            || (typedHere && EntryDisplayName.defaultCategoryNames.contains(title)) { return nil }
         return title
+    }
+
+    /// Recorded in the app, not named by an import or a fixed flow: only then can a default category name be a stand-in title.
+    private var typedHere: Bool { batchID == nil && externalID.isEmpty && planID == nil }
+
+    /// The subcategory as the ledger reads it now; an assignment that has none means none, not the stale stored one.
+    private func currentSubcategory(_ assignment: CategoryAssignment?) -> String? {
+        (assignment == nil ? subcategory : assignment?.subcategory).flatMap(EntryDisplayName.nonEmpty)
     }
 
     /// The name a row shows. `assignment` is the category as the ledger reads it now (`Ledger.normalizedCategory`),
@@ -24,14 +32,14 @@ extension Entry {
             if let from = accountNames[route.from], let to = route.to.flatMap({ accountNames[$0] }) { return from + " → " + to }
             return title
         }
-        if let sub = (assignment?.subcategory ?? subcategory).flatMap(EntryDisplayName.nonEmpty) { return sub }
+        if let sub = currentSubcategory(assignment) { return sub }
         return Classification.displayCategory(assignment?.category ?? category)
     }
 
     /// The subcategory when the name does not already say it: a bill with its own words still shows what it was filed under.
     public func subcategoryBesideName(_ assignment: CategoryAssignment? = nil) -> String? {
         guard let own = ownTitle, !nature.paired,
-              let sub = (assignment?.subcategory ?? subcategory).flatMap(EntryDisplayName.nonEmpty), sub != own else { return nil }
+              let sub = currentSubcategory(assignment), sub != own else { return nil }
         return sub
     }
 }
