@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import YubaiCore
 import YubaiDesignSystem
 
@@ -62,6 +63,20 @@ enum HomeFixture: Equatable {
 
     private static let dailySource = "日线样例"
     private static let formulaSource = "算式样例"
+
+    /// A plain drawn receipt for the 截图记 bill: enough to see that the photo opens, nothing to read.
+    private static func receiptPhoto() -> Data {
+        let size = CGSize(width: 300, height: 420)
+        return UIGraphicsImageRenderer(size: size).pngData { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let lines = ["鲜生超市", "", "挪威三文鱼        89.00", "有机西兰花        14.50", "纯牛奶 ×5         65.00", "", "合计             168.50"]
+            for (index, line) in lines.enumerated() {
+                (line as NSString).draw(at: CGPoint(x: 28, y: 32 + CGFloat(index) * 36),
+                                        withAttributes: [.font: UIFont.systemFont(ofSize: 18), .foregroundColor: UIColor.darkGray])
+            }
+        }
+    }
 
     private static func day(_ day: Int, time: String = "00:00") -> Date {
         Dates.parse(String(format: "2025-11-%02d %@", day, time))!
@@ -152,6 +167,9 @@ enum HomeFixture: Equatable {
             _ = add("美团外卖", 3_580, "吃饭", Self.day(22, time: "12:10"), account: wechat, source: "微信") {
                 $0.note = "商品说明：双人套餐"; $0.sourceRow = 3
             }
+            let receipt = Attachment(name: "截图.png", data: Self.receiptPhoto())
+            ledger.attachments.append(receipt)
+            _ = add("鲜生超市", 16_850, "购物", Self.day(22, time: "18:42"), account: wechat, source: "截图记") { $0.attachmentID = receipt.id }
             var phone = Plan(title: "手机分期", amount: 54_100, dueDate: Self.day(28), frequency: .monthly, category: "数码与电子产品")
             phone.accountID = credit.id; phone.installments = 12
             var power = Plan(title: "电费", amount: 21_000, dueDate: Self.day(26), frequency: .monthly, category: "居住")

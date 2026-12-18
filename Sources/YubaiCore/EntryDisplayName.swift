@@ -55,3 +55,21 @@ enum EntryDisplayName {
         return clean.isEmpty ? nil : clean
     }
 }
+
+extension Attachment {
+    /// A photo kept by 截图记, as opposed to the statement file an import keeps.
+    public var isPhoto: Bool {
+        ["png", "jpg", "jpeg", "heic", "heif"].contains(URL(fileURLWithPath: name).pathExtension.lowercased())
+    }
+
+    /// The bytes, read from disk when the ledger keeps them there. Call it off the main thread.
+    public func loadData() throws -> Data { try LedgerRepository.attachmentData(self) }
+}
+
+extension Ledger {
+    /// The photo a bill was recorded from, if it still has one; an imported bill's statement file is not one.
+    public func receiptPhoto(of entry: Entry) -> Attachment? {
+        guard let id = entry.attachmentID else { return nil }
+        return attachments.first { $0.id == id && $0.isPhoto }
+    }
+}

@@ -199,6 +199,10 @@ struct EntryCategoryState: Equatable {
     private(set) var categoryTouched = false
     /// An imported bill's own 备注 from the statement, shown read-only under 用途 while editing it.
     private(set) var sourceNote: String?
+    /// The photo a 截图记 bill was read from; 更多 lists 截图 while editing such a bill.
+    private(set) var receiptPhoto: Attachment?
+    /// The full-screen photo is open over the sheet.
+    var viewingPhoto = false
 
     init(store: AppStore, prefill: QuickEntryPrefill?, editingID: UUID? = nil, categoryOnly: Bool = false) {
         self.store = store
@@ -213,6 +217,7 @@ struct EntryCategoryState: Equatable {
         if editingID != nil, let entry = prefill?.copiedEntry {
             let note = EntryNotePresentation.importedNote(entry).trimmingCharacters(in: .whitespacesAndNewlines)
             sourceNote = note.isEmpty || note == entry.ownTitle ? nil : note
+            receiptPhoto = store.ledger.current.receiptPhoto(of: entry)
         }
         if let prefill {
             draft = EntrySheetDraft(prefill: prefill, ledger: store.ledger.current)

@@ -38,6 +38,17 @@ final class FieldDisplayWalkthroughTests: YubaiUITestCase {
             shot("02b-imported-bill-editor")
             dismissEntrySheet(in: app)
         } else { XCTFail("missing 美团外卖") }
+        // A 截图记 bill keeps its photo one level down: 更多 → 截图.
+        let captured = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "鲜生超市")).firstMatch
+        if captured.waitForExistence(timeout: 4) {
+            tapControl(captured, in: app)
+            if open("entryMorePill"), open("entryMore_截图") {
+                XCTAssertTrue(control("receiptPhotoViewer", in: app).waitForExistence(timeout: 5))
+                shot("02c-receipt-photo")
+                open("receiptPhotoClose")
+            } else { XCTFail("no 截图 under 更多") }
+            dismissEntrySheet(in: app)
+        } else { XCTFail("missing 鲜生超市") }
         app.swipeUp(); shot("03-home-earlier")
 
         if open("tab_insights") {

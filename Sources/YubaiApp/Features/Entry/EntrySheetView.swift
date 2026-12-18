@@ -67,6 +67,11 @@ struct EntrySheetOverlay: View {
                     EntryCategoryPanelDrawer(model: model, safeBottom: bottom, maxHeight: maxHeight,
                                              close: { model.dismissCategoryPanel() })
                 }
+                if model.viewingPhoto, let photo = model.receiptPhoto {
+                    ReceiptPhotoView(photo: photo, close: { model.viewingPhoto = false })
+                        .transition((reduced ? AnyTransition.opacity : .move(edge: .trailing)).passingTouchesWhenLeaving.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
+                        .zIndex(2)
+                }
                 if model.managingCategories {
                     EntryCategoryManagerView(model: model, close: { model.managingCategories = false })
                         .transition((reduced ? AnyTransition.opacity : .move(edge: .trailing)).passingTouchesWhenLeaving.animation(DSMotion.animation(.layout, reduceMotion: reduced, property: .opacity)))
@@ -1067,7 +1072,7 @@ private struct EntryPillsRowView: View {
     }
 
     private var hasMore: Bool {
-        model.draft.type == .expense || (model.draft.type == .income && model.draft.originalNature == nil)
+        model.draft.type == .expense || (model.draft.type == .income && model.draft.originalNature == nil) || model.receiptPhoto != nil
     }
 
     private var flagTitle: String? {
@@ -1136,16 +1141,28 @@ private struct EntryMoreList: View {
         let id: String
         let icon: DS.Icon
         let selected: Bool
+        /// Opens a page of its own instead of setting something: a chevron, not a check.
+        var opens = false
         let pick: () -> Void
     }
 
     private var options: [Option] {
+        let photo = model.receiptPhoto == nil ? [] : [Option(id: "截图", icon: .screenshot, selected: false, opens: true) {
+            model.drawer = nil
+            model.viewingPhoto = true
+        }]
+        return choices + photo
+    }
+
+    private var choices: [Option] {
         if model.draft.type == .income {
+            guard model.draft.originalNature == nil else { return [] }
             return [Option(id: Self.nextCycle, icon: .cycle, selected: model.draft.incomeNextCycle) {
                 model.draft.incomeNextCycle.toggle()
                 model.drawer = nil
             }]
         }
+        guard model.draft.type == .expense else { return [] }
         let icons: [EntryException: DS.Icon] = [.reserve: .saveFirst, .reimbursement: .reimburse, .split: .split]
         let flags = EntryException.allCases.map { exception in
             Option(id: exception.title, icon: icons[exception] ?? .more, selected: model.draft.exception == exception) {
@@ -1165,8 +1182,12 @@ private struct EntryMoreList: View {
                     HStack(spacing: DS.Space.s12) {
                         option.icon.view(size: EntrySpec.checkIcon, color: DS.Color.ink2)
                         Text(option.id).dsText(DS.Font.tLabel).foregroundStyle(DS.Color.ink).dsFillWidth()
-                        DS.Icon.done.view(size: EntrySpec.checkIcon, color: DS.Color.accentInk)
-                            .opacity(option.selected ? 1 : 0)
+                        if option.opens {
+                            DS.Icon.chevron.view(size: EntrySpec.checkIcon, color: DS.Color.chevron)
+                        } else {
+                            DS.Icon.done.view(size: EntrySpec.checkIcon, color: DS.Color.accentInk)
+                                .opacity(option.selected ? 1 : 0)
+                        }
                     }
                     .padding(.horizontal, DS.Space.s16)
                     .frame(minHeight: EntrySpec.listRow)
