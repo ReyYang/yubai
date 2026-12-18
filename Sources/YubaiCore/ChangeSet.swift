@@ -133,7 +133,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
         func entry(_ id: UUID) -> String {
             guard let e = entries[id] else { return "已移除的记录" }
             let parts = Dates.calendar.dateComponents([.month, .day], from: e.date)
-            return "\(parts.month ?? 1)月\(parts.day ?? 1)日 \(e.displayTitle) \(e.nature.inflow ? "+" : "−")\(Money.text(e.amount, currency: false))"
+            return "\(parts.month ?? 1)月\(parts.day ?? 1)日 \(e.specificName()) \(e.nature.inflow ? "+" : "−")\(Money.text(e.amount, currency: false))"
         }
         var lines = items.map { item in
             switch item {

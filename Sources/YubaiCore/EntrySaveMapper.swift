@@ -492,6 +492,8 @@ public enum EntrySaveMapper {
         edited.subcategory = draft.subcategory
         edited.subcategoryUserEdited = true
         if !input.purpose.isEmpty && input.purpose != original.displayTitle { edited.purpose = input.purpose }
+        // A bill with no words of its own is named by its category: recategorized, it takes the new name.
+        if original.ownTitle == nil, input.purpose.isEmpty { edited.title = draft.title }
         // YHU-34: a 调整 is what a balance check worked out. Turned into spending or given another amount, day or account,
         // the checked balance and the history behind it would no longer agree; checking the balance again is the way.
         if original.kind == .adjustment, edited.nature != original.nature || edited.amount != original.amount

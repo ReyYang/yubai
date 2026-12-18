@@ -77,6 +77,8 @@ struct BillCalendarRow: View {
             let date = ManualBookkeeping.dayLabel(row.date, now: store.ledger.financialNow)
             if date != value { value = date + " · " + value }
         }
+        if let installment = row.installment { value += " · \(installment.index)/\(installment.total) 期" }
+        if row.estimated { value += " · 大约" }
         switch row.state {
         case .paid: value += row.inflow ? " · 已收到" : " · 已付"
         case .due: value += " · 待确认"

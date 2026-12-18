@@ -132,13 +132,13 @@ struct OverviewBillRow: View {
 
     var body: some View {
         Button(action: open) {
-            DSListRow(icon: nil, name: entry.displayTitle, amount: amount, separator: separator,
+            DSListRow(icon: nil, name: entry.specificName(), amount: amount, separator: separator,
                       amountColor: tint, inline: .init(date: date, swatch: swatch))
                 .contentShape(Rectangle())
         }.dsPressStyle()
             // One sentence: 「午饭，餐饮，支出 42 元，今天」. The amount reads the sign the row shows
             // (an account's own in / out on its page).
-            .accessibilityLabel(BillSpeech.label([entry.displayTitle, entry.category, BillSpeech.amount(displayed: amount), date]))
+            .accessibilityLabel(BillSpeech.label([entry.specificName(), entry.category, BillSpeech.amount(displayed: amount), date]))
             .accessibilityIdentifier("overviewBill_" + entry.id.uuidString)
     }
 }

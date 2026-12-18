@@ -42,7 +42,7 @@ private struct CaptureSnippetView: View {
             ForEach(entries) { entry in
                 VStack(alignment: .leading, spacing: YubaiSpace.space4) {
                     HStack(alignment: .firstTextBaseline, spacing: YubaiSpace.gapGroup) {
-                        if !privateResult { Text(entry.displayTitle).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.cardTitle) }
+                        if !privateResult { Text(entry.specificName()).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.cardTitle) }
                         Spacer()
                         Text("−" + Money.text(entry.amount))
                             .yubaiFont(YubaiFont.amountAccount).monospacedDigit()

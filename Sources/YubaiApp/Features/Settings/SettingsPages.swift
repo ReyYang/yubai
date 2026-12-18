@@ -321,6 +321,8 @@ struct RecurringView: View {
             (plan.inflow ? "+" : "") + OverviewDisplay.money(plan.amount),
             schedule,
             plan.accountID.map { store.ledger.accountName($0) },
+            plan.installmentText(on: due),
+            plan.estimated ? "大约" : nil,
             plan.autoPay ? nil : "未自动记",
         ].compactMap { $0 }.joined(separator: " · ")
         let trailingText = isPending ? "待确认" : (days <= 0 ? "今天" : "\(days) 天后")
