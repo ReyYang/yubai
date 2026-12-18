@@ -631,6 +631,13 @@ private struct EntryAmountBlockView: View {
                     .transition(.opacity)
             }
             purpose
+            if let note = model.sourceNote {
+                Text(note).dsText(DS.Font.tCaption).foregroundStyle(DS.Color.ink3)
+                    .lineLimit(2).multilineTextAlignment(.center)
+                    .padding(.horizontal, DS.Space.s16)
+                    .accessibilityLabel("原备注，" + note)
+                    .accessibilityIdentifier("entrySourceNote")
+            }
         }
         .frame(maxWidth: .infinity)
     }

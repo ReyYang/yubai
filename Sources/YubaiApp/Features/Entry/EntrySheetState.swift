@@ -197,6 +197,8 @@ struct EntryCategoryState: Equatable {
     @ObservationIgnored private var suggestionSource: String?
     /// This edit changed the direction or the category at least once; 待整理 then has to be picked again.
     private(set) var categoryTouched = false
+    /// An imported bill's own 备注 from the statement, shown read-only under 用途 while editing it.
+    private(set) var sourceNote: String?
 
     init(store: AppStore, prefill: QuickEntryPrefill?, editingID: UUID? = nil, categoryOnly: Bool = false) {
         self.store = store
@@ -208,6 +210,10 @@ struct EntryCategoryState: Equatable {
         self.categoryOnly = categoryOnly
         categoryPanel = categoryOnly
         shouldReplacePrefill = editingID != nil
+        if editingID != nil, let entry = prefill?.copiedEntry {
+            let note = EntryNotePresentation.importedNote(entry).trimmingCharacters(in: .whitespacesAndNewlines)
+            sourceNote = note.isEmpty || note == entry.ownTitle ? nil : note
+        }
         if let prefill {
             draft = EntrySheetDraft(prefill: prefill, ledger: store.ledger.current)
             if let participants = prefill.copiedEntry?.recoveryParticipants {

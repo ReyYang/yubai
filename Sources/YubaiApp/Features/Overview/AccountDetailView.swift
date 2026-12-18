@@ -52,6 +52,11 @@ struct AccountDetailView: View {
                     .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
                     .accessibilityIdentifier("overviewAccountReconciled")
             }
+            if account.kind == .credit, account.creditLimit > 0 {
+                Text("额度 " + OverviewDisplay.money(account.creditLimit))
+                    .dsText(DS.Font.tSub).monospacedDigit().foregroundStyle(DS.Color.ink3)
+                    .accessibilityIdentifier("overviewAccountLimit")
+            }
         }.padding(.top, OverviewSpec.drillTop).dsFillWidth()
     }
 
