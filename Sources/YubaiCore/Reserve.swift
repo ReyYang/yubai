@@ -137,21 +137,21 @@ public enum Reserve {
                posting.account.includesInSavings(entry, posting: posting.date) {
                 let prefix = entry.nature == .income ? "income:" : "deposit:"
                 lines.append(ReserveLine(id: prefix + entry.id.uuidString, date: posting.date,
-                    title: entry.displayTitle, amount: entry.amount, kind: .income(entry.id)))
+                    title: entry.specificName(), amount: entry.amount, kind: .income(entry.id)))
             }
             guard entry.date <= now else { continue }
             if entry.nature == .expense && entry.fromReserve {
-                lines.append(ReserveLine(id: "purchase:" + entry.id.uuidString, date: entry.date, title: entry.displayTitle, amount: -entry.amount, kind: .purchase(entry.id)))
+                lines.append(ReserveLine(id: "purchase:" + entry.id.uuidString, date: entry.date, title: entry.specificName(), amount: -entry.amount, kind: .purchase(entry.id)))
             } else if let posting = ledger.investmentBuyPosting(for: entry, accountsByID: accounts, now: now),
                       posting.account.includesInSavings(entry, posting: posting.date) {
-                lines.append(ReserveLine(id: "purchase:" + entry.id.uuidString, date: posting.date, title: entry.displayTitle, amount: -entry.amount, kind: .purchase(entry.id)))
+                lines.append(ReserveLine(id: "purchase:" + entry.id.uuidString, date: posting.date, title: entry.specificName(), amount: -entry.amount, kind: .purchase(entry.id)))
             } else if entry.nature == .refund, let original = entry.relatedEntryID, reserveIDs.contains(original) {
-                lines.append(ReserveLine(id: "refund:" + entry.id.uuidString, date: entry.date, title: entry.displayTitle, amount: entry.amount, kind: .purchase(original)))
+                lines.append(ReserveLine(id: "refund:" + entry.id.uuidString, date: entry.date, title: entry.specificName(), amount: entry.amount, kind: .purchase(original)))
             }
         }
         for receipt in EntryRecovery.reserveReceipts(in: ledger, now: now) {
             lines.append(ReserveLine(id: "recovery:" + receipt.id.uuidString, date: receipt.date,
-                                     title: receipt.displayTitle, amount: receipt.amount, kind: .income(receipt.id)))
+                                     title: receipt.specificName(), amount: receipt.amount, kind: .income(receipt.id)))
         }
         for cover in ledger.cycleCovers where cover.source == .fromReserve && cover.date <= now {
             lines.append(ReserveLine(id: "cover:" + cover.id.uuidString, date: cover.date, title: "", amount: -cover.amount, kind: .cover(cover.id)))

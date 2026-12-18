@@ -154,8 +154,11 @@ struct RecoveryText {
             detail = "借出 · " + Dates.monthDay(item.date) + days
             icon = .acctReceivable
         case .bill(let entry, let recovery):
-            title = entry.displayTitle
-            detail = (recovery.kind == .split ? "待 AA" : "待报销") + " · " + Dates.monthDay(item.date) + days
+            title = entry.specificName()
+            // Who still owes is what was entered: 待 AA · 小王、小李.
+            let owing = recovery.people.filter(\.isPending).map(\.participant.name)
+            let kind = recovery.kind == .split ? "待 AA" + (owing.isEmpty ? "" : " · " + owing.joined(separator: "、")) : "待报销"
+            detail = kind + " · " + Dates.monthDay(item.date) + days
             icon = recovery.kind == .split ? .split : .reimburse
         }
         self.overdue = overdue

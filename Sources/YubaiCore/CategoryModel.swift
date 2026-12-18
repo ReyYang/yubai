@@ -233,6 +233,8 @@ enum CategoryReferences {
             var value = old
             let choice = old.nature == .transfer ? CategoryAssignment(category: "内部移动") : map(.init(category: Classification.isPending(old) ? Classification.pendingCategory : old.category, subcategory: old.subcategory), old.nature.categoryIncome)
             value.category = choice.category; value.subcategory = choice.subcategory
+            // A title that only stood in for the old category name follows the rename or merge.
+            if old.ownTitle == nil, !old.nature.paired, !Classification.isPending(old) { value.title = choice.category }
             return value
         }
         func plan(_ old: Plan) -> Plan { var value = old; value.category = map(.init(category: old.category), old.nature.categoryIncome).category; return value }

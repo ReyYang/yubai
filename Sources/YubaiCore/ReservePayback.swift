@@ -49,7 +49,7 @@ extension Reserve {
             guard entry.deletedAt == nil, entry.nature == .expense, entry.fromReserve, entry.date <= now else { return nil }
             let amount = max(0, entry.amount - refunds[entry.id, default: 0])
             guard amount > 0 else { return nil }
-            return ReservePaybackOffer(withdrawal: .purchase(entry.id), title: entry.displayTitle, date: entry.date, amount: amount)
+            return ReservePaybackOffer(withdrawal: .purchase(entry.id), title: entry.specificName(), date: entry.date, amount: amount)
         }
         result += ledger.cycleCovers.filter { $0.source == .fromReserve && $0.date <= now }.map {
             ReservePaybackOffer(withdrawal: .cover($0.id), title: "", date: $0.date, amount: $0.amount)

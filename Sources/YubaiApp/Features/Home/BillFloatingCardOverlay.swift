@@ -142,7 +142,7 @@ private struct BillCardContent: View {
             (.init(title: source.name, icon: HomeDisplay.icon(source)),
              .init(title: destination.name, icon: HomeDisplay.icon(destination)))
         } else { nil }
-        BillMenuCard(name: entry.displayTitle, amount: HomeDisplay.billAmount(entry),
+        BillMenuCard(name: entry.specificName(category), amount: HomeDisplay.billAmount(entry),
                      impact: effect, metadata: labels, note: entry.note, income: entry.nature.inflow,
                      route: route, recovery: status.map {
                          AnyView(BillRecoveryCard(status: $0, accounts: ledger.accounts, receive: receive))
