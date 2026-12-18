@@ -7,7 +7,7 @@ enum HomeFixture: Equatable {
     case budget(Budget)
     case bill(Bill, menu: Bool)
 
-    enum Home: String { case normal, tight, over, nopay, empty, search, running, often, worst, shortfall, shortfallTruncated = "shortfall-truncated", leftover, leftoverCapped = "leftover-capped", noBills = "no-bills" }
+    enum Home: String { case normal, tight, over, nopay, empty, search, running, often, worst, shortfall, shortfallTruncated = "shortfall-truncated", leftover, leftoverCapped = "leftover-capped", noBills = "no-bills", fields }
     enum Budget: String { case view, edit }
     enum Bill: String { case none, partial, expense, reimburse, income, directDeposit = "direct-deposit", transfer, deposit, large }
 
@@ -139,6 +139,26 @@ enum HomeFixture: Equatable {
             }
         }
 
+        // docs/FIELD-DISPLAY.md walkthrough: one of each thing a person can enter, so every screen has something to show.
+        func fillEveryField() {
+            if let index = ledger.categories.firstIndex(where: { $0.name == "吃饭" }) { ledger.categories[index].subcategories = ["午餐", "晚餐"] }
+            ledger.accounts[1].creditLimit = 5_000_000
+            ledger.accounts[1].creditStatementDay = 5
+            ledger.accounts[1].creditPaymentDay = 25
+            _ = add("和同事吃饭", 8_800, "吃饭", Self.day(23, time: "12:40")) { $0.purpose = "和同事吃饭"; $0.subcategory = "午餐" }
+            _ = add("吃饭", 3_200, "吃饭", Self.day(23, time: "18:30")) { $0.subcategory = "晚餐" }
+            _ = add("内部移动", 50_000, "内部移动", Self.day(23, time: "09:30"), nature: .transfer, destination: wallet)
+            _ = add("降噪耳机", 129_900, "购物", Self.day(23, time: "16:00"), account: credit) { $0.fromReserve = true; $0.subcategory = "数码配件" }
+            _ = add("美团外卖", 3_580, "吃饭", Self.day(22, time: "12:10"), account: wechat, source: "微信") {
+                $0.note = "商品说明：双人套餐"; $0.sourceRow = 3
+            }
+            var phone = Plan(title: "手机分期", amount: 54_100, dueDate: Self.day(28), frequency: .monthly, category: "数码与电子产品")
+            phone.accountID = credit.id; phone.installments = 12
+            var power = Plan(title: "电费", amount: 21_000, dueDate: Self.day(26), frequency: .monthly, category: "居住")
+            power.accountID = bank.id; power.estimated = true
+            ledger.plans += [phone, power]
+        }
+
         let usualBudgets: [(String, Int64, Int64)] = [
             ("吃饭", 250_000, 126_400), ("购物", 150_000, 131_800), ("交通", 60_000, 18_750),
             ("买菜", 150_000, 98_000), ("娱乐", 65_000, 57_800), ("咖啡", 30_000, 18_600),
@@ -242,6 +262,7 @@ enum HomeFixture: Equatable {
                     spend("晚饭", 9_600, "吃饭", Self.day(21, time: "19:00"), on: wechat)
                 }
                 spend("打车", 3_650, "交通", Self.day(22, time: "18:00"), on: credit, reimbursable: true)
+                if mode == .fields { fillEveryField() }
                 if mode == .search {
                     spend("打车", 4_200, "交通", Self.day(15, time: "17:00"), on: wallet)
                     spend("打车", 3_400, "交通", Self.day(12, time: "17:00"), on: wallet)

@@ -1,0 +1,50 @@
+import XCTest
+
+/// docs/FIELD-DISPLAY.md walkthrough: a ledger where every enterable field is filled (`-YubaiHomeFixture fields`),
+/// one screenshot per screen that shows entered data. Normal states only (light, default text size).
+final class FieldDisplayWalkthroughTests: YubaiUITestCase {
+    private let app = XCUIApplication()
+
+    override func setUpWithError() throws { continueAfterFailure = true }
+    override func tearDownWithError() throws { app.terminate(); try super.tearDownWithError() }
+
+    private func shot(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "fields-" + name; shot.lifetime = .keepAlways; add(shot)
+    }
+    /// Taps when the control is there; a missing one is reported and the walk goes on, so one run shows every screen it can.
+    @discardableResult private func open(_ id: String) -> Bool {
+        let target = control(id, in: app)
+        guard target.waitForExistence(timeout: 6) else { XCTFail("missing \(id)"); return false }
+        tapControl(target, in: app)
+        return true
+    }
+
+    func testEveryScreenShowsWhatWasEntered() {
+        app.launchArguments = ["-YubaiHomeFixture", "fields", "-YubaiTheme", "light", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        XCTAssertTrue(launchApp(app))
+        let bills = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "ledgerEntry_")).firstMatch
+        XCTAssertTrue(bills.waitForExistence(timeout: 8))
+        // Names follow 用途 > 小类 > 大类; a purpose keeps its subcategory on the second line; a 转账 says from → to.
+        for name in ["和同事吃饭", "晚餐", "招行储蓄 → 支付宝", "降噪耳机"] {
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.exists, name)
+        }
+        shot("01-home")
+        app.swipeUp(); shot("02-home-scrolled")
+        app.swipeUp(); shot("03-home-earlier")
+
+        if open("tab_insights") {
+            shot("04-overview")
+            if open("overviewSegment_资产") {
+                shot("05-assets")
+                if open("overviewRecoveries") { shot("06-recoveries"); open("BackButton") }
+                if open("overviewAccount_招行信用卡") { shot("07-credit-account"); open("BackButton") }
+                if open("overviewAccount_招行储蓄") { shot("08-bank-account"); open("BackButton") }
+            }
+            open("tab_ledger")
+        }
+        if open("openSettings"), open("settingsRecurring") {
+            shot("09-fixed-flows")
+            app.swipeUp(); shot("10-fixed-flows-scrolled")
+        }
+    }
+}
