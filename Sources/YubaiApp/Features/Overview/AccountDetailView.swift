@@ -101,13 +101,15 @@ struct AccountDetailView: View {
     }
 
     private func recent(_ entries: [Entry], now: Date) -> some View {
-        VStack(alignment: .leading, spacing: .zero) {
+        let names = Dictionary(store.ledger.accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return VStack(alignment: .leading, spacing: .zero) {
             Text("最近流水").dsText(DS.Font.tSub).foregroundStyle(DS.Color.ink2)
                 .frame(minHeight: DS.Size.chipH).accessibilityAddTraits(.isHeader)
             ForEach(Array(entries.prefix(5).enumerated()), id: \.element.id) { index, entry in
                 OverviewBillRow(entry: entry, amount: HomeDisplay.signed(entry.delta(for: accountID)),
                                 date: OverviewDisplay.day(entry.postingDate(for: accountID), now: now),
                                 tint: entry.nature == .income ? DS.Color.accentInk : DS.Color.ink,
+                                accountNames: names,
                                 separator: index > 0) { store.openBill(entry.id) }
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("overviewRecentEntries")

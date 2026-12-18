@@ -320,10 +320,11 @@ struct RecurringView: View {
         let detail = [
             (plan.inflow ? "+" : "") + OverviewDisplay.money(plan.amount),
             schedule,
-            plan.accountID.map { store.ledger.accountName($0) },
             plan.installmentText(on: due),
             plan.estimated ? "大约" : nil,
             plan.autoPay ? nil : "未自动记",
+            // Last: the line truncates at the tail, and the account is the one fact the editor repeats.
+            plan.accountID.map { store.ledger.accountName($0) },
         ].compactMap { $0 }.joined(separator: " · ")
         let trailingText = isPending ? "待确认" : (days <= 0 ? "今天" : "\(days) 天后")
         let trailingColor: Color = isPending ? DS.Color.warnInk : DS.Color.ink

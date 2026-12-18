@@ -29,15 +29,15 @@ final class FieldDisplayWalkthroughTests: YubaiUITestCase {
             XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.exists, name)
         }
         shot("01-home")
+        app.swipeUp(); shot("02-home-scrolled")
         // An imported bill opens its editor with the statement's own 备注 under 用途.
         let imported = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "美团外卖")).firstMatch
         if imported.waitForExistence(timeout: 4) {
             tapControl(imported, in: app)
             XCTAssertTrue(control("entrySourceNote", in: app).waitForExistence(timeout: 5))
-            shot("01b-imported-bill-editor")
+            shot("02b-imported-bill-editor")
             dismissEntrySheet(in: app)
         } else { XCTFail("missing 美团外卖") }
-        app.swipeUp(); shot("02-home-scrolled")
         app.swipeUp(); shot("03-home-earlier")
 
         if open("tab_insights") {
@@ -49,7 +49,10 @@ final class FieldDisplayWalkthroughTests: YubaiUITestCase {
                     XCTAssertTrue(control("overviewAccountLimit", in: app).waitForExistence(timeout: 5))
                     shot("07-credit-account"); open("BackButton")
                 }
-                if open("overviewAccount_招行储蓄") { shot("08-bank-account"); open("BackButton") }
+                if open("overviewAccount_招行储蓄") {
+                    XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "招行储蓄 → 支付宝")).firstMatch.waitForExistence(timeout: 5))
+                    shot("08-bank-account"); open("BackButton")
+                }
             }
             open("tab_ledger")
         }
