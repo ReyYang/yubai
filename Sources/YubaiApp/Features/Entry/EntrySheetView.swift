@@ -61,7 +61,7 @@ struct EntrySheetOverlay: View {
                         // the next tap. `sheetDrag` already declines while a list is open.
                         .simultaneousGesture(sheetDrag, including: .all)
                         .modifier(EntrySheetPositionModifier(motion: motion, reduced: reduced, onClose: onClose))
-                        .accessibilityHidden(model.categoryPanel || model.drawer?.isPopover == true)
+                        .accessibilityHidden(model.categoryPanel || model.drawer?.isPopover == true || model.viewingPhoto)
                 }
                 if model.categoryPanel && !model.categoryOnly {
                     EntryCategoryPanelDrawer(model: model, safeBottom: bottom, maxHeight: maxHeight,

@@ -45,7 +45,10 @@ final class FieldDisplayWalkthroughTests: YubaiUITestCase {
             if open("entryMorePill"), open("entryMore_截图") {
                 XCTAssertTrue(control("receiptPhotoViewer", in: app).waitForExistence(timeout: 5))
                 shot("02c-receipt-photo")
-                open("receiptPhotoClose")
+                // The full-screen photo sits over the root header region the reveal helper treats as covering it.
+                let closePhoto = control("receiptPhotoClose", in: app)
+                if closePhoto.waitForExistence(timeout: 5) { closePhoto.tap() }
+                XCTAssertTrue(control("receiptPhotoViewer", in: app).waitForNonExistence(timeout: 5))
             } else { XCTFail("no 截图 under 更多") }
             dismissEntrySheet(in: app)
         } else { XCTFail("missing 鲜生超市") }
