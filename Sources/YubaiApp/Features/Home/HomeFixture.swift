@@ -1,5 +1,7 @@
 import Foundation
+#if os(iOS)
 import UIKit
+#endif
 import YubaiCore
 import YubaiDesignSystem
 
@@ -66,6 +68,7 @@ enum HomeFixture: Equatable {
 
     /// A plain drawn receipt for the 截图记 bill: enough to see that the photo opens, nothing to read.
     private static func receiptPhoto() -> Data {
+        #if os(iOS)
         let size = CGSize(width: 300, height: 420)
         return UIGraphicsImageRenderer(size: size).pngData { context in
             UIColor.white.setFill()
@@ -76,6 +79,9 @@ enum HomeFixture: Equatable {
                                         withAttributes: [.font: UIFont.systemFont(ofSize: 18), .foregroundColor: UIColor.darkGray])
             }
         }
+        #else
+        Data()
+        #endif
     }
 
     private static func day(_ day: Int, time: String = "00:00") -> Date {

@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 import YubaiCore
 import YubaiDesignSystem
 
@@ -8,7 +7,7 @@ import YubaiDesignSystem
 struct ReceiptPhotoView: View {
     let photo: Attachment
     let close: () -> Void
-    @State private var image: UIImage?
+    @State private var image: Image?
     @State private var failed = false
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -44,7 +43,7 @@ struct ReceiptPhotoView: View {
 
     @ViewBuilder private var content: some View {
         if let image {
-            Image(uiImage: image)
+            image
                 .resizable()
                 .scaledToFit()
                 .scaleEffect(scale * pinch)
@@ -95,6 +94,6 @@ struct ReceiptPhotoView: View {
     private func load() async {
         let photo = photo
         let data = try? await Task.detached(priority: .userInitiated) { try photo.loadData() }.value
-        if let data, let loaded = UIImage(data: data) { image = loaded } else { failed = true }
+        if let data, let loaded = ReceiptPhotoImage.image(data) { image = loaded } else { failed = true }
     }
 }
