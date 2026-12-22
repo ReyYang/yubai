@@ -326,6 +326,7 @@ private struct HomePage: View {
     /// The grouping is cached in `LedgerState` across body passes and tab switches.
     @ViewBuilder private var billDays: some View {
         let accounts = accountsByID
+        let accountNames = accounts.mapValues(\.name)
         let entriesByID = resolvedEntriesByID
         let categoriesByKey = resolvedCategoriesByKey
         let recoveryIDs = pendingIDs
@@ -364,7 +365,7 @@ private struct HomePage: View {
                     header.accessibilityAddTraits(.isHeader).homeRow()
                 }
                 ForEach(Array(day.entries.enumerated()), id: \.element.id) { index, entry in
-                    billRow(entry, account: accounts[entry.accountID], pending: recoveryIDs.contains(entry.id), separator: index > 0,
+                    billRow(entry, account: accounts[entry.accountID], pending: recoveryIDs.contains(entry.id), separator: index > 0, accountNames: accountNames,
                             entriesByID: entriesByID, categoriesByKey: categoriesByKey)
                         .dsRowEnter(index: min(day.offset + index, DailySpending.columnCount))
                         .homeRow(selection: selection ?? .inert, id: entry.id)
@@ -389,15 +390,22 @@ private struct HomePage: View {
         }, uniquingKeysWith: { first, _ in first })
     }
 
-    private func billRow(_ entry: Entry, account: Account?, pending: Bool, separator: Bool,
+    private func billRow(_ entry: Entry, account: Account?, pending: Bool, separator: Bool, accountNames: [UUID: String],
                          entriesByID: [UUID: Entry],
                          categoriesByKey: [LedgerState.CategoryLookupKey: YubaiCore.Category]) -> some View {
-        let category = ledger.normalizedCategory(for: entry, entriesByID: entriesByID).category
+        let assignment = ledger.normalizedCategory(for: entry, entriesByID: entriesByID)
+        let category = assignment.category
+        let name = entry.specificName(assignment, accountNames: accountNames)
         let tag: DSInlineTag? = pending ? .init(title: entry.pendingRecovery == .split ? "待 AA" : "待报销")
-            : entry.intoFixedSavings ? .init(title: "存入", tone: .positive) : nil
-        let secondLine = searching
-            ? [Dates.monthDay(entry.date), account?.name].compactMap { $0 }.joined(separator: " · ")
-            : account?.kind == .credit ? account?.name : nil
+            : entry.intoFixedSavings ? .init(title: "存入", tone: .positive)
+            : entry.fromReserve ? .init(title: "从存着出", tone: .quiet) : nil
+        // The name is the most specific thing entered; a bill with its own words keeps its subcategory on the second line.
+        let subcategory = entry.subcategoryBesideName(assignment)
+        // A card's name is written unless the name already says it (招行 → 信用卡).
+        let cardName = account.flatMap { $0.kind == .credit && !name.contains($0.name) ? $0.name : nil }
+        let details = searching ? [Dates.monthDay(entry.date), subcategory, account?.name].compactMap { $0 }
+            : [subcategory, cardName].compactMap { $0 }
+        let secondLine = details.isEmpty ? nil : details.joined(separator: " · ")
         let icon = HomeDisplay.icon(entry, category: categoriesByKey[.init(name: category, income: entry.nature.categoryIncome)],
                                     name: category)
         let amount = HomeDisplay.billAmount(entry)
@@ -408,7 +416,7 @@ private struct HomePage: View {
         let drag = selectionDrag
         let beginSelection = beginSelection
         let allowsSelection = !searching
-        let spoken = BillSpeech.label([entry.displayTitle, category, account?.name,
+        let spoken = BillSpeech.label([name, subcategory ?? category, account?.name,
                                        BillSpeech.amount(entry.amount, BillSpeech.direction(of: entry)),
                                        tag?.title, HomeBillList.dayTitle(Dates.day(entry.date), now: now)])
         return HomeBillButton(onTap: {
@@ -417,7 +425,7 @@ private struct HomePage: View {
         }, onHold: {
             focused = false
             openMenu(BillMenuRequest(entryID: entry.id, frame: frames.frames[entry.id] ?? .zero, icon: icon,
-                                     name: entry.displayTitle, amount: amount, detail: secondLine,
+                                     name: name, amount: amount, detail: secondLine,
                                      amountColor: amountColor, allowsSelection: allowsSelection))
         }, holds: !selecting) {
             HStack(spacing: .zero) {
@@ -430,7 +438,7 @@ private struct HomePage: View {
                         .transition((reduceMotion ? AnyTransition.opacity : .move(edge: .leading).combined(with: .opacity))
                             .animation(DSMotion.animation(.layout, reduceMotion: reduceMotion, property: .opacity)))
                 }
-                DSListRow(icon: icon, name: entry.displayTitle, amount: amount, detail: secondLine, tag: tag, separator: separator,
+                DSListRow(icon: icon, name: name, amount: amount, detail: secondLine, tag: tag, separator: separator,
                           amountColor: amountColor)
             }
             .contentShape(Rectangle())
@@ -497,6 +505,7 @@ private struct HomePage: View {
         } else if !needle.isEmpty {
             let results = ledger.searchBills(needle, now: now, scope: preset?.billFilter)
             let accounts = accountsByID
+        let accountNames = accounts.mapValues(\.name)
             let entriesByID = resolvedEntriesByID
             let categoriesByKey = resolvedCategoriesByKey
             let pending = pendingIDs
@@ -517,7 +526,7 @@ private struct HomePage: View {
                 .accessibilityIdentifier("entriesSearchTotal")
             ForEach(Array(results.enumerated()), id: \.element.id) { index, entry in
                 billRow(entry, account: accounts[entry.accountID], pending: pending.contains(entry.id), separator: index > 0,
-                        entriesByID: entriesByID, categoriesByKey: categoriesByKey)
+                        accountNames: accountNames, entriesByID: entriesByID, categoriesByKey: categoriesByKey)
             }
         }
     }

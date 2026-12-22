@@ -179,7 +179,7 @@ struct SavingsView: View {
     }
     private func directIncomeTitle(_ entry: Entry) -> some View {
         VStack(alignment: .leading, spacing: YubaiSpace.space4) {
-            Text(entry.displayTitle).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.row).lineLimit(1)
+            Text(entry.specificName()).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.row).lineLimit(1)
             Text(FixedFlowPresentation.monthDay(entry.date) + " · " + store.ledger.accountName(entry.accountID))
                 .yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
         }.frame(maxWidth: .infinity, alignment: .leading)

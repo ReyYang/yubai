@@ -33,7 +33,7 @@ struct QuickEntryPrefill {
     /// The sheet shows 从 → 到, so a stored bill is read back in money-flow order (`Entry.directionalRoute`).
     init(copying entry: Entry, date: Date, keepLink: Bool = false) {
         let route = entry.directionalRoute
-        self.init(category: entry.category, amount: entry.amount, purpose: entry.displayTitle,
+        self.init(category: entry.category, amount: entry.amount, purpose: entry.ownTitle,
                   nature: entry.nature, subcategory: entry.subcategory, accountID: route.from, otherAccountID: route.to,
                   intoFixedSavings: entry.intoFixedSavings, fromReserve: entry.fromReserve, date: date,
                   relatedEntryID: keepLink ? entry.relatedEntryID : nil)
@@ -110,7 +110,7 @@ extension AppStore {
 extension QuickEntryPrefill {
     init(entry: Entry) {
         intoFixedSavings = entry.intoFixedSavings
-        category = entry.category; amount = entry.amount; purpose = entry.purpose ?? entry.title
+        category = entry.category; amount = entry.amount; purpose = entry.ownTitle
         let route = entry.directionalRoute
         nature = entry.nature; subcategory = entry.subcategory; accountID = route.from; otherAccountID = route.to
     }

@@ -133,7 +133,7 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
         func entry(_ id: UUID) -> String {
             guard let e = entries[id] else { return "已移除的记录" }
             let parts = Dates.calendar.dateComponents([.month, .day], from: e.date)
-            return "\(parts.month ?? 1)月\(parts.day ?? 1)日 \(e.displayTitle) \(e.nature.inflow ? "+" : "−")\(Money.text(e.amount, currency: false))"
+            return "\(parts.month ?? 1)月\(parts.day ?? 1)日 \(e.specificName()) \(e.nature.inflow ? "+" : "−")\(Money.text(e.amount, currency: false))"
         }
         var lines = items.map { item in
             switch item {
@@ -264,7 +264,10 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                     if source != "导入整理" { CategoryMemory.remember(next.entries[i], includingParty: ["按商户整理", "\u{6309}\u{5bf9}\u{65b9}\u{5206}"].contains(source), in: &next) }
                     continue
                 }
+                let standIn = next.entries[i].ownTitle == nil && !next.entries[i].nature.paired
                 next.entries[i].category = category; next.entries[i].subcategory = assignment.subcategory; next.entries[i].subcategoryUserEdited = false
+                // A bill with no words of its own is titled by its category; it follows the move (AGENTS.md「录入的信息要看得见」).
+                if standIn { next.entries[i].title = category }
                 SubcategoryClassifier.classify(&next.entries[i], ledger: ledger)
                 touch(i)
                 if source != "导入整理" { CategoryMemory.remember(next.entries[i], includingParty: ["按商户整理", "\u{6309}\u{5bf9}\u{65b9}\u{5206}"].contains(source), in: &next) }

@@ -243,7 +243,7 @@ public enum QuickCaptureNotice {
     public static func notificationBody(entry: Entry, ledger: Ledger, now: Date = Dates.now) -> String {
         guard let summary = ledgerSummary(ledger, now: now) else { return "已记下 " + Money.text(entry.amount) }
         let category = entry.hasNoCaptureCategory ? "没分类" : Classification.displayCategory(entry.category)
-        return "已记下 " + entry.displayTitle + " " + Money.text(entry.amount) + " · " + category + " · " + ledger.accountName(entry.accountID)
+        return "已记下 " + entry.specificName() + " " + Money.text(entry.amount) + " · " + category + " · " + ledger.accountName(entry.accountID)
             + "\n" + summary.title + " " + Money.text(summary.amount) + " · 轻点改一下"
     }
 }

@@ -18,11 +18,11 @@ struct EntryRow: View {
         layout {
             VStack(alignment: .leading, spacing: YubaiSpace.space4) {
                 HStack(spacing: YubaiSpace.space8) {
-                    Text(entry.displayTitle).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.rowTitle).foregroundStyle(YubaiColor.label).lineLimit(1).truncationMode(.tail)
+                    Text(entry.specificName()).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.rowTitle).foregroundStyle(YubaiColor.label).lineLimit(1).truncationMode(.tail)
                     if entry.hasNoCaptureCategory { Pill(text: "没分类", variant: .amber, height: 20, showsDot: false) }
                     if metadata != nil && entry.nature.uncertain { Pill(text: "没写用途", variant: .amber, height: 20, showsDot: false) }
                 }
-                Text(metadata ?? "\(dateText) · \(Classification.displayCategory(entry.category)) · \(store.ledger.accountName(entry.accountID))")
+                Text(metadata ?? "\(dateText) · \(categoryText) · \(store.ledger.accountName(entry.accountID))")
                     .yubaiFont(YubaiFont.meta).foregroundStyle(YubaiColor.labelSecondary).lineLimit(textSize.isAccessibilitySize ? nil : 1)
                 if metadata == nil && entry.nature.uncertain { Pill(text: "没写用途", variant: .amber, height: 20) }
             }
@@ -35,6 +35,10 @@ struct EntryRow: View {
                 guard store.entry.freshEntryIDs.contains(entry.id), YubaiMotion.claim("new-row-" + entry.id.uuidString) else { highlighted = false; return }
                 withAnimation(DSMotion.animation(.stateChange, reduceMotion: reduceMotion, property: .opacity)) { highlighted = false }
             }
+    }
+    /// The category, with the subcategory when the name does not already say it.
+    private var categoryText: String {
+        Classification.displayCategory(entry.category) + (entry.subcategoryBesideName().map { " · " + $0 } ?? "")
     }
     private var dateText: String {
         let calendar = Calendar.current

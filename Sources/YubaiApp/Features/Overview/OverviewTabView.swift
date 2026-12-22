@@ -127,18 +127,20 @@ struct OverviewBillRow: View {
     let date: String
     let tint: Color
     var swatch: Color? = nil
+    /// Names a 转账 with no purpose by its route (「从 → 到」) instead of 内部移动.
+    var accountNames: [UUID: String] = [:]
     let separator: Bool
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
-            DSListRow(icon: nil, name: entry.displayTitle, amount: amount, separator: separator,
+            DSListRow(icon: nil, name: entry.specificName(accountNames: accountNames), amount: amount, separator: separator,
                       amountColor: tint, inline: .init(date: date, swatch: swatch))
                 .contentShape(Rectangle())
         }.dsPressStyle()
             // One sentence: 「午饭，餐饮，支出 42 元，今天」. The amount reads the sign the row shows
             // (an account's own in / out on its page).
-            .accessibilityLabel(BillSpeech.label([entry.displayTitle, entry.category, BillSpeech.amount(displayed: amount), date]))
+            .accessibilityLabel(BillSpeech.label([entry.specificName(accountNames: accountNames), entry.category, BillSpeech.amount(displayed: amount), date]))
             .accessibilityIdentifier("overviewBill_" + entry.id.uuidString)
     }
 }

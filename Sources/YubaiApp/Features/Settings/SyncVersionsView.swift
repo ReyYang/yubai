@@ -45,7 +45,7 @@ struct SyncVersionsView: View {
                     }
                     ForEach(version.differingEntries(from: other.ledger)) { entry in
                         VStack(alignment: .leading, spacing: YubaiSpace.space4) {
-                            Text(entry.displayTitle).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.row)
+                            Text(entry.specificName()).accessibilityIdentifier("truncatableName").yubaiFont(YubaiFont.row)
                             Text(Dates.text(entry.date, time: true)).yubaiFont(YubaiFont.meta)
                             AmountLabel(cents: entry.amount)
                             Text(entry.nature.entryLabel + " · " + Classification.displayCategory(entry.category)).yubaiFont(YubaiFont.caption)

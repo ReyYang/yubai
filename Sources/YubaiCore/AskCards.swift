@@ -149,18 +149,18 @@ public struct AskApproval: Equatable, Sendable {
             let spentAfter: Int64? = (try? change.apply(to: &preview)).flatMap { _ in
                 HomeBudgets(in: preview, now: now).ordered.first { $0.categories.contains(category) }?.spent
             }
-            var facts = [AskFact(key: "原账单", value: original.displayTitle + " · " + monthDay(original.date) + " · -" + Money.text(original.amount, currency: false)),
+            var facts = [AskFact(key: "原账单", value: original.specificName() + " · " + monthDay(original.date) + " · -" + Money.text(original.amount, currency: false)),
                          AskFact(key: "到账", value: ledger.accountName(draft.accountID) + " +" + Money.text(draft.amount, currency: false))]
             if let budget = budgets.first(where: { $0.categories.contains(category) }), let spentAfter {
                 facts.append(AskFact(key: budget.name, value: Money.text(budget.spent, currency: false) + " → " + Money.text(spentAfter, currency: false)))
             }
             let day = ManualBookkeeping.dayLabel(original.date, now: now)
-            return AskApproval(title: "把到账的 \(Money.text(draft.amount, currency: false)) 冲抵\(day)的\(original.displayTitle)",
+            return AskApproval(title: "把到账的 \(Money.text(draft.amount, currency: false)) 冲抵\(day)的\(original.specificName())",
                                action: "确认冲抵", change: line, facts: facts, editEntryID: original.id, details: details)
         }
         let touched = change.items.flatMap(\.entryIDs).compactMap { entries[$0] }
         return AskApproval(title: change.reason, action: "确认", change: line,
-                           facts: touched.prefix(collapsedCount).map { AskFact(key: monthDay($0.date), value: $0.displayTitle + " " + Money.text($0.amount, currency: false)) },
+                           facts: touched.prefix(collapsedCount).map { AskFact(key: monthDay($0.date), value: $0.specificName() + " " + Money.text($0.amount, currency: false)) },
                            editEntryID: touched.first?.id, details: details, truncated: touched.count > collapsedCount)
     }
 

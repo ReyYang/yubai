@@ -255,7 +255,7 @@ private struct TriageCard: View {
                 .lineLimit(1).minimumScaleFactor(HomeSpec.numberMinimumScale)
                 // SF Rounded's 40 pt line sits lower than the canvas's; measured against C1-Triage.
                 .padding(.top, -RedrawSpec.triageAmountTrimTop).padding(.bottom, -RedrawSpec.triageAmountTrimBottom)
-            Text(entry.displayTitle).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2)
+            Text(entry.specificName()).dsText(DS.Font.tBody).foregroundStyle(DS.Color.ink2)
                 .lineLimit(2).accessibilityIdentifier("truncatableName")
             if !entry.note.isEmpty {
                 Button {

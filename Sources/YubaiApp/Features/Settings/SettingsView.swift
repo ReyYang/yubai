@@ -533,7 +533,7 @@ struct RecentlyDeletedView: View {
     }
     private func summary(_ entry: Entry) -> some View {
         VStack(alignment: .leading, spacing: YubaiSpace.space4) {
-            Text(Classification.displayCategory(entry.category) + " · " + entry.displayTitle).yubaiFont(YubaiFont.row, weight: .medium).foregroundStyle(YubaiColor.labelMuted)
+            Text(Classification.displayCategory(entry.category) + " · " + entry.specificName()).yubaiFont(YubaiFont.row, weight: .medium).foregroundStyle(YubaiColor.labelMuted)
             Text("删于 " + deletedTime(entry.deletedAt!) + " · 原记 " + ManualBookkeeping.dayLabel(entry.date)).yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary)
             if !Dates.calendar.isDate(entry.deletedAt!, inSameDayAs: Dates.now) { Text("\(RecentlyDeleted.daysRemaining(entry)) 天后清掉").yubaiFont(YubaiFont.caption).foregroundStyle(YubaiColor.labelSecondary) }
             Text(AmountLabel.text(entry.amount, sign: entry.nature.inflow ? .inflow : .outflow))
