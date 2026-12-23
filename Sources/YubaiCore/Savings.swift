@@ -457,6 +457,7 @@ public enum Savings {
     /// Close only the latest completed cycle; history makes repeated foreground
     /// callbacks idempotent. Rewind anchors and payments to the closing instant.
     public static func closeCycles(_ ledger: inout Ledger, now: Date = Dates.now) {
+        BillSetAsides.start(in: &ledger, now: now)
         reopenUnendedCycle(&ledger, now: now)
         let current = Finance.cycleInfo(in: ledger, now: now)
         guard current.lateSince == nil else { return }
@@ -489,7 +490,8 @@ public enum Savings {
         let value = Finance.spendableBreakdown(snapshot, now: close)
         let priorReserve = max(0, snapshot.fixedSavingsTotal(now: close))
         let shouldLock = priorReserve + value.remainingSaving
-        let netCash = max(0, value.rawR + shouldLock)
+        // Cash held for later bills is still in the account: it never shrinks 存着 or what this period saves.
+        let netCash = max(0, value.rawR + value.setAside + shouldLock)
         let targetReserve = value.offersFormula ? min(shouldLock, netCash) : priorReserve + value.savingCovered
         let addedAtClose = max(0, targetReserve - priorReserve)
         let reserveTruncated = value.offersFormula ? max(0, priorReserve - targetReserve) : 0

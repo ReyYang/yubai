@@ -41,7 +41,6 @@ final class FixedFlowNewPlanTests: XCTestCase {
         XCTAssertEqual(dates(quarterly, count: 4), ["2027-03-15", "2027-06-15", "2027-09-15", "2027-12-15"])
         let yearly = FixedFlows.newPlan(FixedFlowDraft(title: "保险", amount: 300_000, frequency: .yearly, firstDate: day("2027-03-15")), now: day("2026-12-01"))
         XCTAssertEqual(dates(yearly, count: 2), ["2027-03-15", "2028-03-15"])
-        XCTAssertEqual(yearly.yearlyReserveSince, day("2026-12-01"))
     }
 
     func testDraftDefaultsAndFields() {

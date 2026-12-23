@@ -66,7 +66,7 @@ extension FixedFlows {
             try validateUpdate(plan, replacing: old, in: ledger)
             return try updateChange(plan, in: ledger, now: now)
         }
-        if frequency == .yearly && old.frequency != .yearly { plan.yearlyReserveSince = Dates.day(now) }
+        if frequency != old.frequency { plan.reserveSince = nil }
         plan.intoFixedSavings = plan.inflow && plan.nature == .income && (intoFixedSavings ?? old.intoFixedSavings)
         // Saving another field must not overwrite an estimate's stored fallback.
         if amount != edit.amount || estimated != edit.estimated { plan.amount = amount }
@@ -135,7 +135,7 @@ extension FixedFlows {
         guard !plan.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw YubaiError.invalid("安排名字不能为空。") }
         guard plan.amount > 0, plan.amount <= Money.limit else { throw YubaiError.invalid("安排金额必须大于零且在有效范围内。") }
         guard validDate(plan.dueDate), plan.endDate.map(validDate) ?? true, plan.stoppedAt.map(validDate) ?? true,
-              plan.autoPaySince.map(validDate) ?? true, plan.yearlyReserveSince.map(validDate) ?? true, plan.estimatedAmountSince.map(validDate) ?? true,
+              plan.autoPaySince.map(validDate) ?? true, plan.reserveSince.map(validDate) ?? true, plan.estimatedAmountSince.map(validDate) ?? true,
               plan.previousOccurrences.allSatisfy(validDate), plan.settledOccurrences.allSatisfy(validDate),
               plan.skippedOccurrences.allSatisfy(validDate) else { throw YubaiError.invalid("资金安排的日期无效。") }
         guard plan.installments.map({ $0 > 0 }) ?? true else { throw YubaiError.invalid("共几期必须大于零。") }
@@ -268,7 +268,6 @@ extension FixedFlows {
         plan.monthlyDay = monthlyDay; plan.iconSlug = draft.iconSlug.flatMap { $0.isEmpty ? nil : $0 }
         plan.accountID = draft.accountID; plan.installments = draft.installments
         plan.estimated = draft.estimated; plan.autoPay = draft.autoPay; plan.autoPaySince = draft.autoPay ? Dates.day(now) : nil
-        plan.yearlyReserveSince = draft.frequency == .yearly ? Dates.day(now) : nil
         return plan
     }
 }

@@ -105,7 +105,7 @@ public enum ReadOnlyTool: String, CaseIterable, AssistantTool {
                 "horizon_days": .number(Double(f.horizonDays)), "warnings": .strings(f.warnings)]
             fields["formula_rows"] = .array(f.spendable.rows.map { row in
                 .object(["kind": .string(row.id), "title": .string(row.title), "amount": .money(row.amount), "original_amount": .money(row.originalAmount),
-                    "account_ids": .strings(row.accountIDs.map(\.uuidString)), "occurrence_ids": .strings(row.occurrences.map(\.id)),
+                    "account_ids": .strings(row.accountIDs.map(\.uuidString)), "occurrence_ids": .strings(row.occurrences.map(\.id) + row.setAsides.map(\.id)),
                     "transfer_ids": .strings(row.transferIDs.map(\.uuidString))])
             })
             fields["soft_lines"] = .array(SoftLines.usage(ctx.ledger, now: ctx.now).map { line in

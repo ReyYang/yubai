@@ -74,6 +74,7 @@ struct BudgetDetailView: View {
         case .savings: store.navigation.tabRouteRequest = .reserve
         case .saving: store.navigation.tabRouteRequest = .savingRule
         case .bills: store.navigation.tabRouteRequest = .cycleBills
+        case .setAside: store.navigation.tabRouteRequest = .recurring
         case .nextCycle: store.navigation.tabRouteRequest = .filteredBills(entryIDs: Set(row.entryIDs))
         }
     }
@@ -273,6 +274,9 @@ private struct BudgetPage: View {
         switch row.kind {
         case .balance: return balanceDetail
         case .bills: return BudgetPageDate.text(period.cycleEnd) + " 前"
+        case .setAside:
+            guard row.setAsides.count == 1, let bill = row.setAsides.first else { return row.setAsides.map(\.title).joined(separator: "、") }
+            return BudgetPageDate.text(bill.due) + " 付 " + Money.text(bill.total, currency: false)
         case .saving:
             var parts: [String] = []
             if case .share(let percent) = row.setting {

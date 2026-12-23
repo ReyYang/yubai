@@ -374,7 +374,9 @@ public struct Plan: Codable, Identifiable, Equatable, Sendable {
     /// Currency code an older build stored for a foreign-currency plan; read once so the ledger can
     /// convert `amount` to CNY (`Ledger.convertLegacyCurrencyPlans`), never written.
     var legacyCurrency = OutsideEquality<String>()
-    public var yearlyReserveSince: Date?
+    /// The day money started being held for this quarterly/half-yearly/yearly payment; nil = from the current
+    /// period, until `BillSetAsides.start` writes the day.
+    public var reserveSince: Date?
     public var inflow: Bool { didSet { if !inflow { intoFixedSavings = false } } }
     public var accountID: UUID?
     public var otherAccountID: UUID? = nil
@@ -404,16 +406,15 @@ public struct Plan: Codable, Identifiable, Equatable, Sendable {
     public init(title: String, amount: Int64, dueDate: Date, frequency: Frequency = .once, inflow: Bool = false, category: String = Classification.pendingCategory, nature: Nature = .expense, intoFixedSavings: Bool = false) {
         self.title = title; self.amount = amount; self.dueDate = dueDate; self.frequency = frequency; self.inflow = inflow; self.category = category; self.nature = nature
         self.intoFixedSavings = nature == .income && inflow && intoFixedSavings
-        if frequency == .yearly { yearlyReserveSince = Dates.day(Dates.now) }
     }
-    private enum CodingKeys: String, CodingKey { case iconSlug, deletedAt, currency, yearlyReserveSince, occurrenceDateOverrides, intoFixedSavings, id, title, amount, dueDate, frequency, inflow, accountID, otherAccountID, category, nature, active, endDate, stoppedAt, note, autoPay, autoPaySince, installments, estimated, skippedOccurrences, monthlyDay, previousOccurrences, settledOccurrences, estimatedAmountSince }
+    private enum CodingKeys: String, CodingKey { case iconSlug, deletedAt, currency, reserveSince, occurrenceDateOverrides, intoFixedSavings, id, title, amount, dueDate, frequency, inflow, accountID, otherAccountID, category, nature, active, endDate, stoppedAt, note, autoPay, autoPaySince, installments, estimated, skippedOccurrences, monthlyDay, previousOccurrences, settledOccurrences, estimatedAmountSince }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id); title = try c.decode(String.self, forKey: .title)
         amount = try c.decode(Int64.self, forKey: .amount); dueDate = try c.decode(Date.self, forKey: .dueDate)
         frequency = try c.decodeIfPresent(Frequency.self, forKey: .frequency) ?? .once; inflow = try c.decode(Bool.self, forKey: .inflow)
         legacyCurrency.value = (try? c.decodeIfPresent(String.self, forKey: .currency)).flatMap { $0 == "CNY" ? nil : $0 }
-        yearlyReserveSince = try c.decodeIfPresent(Date.self, forKey: .yearlyReserveSince) ?? (frequency == .yearly ? Dates.day(Dates.now) : nil)
+        reserveSince = try c.decodeIfPresent(Date.self, forKey: .reserveSince)
         accountID = try c.decodeIfPresent(UUID.self, forKey: .accountID)
         otherAccountID = try c.decodeIfPresent(UUID.self, forKey: .otherAccountID)
         category = try c.decode(String.self, forKey: .category); nature = try c.decode(Nature.self, forKey: .nature)
@@ -439,7 +440,7 @@ public struct Plan: Codable, Identifiable, Equatable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id); try c.encode(title, forKey: .title); try c.encode(amount, forKey: .amount)
         try c.encode(dueDate, forKey: .dueDate); try c.encode(frequency, forKey: .frequency); try c.encode(inflow, forKey: .inflow)
-        try c.encodeIfPresent(yearlyReserveSince, forKey: .yearlyReserveSince)
+        try c.encodeIfPresent(reserveSince, forKey: .reserveSince)
         try c.encodeIfPresent(accountID, forKey: .accountID); try c.encodeIfPresent(otherAccountID, forKey: .otherAccountID); try c.encode(category, forKey: .category); try c.encode(nature, forKey: .nature)
         try c.encode(intoFixedSavings, forKey: .intoFixedSavings); try c.encode(active, forKey: .active)
         try c.encodeIfPresent(endDate, forKey: .endDate); try c.encodeIfPresent(stoppedAt, forKey: .stoppedAt); try c.encodeIfPresent(deletedAt, forKey: .deletedAt); try c.encode(note, forKey: .note)
@@ -534,6 +535,8 @@ public struct Rent: Codable, Identifiable, Equatable, Sendable {
     public var startDate: Date; public var nextDueDate: Date; public var monthsPerPayment: Int
     public var receiveDay: Int; public var accountID: UUID?; public var active = true; public var note = ""
     public var endDate: Date?; public var stoppedAt: Date?
+    /// As on `Plan`: the day money started being held for the next payment.
+    public var reserveSince: Date?
     public init(title: String = "合租房租", monthlyTotal: Int64, personalShare: Int64, startDate: Date, nextDueDate: Date, monthsPerPayment: Int = 3, receiveDay: Int = 1) {
         self.title = title; self.monthlyTotal = monthlyTotal; self.personalShare = personalShare; self.startDate = startDate; self.nextDueDate = nextDueDate; self.monthsPerPayment = monthsPerPayment; self.receiveDay = receiveDay
     }

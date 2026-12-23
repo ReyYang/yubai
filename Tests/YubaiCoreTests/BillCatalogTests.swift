@@ -13,7 +13,7 @@ final class BillCatalogTests: XCTestCase {
     }
     func annual(amount: Int64 = 120_000, due: Date? = nil, since: Date? = nil) -> Plan {
         var plan = Plan(title: "年付", amount: amount, dueDate: due ?? day(2027, 10, 28), frequency: .yearly, category: "订阅")
-        plan.yearlyReserveSince = since ?? day()
+        plan.reserveSince = since ?? day()
         return plan
     }
     func estimated(_ ledger: Ledger) -> Plan {
@@ -135,10 +135,11 @@ final class BillCatalogTests: XCTestCase {
         let plan = Plan(title: "旧房租", amount: 300_000, dueDate: day(), frequency: .monthly)
         let encoder = JSONEncoder(), decoder = JSONDecoder()
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(plan)) as? [String: Any])
-        json.removeValue(forKey: "currency"); json.removeValue(forKey: "yearlyReserveSince")
+        json.removeValue(forKey: "currency")
+        json["yearlyReserveSince"] = 0 // A key older builds wrote; ignored since every long-cycle payment is spread.
         let old = try decoder.decode(Plan.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertEqual(old.frequency, .monthly)
-        XCTAssertNil(old.yearlyReserveSince)
+        XCTAssertNil(old.reserveSince)
         let preferences = try decoder.decode(Preferences.self, from: encoder.encode(Preferences()))
         XCTAssertNotEqual(preferences.yearlyBillsSetAside, false)
         json.removeValue(forKey: "frequency")
@@ -289,11 +290,6 @@ final class BillCatalogTests: XCTestCase {
         var income = annual(); income.inflow = true; income.nature = .income
         value.plans = [stopped, skipped, income]
         XCTAssertTrue(HomeButler.billHeadsUps(value, now: day()).isEmpty)
-    }
-    func testSpendableFormulaHasNoAnnualEnvelopeRow() {
-        var value = ledger(); value.plans = [annual()]
-        let f = Finance.formula(value, now: day())
-        XCTAssertEqual(f.rows.map(\.kind), [.balance]); XCTAssertEqual(f.rawR, Finance.funds(value, now: day()).cash)
     }
     func testYearlyKeepExpiresForNextYearWhileMonthlyKeepPersists() throws {
         var ledger = ledger(); var plan = annual(due: day(2026, 11, 27)); ledger.plans = [plan]

@@ -14,8 +14,9 @@
 ## 核心计算与模型边界
 
 - **金额与数值真源**：所有金额以 `Int64` 整数分存储（仅人民币、两位小数）。数字永远由 `YubaiCore` 计算；AI 只能经只读工具查询，严禁直接篡改已有记录金额，账本改动一律经 `ChangeSet` 与用户确认。
-- **独立双池资金模型**：3 类账户按会计流动性划分——现金（活期、定期存单及本金稳定且随取随花的货币基金如余额宝/零钱通/小金库）、信用、投资（净值波动资产），与 2 个现金锁定量（`存着`、`本月先攒`）正交，周期内互不抵扣；`还能花 = 现金总余额 − 信用欠款 − 存着 − 本月先攒 − 本期未付固定收支`。现金 ↔ 投资显式记录 `savingsSide`，投资不算存钱且不抵扣 `本月先攒`；结期按期末净现金截断保证 `存着 ≤ 流动现金`。具体算式与边界以 `Finance.swift`、`Savings.swift`、`SpendableFormula.swift` 及 `Tests/YubaiCoreTests/` 为唯一真源。
+- **独立双池资金模型**：3 类账户按会计流动性划分——现金（活期、定期存单及本金稳定且随取随花的货币基金如余额宝/零钱通/小金库）、信用、投资（净值波动资产），与 2 个现金锁定量（`存着`、`本月先攒`）正交，周期内互不抵扣；`还能花 = 现金总余额 − 信用欠款 − 存着 − 本月先攒 − 本期未付固定收支 − 给以后账单留的`。现金 ↔ 投资显式记录 `savingsSide`，投资不算存钱且不抵扣 `本月先攒`；结期按期末净现金截断保证 `存着 ≤ 流动现金`。具体算式与边界以 `Finance.swift`、`Savings.swift`、`SpendableFormula.swift` 及 `Tests/YubaiCoreTests/` 为唯一真源。
 - **分类模型（Schema 4）**：`Category.defaults` 为主项、小项与关键词唯一来源（12 支出 + 5 收入 + system「内部移动」）。未归类主项存 `Classification.pendingCategory`（展示为「没分类」），未知小项为 `nil`。用户明确选择的「其他支出 / 其他收入」不可被本地猜测或 AI 自动覆写。统一记忆存 `classificationMemory`（归一键 `CategoryMemory.key`，卡/Apple Pay 去重键用 `QuickCapture.cardKey`）。`CategoryModel` 变更均为副本校验后原子写回；自动流程不新建主项，仅用户显式确认（`BillImporter.commit(..., confirmedNewCategories:)`）才创建。统计、退款归类与只读工具统一经 `Ledger.normalizedCategory(for:entriesByID:)` 解析别名与原账。
+- **长周期账单平摊**（`BillSetAside.swift`）：每季、每半年、每年的支出按发薪期平摊，到期前每期多留一份，到期那期转为全额「还要付」；留出的金额每次由排期、已付和本期推算，不存账本，只存开始日 `reserveSince`（为空则从本期算起，结期维护时写入）。留出的钱仍在余额里：只减少还能花，不影响存着、结期和到期提醒。
 - **固定收支与未来日期**：`Plan.installments` 为总期数（`nil` 为一直），含保留的历史关联期；估额计划按最近关联实付预留、本期有任意关联即结清；`autoPay` 从 `autoPaySince`（或起点）补记至今天，由关转开不回溯历史；未来日期记录至入账当日才生效。`LedgerPresentationCache` 缓存键必须在时区变化、跨午夜、时钟回拨及未来记录生效时失效。
 - **快速记账与助手隐私**：`QuickCapture` 对 Apple Pay 同卡/商户/金额执行 **120 秒**去重（软删除后仍保留去重凭据）；账本锁定时仅放行专用记账/撤销，snippet 与通知只暴露金额与动作并清空小组件快照。助手工具使用字段白名单，绝不编码完整 `Entry`/`Ledger`；所有 DeepSeek 外发经 `Redactor` 脱敏，密钥只存 Keychain，实网评测仅在 `YUBAI_LIVE_EVAL=1` 时运行。
 

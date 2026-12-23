@@ -1,7 +1,7 @@
 import Foundation
 
 public struct SpendableRow: Equatable, Identifiable, Sendable {
-    public enum Kind: String, CaseIterable, Sendable { case balance, debt, savings, saving, bills, nextCycle }
+    public enum Kind: String, CaseIterable, Sendable { case balance, debt, savings, saving, bills, setAside, nextCycle }
     public var kind: Kind
     public var id: String { kind.rawValue }
     /// Signed contribution to 还能花. The saving row shows the plan still to be funded.
@@ -12,6 +12,8 @@ public struct SpendableRow: Equatable, Identifiable, Sendable {
     public var coverIDs: [UUID] = []
     public var accountIDs: [UUID] = []
     public var paybackIDs: [UUID] = []
+    /// `.setAside`: the later payments this row holds a part of.
+    public var setAsides: [BillSetAside] = []
     /// `.nextCycle`: the income received early and marked 计入下周期.
     public var entryIDs: [UUID] = []
     public var setting: SavingRule? = nil
@@ -22,6 +24,7 @@ public struct SpendableRow: Equatable, Identifiable, Sendable {
         case .savings: "存着"
         case .saving: "这个月要攒"
         case .bills: "还要付"
+        case .setAside: setAsides.count == 1 ? "留给" + setAsides[0].title : "留给 \(setAsides.count) 笔账单"
         case .nextCycle: "计入下周期"
         }
     }
@@ -56,6 +59,8 @@ public struct SpendableBreakdown: Equatable, Sendable {
     public internal(set) var depositsApplied: Int64 = 0
     public var remainingSaving: Int64 { max(0, plannedSaving - depositsApplied) }
     public var billsRest: Int64
+    /// Held out of 还能花 for payments due in a later period (`BillSetAsides`); not part of `billsRest`.
+    public internal(set) var setAside: Int64 = 0
     public var spent: Int64
     /// The part of `spent` the pace forecast reads: everyday spending only. Fixed flows and rent were reserved in
     /// 还要付 before they were paid, and money advanced for others comes back (YHU-37).
@@ -75,7 +80,7 @@ public struct SpendableBreakdown: Equatable, Sendable {
     /// 超支: how far 还能花 is below zero.
     public var deficit: Int64 { max(0, -rawR) }
     /// How much of the unfulfilled plan the current cash can cover.
-    public var savingCovered: Int64 { min(remainingSaving, max(0, remainingSaving + rawR)) }
+    public var savingCovered: Int64 { min(remainingSaving, max(0, remainingSaving + rawR + setAside)) }
     public var offersFormula: Bool { state != .spentFallback }
     public var headlineTitle: String {
         switch state { case .deficit: "超支"; case .spentFallback: "这个月花了"; default: "还能花" }
@@ -168,7 +173,7 @@ extension Finance {
         return amount
     }
 
-    static func makeSpendableBreakdown(_ ledger: Ledger, now: Date, cycle: CycleInfo, commitments: [Occurrence],
+    static func makeSpendableBreakdown(_ ledger: Ledger, now: Date, cycle: CycleInfo, commitments: [Occurrence], setAsides: [BillSetAside],
                                        cashAccounts: [Account], cash: Int64, debt: Int64, savings: Int64) -> SpendableBreakdown {
         let lookup = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
         let accountsByID = Dictionary(uniqueKeysWithValues: ledger.accounts.map { ($0.id, $0) })
@@ -200,7 +205,8 @@ extension Finance {
         let depositsApplied = min(planned, deposited)
         let remaining = planned - depositsApplied
         let bills = commitments.reduce(Int64(0)) { $0 + $1.amount }
-        let raw = cash - debt - max(0, savings) - remaining - bills - held
+        let setAside = setAsides.reduce(Int64(0)) { $0 + $1.reserved }
+        let raw = cash - debt - max(0, savings) - remaining - bills - setAside - held
         let deficit = max(0, -raw)
         let known = ledger.lastReconciledAt != nil || cashAccounts.contains(where: \.hasOpeningBalance)
         let state: SpendableBreakdown.State = !known ? .spentFallback : deficit > 0 ? .deficit(amount: deficit, bill: commitments.first) : .normal
@@ -226,10 +232,11 @@ extension Finance {
                 setting: ledger.savingRule))
         }
         if bills != 0 { rows.append(SpendableRow(kind: .bills, amount: -bills, originalAmount: bills, occurrences: commitments)) }
+        if setAside > 0 { rows.append(SpendableRow(kind: .setAside, amount: -setAside, originalAmount: setAside, setAsides: setAsides)) }
         if held != 0 { rows.append(SpendableRow(kind: .nextCycle, amount: -held, originalAmount: held, entryIDs: deferred.map(\.id))) }
         return SpendableBreakdown(cycleStart: cycle.start, cycleEnd: cycle.end, asOf: now, rows: rows, state: state, rawR: raw,
             income: income, incomeEntryIDs: incomeEntryIDs, plannedSaving: planned, paybackSaving: min(planned, paybackTotal), depositsApplied: depositsApplied,
-            billsRest: bills, spent: spent, paceSpent: paceSpent, spentEntryIDs: spentEntryIDs,
+            billsRest: bills, setAside: setAside, spent: spent, paceSpent: paceSpent, spentEntryIDs: spentEntryIDs,
             headlineAmount: !known ? max(0, spent) : deficit > 0 ? deficit : max(0, raw),
             waterBar: known ? .init(fill: fill, tick: tick, fast: fast) : nil)
     }

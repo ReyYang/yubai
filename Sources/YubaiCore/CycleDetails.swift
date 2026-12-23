@@ -64,7 +64,7 @@ extension Finance {
         // unspent is clamped to zero for the first-batch leftover prompt. A
         // deficit beyond all saving still belongs in the closed formula.
         let remaining = record?.unspent.map { $0 > 0 ? $0 : min(0, derivedRemaining) } ?? derivedRemaining
-        let bills = flow.fixedTotal + funds.committed
+        let bills = flow.fixedTotal + funds.committed + value.setAside
         let fixed = funds.emergency
         return ClosedFormula(cycleStart: start, cycleEnd: end, hand: fixed + saving + bills + spent + remaining,
                              income: record?.income ?? funds.cycleIncome, fixedSavings: fixed, saving: saving,
