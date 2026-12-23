@@ -91,7 +91,7 @@
 | `dueDate` | 固定收支 · 日期 | 同上（排期文字） | |
 | `frequency` | 固定收支 · 频率 | 同上（排期文字、「年付」） | |
 | `legacyCurrency` | 系统 | | 已移除的币种 |
-| `yearlyReserveSince` | 系统 | | 年付分摊起点 |
+| `reserveSince` | 系统 | | 季付、半年付、年付开始平摊的日期；留出的钱在还能花明细里 |
 | `inflow` | 固定收支 · 收入/支出 | 金额正负、圆形/方形图标 | |
 | `accountID` | 固定收支 · 从哪付/收到哪里 | 固定收支列表、日历 | |
 | `otherAccountID` | 无录入入口 | | 旧字段 |
@@ -181,6 +181,7 @@
 | `Rent.nextDueDate` | 无录入入口 | | 旧功能 |
 | `Rent.monthsPerPayment` | 无录入入口 | | 旧功能 |
 | `Rent.receiveDay` | 无录入入口 | | 旧功能 |
+| `Rent.reserveSince` | 系统 | | 开始平摊的日期 |
 | `Rent.accountID` | 无录入入口 | 固定收支列表（旧数据） | |
 | `Rent.active` | 无录入入口 | | 旧功能 |
 | `Rent.note` | 无录入入口 | | 旧功能 |

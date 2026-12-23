@@ -102,7 +102,8 @@ public enum ButlerCards {
         let bills = funds.occurrences.filter { !$0.inflow && Dates.day($0.date) <= funds.cycleEnd && !($0.planID.map { repayments.contains($0) } ?? false) }
         for item in bills where Dates.day(item.date) >= Dates.day(now) {
             let out = bills.filter { Dates.day($0.date) <= Dates.day(item.date) }.reduce(Int64(0)) { $0 + $1.amount }
-            let remaining = funds.spendable.rawR + funds.committed - out
+            // Money held for later bills is still in the account when this one is paid.
+            let remaining = funds.spendable.rawR + funds.spendable.setAside + funds.committed - out
             guard remaining < 0 else { continue }
             let facts = [CardFact("付款", item.title), CardFact("付款日", Dates.text(item.date)), CardFact("待付", cents: item.amount),
                          CardFact("付款前及当天最少还能花", cents: remaining), CardFact("存着", cents: funds.emergency),

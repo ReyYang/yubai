@@ -94,7 +94,7 @@ final class PaydayArrivalTests: XCTestCase {
         var value = ledger()
         value.plans.append(Plan(title: "Rent", amount: 20_000, dueDate: d("2026-11-25")))
         var yearly = Plan(title: "Annual", amount: 120_000, dueDate: d("2026-12-01"), frequency: .yearly)
-        yearly.yearlyReserveSince = d("2026-01-01"); value.plans.append(yearly)
+        yearly.reserveSince = d("2026-01-01"); value.plans.append(yearly)
         try record("2026-11-13", in: &value)
         let now = d("2026-11-13 12:00"), funds = Finance.funds(value, now: now)
         XCTAssertEqual(funds.cycleStart, d("2026-11-13")); XCTAssertEqual(funds.horizonEnd, d("2026-12-14"))

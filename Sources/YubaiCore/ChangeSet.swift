@@ -420,10 +420,13 @@ public struct ChangeSet: Codable, Identifiable, Equatable, Sendable {
                     guard plan.deletedAt == nil, (plan.stoppedAt ?? plan.endDate).map({ $0 <= createdAt }) ?? !plan.active else { skip(position); continue }
                     for j in next.stoppedSubscriptions.indices where next.stoppedSubscriptions[j].plan.id == id && next.stoppedSubscriptions[j].resumedAt == nil { next.stoppedSubscriptions[j].resumedAt = createdAt }
                     next.plans[i].active = true; next.plans[i].endDate = nil; next.plans[i].stoppedAt = nil
+                    // Nothing was held while it was stopped.
+                    next.plans[i].reserveSince = nil
                 } else if let i = next.rents.firstIndex(where: { $0.id == id }) {
                     let rent = next.rents[i]
                     guard (rent.stoppedAt ?? rent.endDate).map({ $0 <= createdAt }) ?? !rent.active else { skip(position); continue }
                     next.rents[i].active = true; next.rents[i].endDate = nil; next.rents[i].stoppedAt = nil
+                    next.rents[i].reserveSince = nil
                 } else { skip(position); continue }
             case .deletePlan(let id):
                 guard let i = next.plans.firstIndex(where: { $0.id == id }), next.plans[i].deletedAt == nil else { skip(position); continue }

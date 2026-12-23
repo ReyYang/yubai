@@ -19,8 +19,6 @@ final class SavingsWorkedExampleTests: XCTestCase {
         income.planID = salary.id; income.occurrence = d("2026-11-10"); value.entries = [income]
         value.entries.append(Entry(date: d("2026-11-19"), amount: 83_600, accountID: value.accounts[0].id, title: "日常", category: "购物"))
         value.plans.append(Plan(title: "房租", amount: 331_000, dueDate: d("2026-11-25")))
-        var yearly = Plan(title: "年付", amount: 360_000, dueDate: d("2027-10-01"), frequency: .yearly)
-        yearly.yearlyReserveSince = d("2026-11-01"); value.plans.append(yearly)
         return value
     }
     private func assertIdentity(_ value: Ledger, at date: Date? = nil, file: StaticString = #filePath, line: UInt = #line) {
@@ -28,9 +26,9 @@ final class SavingsWorkedExampleTests: XCTestCase {
         let f = funds.spendable
         XCTAssertEqual(f.rows.reduce(0) { $0 + $1.amount }, f.available - f.deficit, file: file, line: line)
         // YHU-33: legacy goal reserves are part of 存着 (fixedSavingsTotal), not a second deduction.
-        XCTAssertEqual(f.rawR, funds.cash - funds.debt - funds.fixedSavingsTotal - f.plannedSaving - f.billsRest, file: file, line: line)
+        XCTAssertEqual(f.rawR, funds.cash - funds.debt - funds.fixedSavingsTotal - f.plannedSaving - f.billsRest - f.setAside, file: file, line: line)
     }
-    func testWorkedExerciseMatchesBoardWithoutAnnualReserve() {
+    func testWorkedExerciseMatchesBoard() {
         let value = ledger(), formula = Finance.spendableBreakdown(value, now: now)
         XCTAssertEqual(formula.income, 801_000); XCTAssertEqual(formula.plannedSaving, 200_000)
         XCTAssertEqual(formula.billsRest, 331_000); XCTAssertEqual(formula.rows.map(\.kind), [.balance, .savings, .saving, .bills])
